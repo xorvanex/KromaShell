@@ -241,7 +241,7 @@ mod tests {
         unsafe {
             CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
         }
-        let bytes = include_bytes!("../../../assets/media-fallback.png");
+        let bytes = include_bytes!("../../../../assets/media-fallback.png");
         let image = decode(bytes, 32, 1_000_000);
         let too_many_pixels = decode(bytes, 32, 1);
         let corrupt = decode(b"not an encoded image", 32, 1_000_000);

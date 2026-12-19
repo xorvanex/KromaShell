@@ -1,43 +1,20 @@
 //! Windows services the shell draws: windows and apps, audio, network,
 //! power, virtual desktops, session actions and the taskbar it replaces.
+//!
+//! Modules are grouped by domain (`windowing`, `programs`, `hardware`, `os`,
+//! `desktop`, `integrations`) and re-exported at the crate root so existing
+//! call sites keep working while imports migrate gradually.
 
-pub mod appbar;
-pub mod apps;
-pub mod audio_devices;
-pub mod autostart;
-pub mod bluetooth;
-pub mod brightness;
-pub mod claude_usage;
-pub mod desktop_items;
-pub mod desktops;
-pub mod google_fonts;
-pub mod icon_cache;
-pub mod icons;
-pub mod imagery;
-pub mod keyboard;
-pub mod launcher;
-pub mod log;
-pub mod mixer;
-pub mod names;
-pub mod pins;
-pub mod plugins;
-pub mod power;
-pub mod session;
-pub mod shell_link;
-pub mod sound;
-pub mod spectrum;
-pub mod status;
-pub mod subject;
-pub mod sysinfo;
-pub mod system;
-pub mod taskbar;
-pub mod tracker;
-pub mod tray_apps;
-pub mod updates;
-pub mod user;
-pub mod user_fonts;
-pub mod userassist;
-pub mod wallpaper;
-pub mod watch;
-pub mod wifi;
-pub mod workarea;
+pub mod desktop;
+pub mod hardware;
+pub mod integrations;
+pub mod os;
+pub mod programs;
+pub mod windowing;
+
+pub use desktop::{desktop_items, icon_cache, icons, imagery, subject, wallpaper};
+pub use hardware::{audio_devices, bluetooth, brightness, keyboard, mixer, power, spectrum, wifi};
+pub use integrations::{claude_usage, google_fonts, plugins, user_fonts};
+pub use os::{autostart, log, session, sound, status, sysinfo, system, updates, user, watch};
+pub use programs::{apps, launcher, names, shell_link, userassist};
+pub use windowing::{appbar, desktops, pins, taskbar, tracker, tray_apps, workarea};

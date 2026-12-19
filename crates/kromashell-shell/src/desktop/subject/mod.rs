@@ -8,7 +8,7 @@ mod net;
 
 use crate::icons::IconImage;
 
-static MODEL: &[u8] = include_bytes!("../../../../assets/models/u2netp.onnx");
+static MODEL: &[u8] = include_bytes!("../../../../../assets/models/u2netp.onnx");
 
 /// The network sees pictures of this side.
 const SIDE: usize = 320;
