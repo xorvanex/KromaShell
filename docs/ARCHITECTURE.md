@@ -38,7 +38,7 @@ KromaShell/
 │   ├── ARCHITECTURE.md        # This document
 │   └── CONVENTIONS.md         # Engineering rules & workflow
 ├── crates/
-│   ├── kromashell-core/       # Pure logic (no Windows): anim, spring, geom, sdf, fuzzy, calc, calendar, lyrics
+│   ├── kromashell-core/       # Pure logic (no Windows): motion/, geometry/, search/, content/
 │   ├── kromashell-theme/      # Material You colour schemes (material-colors)
 │   ├── kromashell-config/     # shell.json: schema/, defaults.rs, migrate.rs, store.rs
 │   └── kromashell-shell/      # Windows services grouped by domain (re-exported at root)
