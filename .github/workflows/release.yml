@@ -56,7 +56,7 @@ jobs:
         run: ./scripts/build-installer.ps1
 
       - name: Analyze release files with Microsoft Defender
-        if: env.GITHUB_EVENT_NAME == 'push'
+        if: github.event_name == 'push'
         timeout-minutes: 20
         shell: pwsh
         run: |
@@ -64,7 +64,7 @@ jobs:
             target/release/kromashell-settings.exe,apps/settings/src-tauri/binaries/kromashell-x86_64-pc-windows-msvc.exe,"target/release/bundle/nsis/KromaShell_${env:VERSION}_x64-setup.exe"
 
       - name: Upload antivirus report
-        if: always() && env.GITHUB_EVENT_NAME == 'push'
+        if: always() && github.event_name == 'push'
         uses: actions/upload-artifact@v7
         with:
           name: antivirus-${{ env.VERSION }}
@@ -73,7 +73,7 @@ jobs:
           retention-days: 14
 
       - name: Upload test installer (manual run)
-        if: env.GITHUB_EVENT_NAME == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v7
         with:
           name: kromashell-${{ env.VERSION }}-setup
@@ -82,7 +82,7 @@ jobs:
           retention-days: 7
 
       - name: Prepare release files
-        if: env.GITHUB_EVENT_NAME == 'push'
+        if: github.event_name == 'push'
         shell: pwsh
         run: |
           $nsis = 'target/release/bundle/nsis'
@@ -118,7 +118,7 @@ jobs:
           $section | Set-Content -Encoding utf8NoBOM notes.md
 
       - name: Publish GitHub Release
-        if: env.GITHUB_EVENT_NAME == 'push'
+        if: github.event_name == 'push'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
