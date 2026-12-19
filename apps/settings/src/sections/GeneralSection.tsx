@@ -1,0 +1,59 @@
+import { setAutostart, type Config } from "../config";
+import { Card, Row, Select, SubRow, Toggle } from "../controls";
+import { LANGUAGE_OPTIONS, type Texts } from "../i18n";
+import type { ChangeConfig, CheckState } from "./types";
+
+export function GeneralSection({
+  t,
+  config,
+  change,
+  autostart,
+  setAutostartState,
+  setError,
+  checking,
+  checkForUpdate,
+  reset,
+}: {
+  t: Texts;
+  config: Config;
+  change: ChangeConfig;
+  autostart: boolean | undefined;
+  setAutostartState: (enabled: boolean) => void;
+  setError: (error: string | null) => void;
+  checking: CheckState;
+  checkForUpdate: () => void;
+  reset: () => void;
+}) {
+  return <>
+    <Card id="general">
+      <Row label={t.language}>
+        <Select label={t.language} value={config.general.language}
+          options={[{ value: "system", label: t.languageSystem }, ...LANGUAGE_OPTIONS]}
+          onChange={(language) => change({ general: { language } })} />
+      </Row>
+      <Row label={t.autostart}>
+        <Toggle label={t.autostart} checked={autostart}
+          onChange={(enabled) => {
+            setAutostartState(enabled);
+            setAutostart(enabled).catch((e) => { setAutostartState(!enabled); setError(String(e)); });
+          }} />
+      </Row>
+    </Card>
+    <Card id="updates" title={t.updates}>
+      <Row label={t.checkUpdates}>
+        <Toggle label={t.checkUpdates} checked={config.general.checkUpdates}
+          onChange={(checkUpdates) => change({ general: { checkUpdates } })} />
+      </Row>
+      <SubRow open={config.general.checkUpdates} label={t.autoUpdate}>
+        <Toggle label={t.autoUpdate} checked={config.general.autoUpdate}
+          onChange={(autoUpdate) => change({ general: { autoUpdate } })} />
+      </SubRow>
+      <Row label={t.checkNow} hint={checking === "checking" ? t.checking : checking === "current" ? t.upToDate : checking === "failed" ? t.checkFailed : undefined}>
+        <button type="button" className="tonal-button" disabled={checking === "checking"} onClick={checkForUpdate}>{t.checkNow}</button>
+      </Row>
+    </Card>
+    <div id="reset" className="danger-zone">
+      <button type="button" className="text-button" onClick={reset}>{t.reset}</button>
+    </div>
+  </>;
+}
