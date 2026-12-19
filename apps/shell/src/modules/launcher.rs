@@ -1534,13 +1534,7 @@ fn app_source_label(id: &str) -> &'static str {
     }
 }
 
-fn app_info_panel(
-    ui: &mut Ui,
-    panel: Rect,
-    m: &Metrics,
-    launcher: &LauncherState,
-    item: &Item,
-) {
+fn app_info_panel(ui: &mut Ui, panel: Rect, m: &Metrics, launcher: &LauncherState, item: &Item) {
     let t = *ui.t;
     let pal = *ui.pal;
     ui.p.rect(
@@ -1584,7 +1578,12 @@ fn app_info_panel(
     );
     ui.p.text(
         category.label(),
-        Rect::new(title_x + 20.0 * m.d, cat_y, title_w - 20.0 * m.d, 18.0 * m.d),
+        Rect::new(
+            title_x + 20.0 * m.d,
+            cat_y,
+            title_w - 20.0 * m.d,
+            18.0 * m.d,
+        ),
         TextStyle::new(t.font.small).weight(600.0),
         pal.primary,
     );
@@ -1607,7 +1606,16 @@ fn app_info_panel(
             .as_ref()
             .is_some_and(|pins| pins.iter().any(|p| p == id));
 
-    y = info_kv(ui, inner.x, y, inner.w, row_h, m, "Type", app_source_label(id));
+    y = info_kv(
+        ui,
+        inner.x,
+        y,
+        inner.w,
+        row_h,
+        m,
+        "Type",
+        app_source_label(id),
+    );
     y = info_kv(
         ui,
         inner.x,
@@ -1650,7 +1658,12 @@ fn app_info_panel(
 
     let open_rect = Rect::new(inner.x, buttons_top, inner.w, btn_h);
     ui.p.rect(open_rect, t.rounding.small, pal.primary.with_alpha(0.18));
-    ui.button(open_rect, t.rounding.small, pal.primary, Action::Launch(id.clone()));
+    ui.button(
+        open_rect,
+        t.rounding.small,
+        pal.primary,
+        Action::Launch(id.clone()),
+    );
     ui.p.icon(
         icons::PLAY_ARROW,
         open_rect.x + 16.0 * m.d,
@@ -1661,7 +1674,12 @@ fn app_info_panel(
     );
     ui.p.text(
         "Open",
-        Rect::new(open_rect.x + 34.0 * m.d, open_rect.y, open_rect.w - 42.0 * m.d, btn_h),
+        Rect::new(
+            open_rect.x + 34.0 * m.d,
+            open_rect.y,
+            open_rect.w - 42.0 * m.d,
+            btn_h,
+        ),
         TextStyle::new(t.font.smaller).weight(600.0),
         pal.primary,
     );

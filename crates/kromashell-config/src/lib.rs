@@ -1481,8 +1481,10 @@ mod tests {
 
     #[test]
     fn patch_changes_the_bar_side_without_losing_the_rest() -> Result<(), ConfigError> {
-        let dir =
-            env::temp_dir().join(format!("kromashell-config-side-test-{}", std::process::id()));
+        let dir = env::temp_dir().join(format!(
+            "kromashell-config-side-test-{}",
+            std::process::id()
+        ));
         let path = dir.join("shell.json");
         let _ = fs::remove_file(&path);
         save(&path, &Config::default())?;

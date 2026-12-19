@@ -274,7 +274,8 @@ pub async fn clear_wallpaper() -> Result<(), String> {
 fn is_image_file(path: &Path) -> bool {
     path.is_absolute()
         && path.is_file()
-        && kromashell_shell::wallpaper::media(path) == Some(kromashell_shell::wallpaper::Media::Image)
+        && kromashell_shell::wallpaper::media(path)
+            == Some(kromashell_shell::wallpaper::Media::Image)
 }
 
 #[cfg(test)]
