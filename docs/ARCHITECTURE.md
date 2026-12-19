@@ -1,18 +1,18 @@
 # Architecture
 
-KromaShell is a desktop shell for Windows modelled on
-[Caelestia](https://github.com/caelestia-dots/shell), the Quickshell shell for
-Hyprland. It is an independent implementation in Rust: no Caelestia code is
-used (Caelestia is GPL-3.0; KromaShell stays MIT). What it shares is the design:
-the layout, the motion, the Material 3 tokens and the behaviour of each module.
+KromaShell is an independent desktop shell for Windows 10 and 11 written in
+Rust over Direct3D 11, Direct2D, DirectWrite, and DirectComposition. Its visual
+design draws inspiration from [Caelestia](https://github.com/caelestia-dots/shell)
+(frame + edge drawers + Material You tokens + expressive motion), with its own
+Windows-native implementation under the MIT license.
 
-## The idea
+## The core idea
 
 One continuous surface per monitor:
 
-```
+```text
 ┌──────────────────────────────────────────────────────┐
-│█│               ╭── dashboard ──╮                    │  thin frame (10 px)
+│█│               ╭── dashboard ──╮                    │  thin frame
 │█│               ╰───────────────╯                    │
 │█│                                                ╭─╮ │
 │B│            application windows                 │s│ │  session / OSD
@@ -22,81 +22,101 @@ One continuous surface per monitor:
 └──────────────────────────────────────────────────────┘
 ```
 
-The frame and every open drawer are a single shape: a signed distance field
-(`kromashell_core::sdf`) where drawers are rounded rectangles merged with the
-frame through a smooth union. The GPU draws it with a pixel shader
-(`apps/shell/src/render/blob.hlsl`); the CPU evaluates the same field at the
-cursor to decide whether a click belongs to the shell or to the window
-below. A drawer opening is just its rectangle moving out of the frame along
-an expressive Material 3 curve, so it seems to grow out of the edge like
-liquid.
+The frame and every open drawer share a single signed distance field
+(`kromashell_core::sdf`). Drawers are rounded rectangles merged with the frame
+via a smooth union. The GPU renders the surface and liquid glass through HLSL
+pixel shaders (`apps/shell/src/render/blob.hlsl`, `gel.hlsl`); the CPU evaluates
+the same field at the cursor to decide whether input belongs to the shell or to
+the window underneath.
 
-## Crates
+## Workspace layout
 
-| Crate | What it holds | Windows? |
-|---|---|---|
-| `crates/kromashell-core` | Motion (M3 easing curves, `Anim`), geometry, the SDF, fuzzy search, calculator, calendar grids | No — unit-tested anywhere |
-| `crates/kromashell-theme` | Material You: source colour → full M3 scheme (`material-colors`) | No |
-| `crates/kromashell-config` | `shell.json`: schema, defaults, sanitising, locked atomic writes, JSON patches | No |
-| `crates/kromashell-shell` | Windows services: windows/apps, audio, network, battery, virtual desktops, session actions, work area, taskbar takeover, wallpaper, DDC/CI brightness, IPC | Yes |
-| `apps/shell` (`kromashell.exe`) | The shell itself | Yes |
-| `apps/settings` (`kromashell-settings.exe`) | Tauri + React settings app, styled after Caelestia's *Nexus* | Yes |
+```text
+KromaShell/
+├── Cargo.toml                 # Workspace manifest, shared deps & lints
+├── docs/
+│   ├── ARCHITECTURE.md        # This document
+│   └── CONVENTIONS.md         # Engineering rules & workflow
+├── crates/
+│   ├── kromashell-core/       # Pure logic (no Windows): anim, spring, geom, sdf, fuzzy, calc, calendar, lyrics
+│   ├── kromashell-theme/      # Material You colour schemes (material-colors)
+│   ├── kromashell-config/     # shell.json: schema/, defaults.rs, migrate.rs, store.rs
+│   └── kromashell-shell/      # Windows services grouped by domain (re-exported at root)
+│       ├── windowing/         # appbar, desktops, pins, taskbar, tracker, tray_apps, workarea
+│       ├── programs/          # apps, launcher, names, shell_link, userassist
+│       ├── hardware/          # audio_devices, bluetooth, brightness, keyboard, mixer, power, spectrum, wifi
+│       ├── os/                # autostart, log, session, sound, status, sysinfo, system, updates, user, watch
+│       ├── desktop/           # desktop_items, icon_cache, icons, imagery, wallpaper, subject/
+│       └── integrations/      # claude_usage, google_fonts, plugins, user_fonts
+├── apps/
+│   ├── shell/                 # kromashell.exe (shell runtime, renderer, UI)
+│   │   └── src/
+│   │       ├── main.rs        # CLI and message loop
+│   │       ├── app.rs + app/  # Central controller (desk, desk_icons, wallpaper)
+│   │       ├── screen.rs + screen/ # Per-monitor layered window, perf, previews
+│   │       ├── runtime/       # actions, events, guard, hotkeys, pace, state
+│   │       ├── platform/      # backdrop, dragdrop, exclusive, flyouts, menu, picker, popup, previews, tray_host
+│   │       ├── services/      # bluetooth, live_wallpaper, lyrics, media, weather
+│   │       ├── data/          # desktop, notes, shelf
+│   │       ├── render/        # blob.rs/hlsl, gel.rs/hlsl, paint.rs, fonts.rs, outline.rs
+│   │       ├── ui/            # mod.rs, icons, layout, tokens, strings/{mod,en,es,fr,pt}.rs
+│   │       └── modules/       # bar/, drawers/, popouts/, desktop/, media/, editor/
+│   └── settings/              # kromashell-settings.exe (Tauri 2 + React 19 + TypeScript)
+│       ├── src/               # App.tsx, sections/, controls, plugins, wallpapers, i18n/
+│       └── src-tauri/         # Tauri commands (main, fonts, plugins, wallpapers) + NSIS installer
+├── assets/                    # brand/, fonts/, models/u2netp.onnx, screenshots/, media-fallback.png
+└── scripts/                   # Installer build, Defender verification, measurement & asset tools
+```
 
-## The shell (`apps/shell`)
+## Dependency graph
 
-- **`main.rs`** — command line and the message loop. The loop drains every
-  pending Windows message, then the shell's own event queue, then draws a
-  frame if something changed or is animating; otherwise it sleeps in
-  `WaitMessage`. Idle costs nothing.
-- **`events.rs`** — window procedures and hooks only *record* events; the
-  loop handles them afterwards. That removes re-entrancy (Windows calls window
-  procedures from inside many APIs) without locks.
-- **`app.rs`** — the controller: services, drawers, hover rules, keyboard
-  focus, actions, IPC commands, theme and work-area reservation.
-- **`screen.rs`** — one per monitor: a topmost, layered, `WS_EX_TRANSPARENT`
-  popup covering the monitor. Transparency to the mouse is switched off only
-  while the cursor is over the surface or a clickable region.
-- **`render/`** — Direct3D 11 + DirectComposition swap chain per screen;
-  `blob.rs` draws the surface shader, `paint.rs` draws content with
-  Direct2D/DirectWrite in logical pixels, `fonts.rs` loads the embedded
-  Rubik and Material Symbols Rounded (variable axes: weight and FILL).
-- **`modules/`** — immediate-mode modules. Each draws from the current state
-  every frame and registers what is clickable; `modules/mod.rs` places
-  drawers on frame edges.
-- **`hotkeys.rs`** — a tap of the Windows key alone toggles the launcher
-  (Super on Caelestia); other shortcuts use `RegisterHotKey`.
-- **`guard.rs`** — a watchdog process that restores the work area and the
-  taskbar if the shell exits or hangs.
+```mermaid
+flowchart TD
+    shell["apps/shell (kromashell.exe)"]
+    settings_tauri["apps/settings/src-tauri (kromashell-settings.exe)"]
+    settings_ui["apps/settings/src (React/TS)"]
+    ks_shell["crates/kromashell-shell"]
+    ks_config["crates/kromashell-config"]
+    ks_theme["crates/kromashell-theme"]
+    ks_core["crates/kromashell-core"]
 
-## Caelestia → Windows map
+    shell --> ks_core
+    shell --> ks_theme
+    shell --> ks_config
+    shell --> ks_shell
+    settings_tauri --> ks_config
+    settings_tauri --> ks_theme
+    settings_tauri --> ks_shell
+    settings_ui -->|"Tauri IPC"| settings_tauri
+```
 
-| Caelestia | KromaShell | Status |
-|---|---|---|
-| `modules/drawers` (frame + blob surface) | `screen.rs`, `render/blob.hlsl`, `kromashell_core::sdf` | ✅ |
-| Exclusive zones | `apps/shell/src/exclusive.rs`: four hidden AppBars per monitor (Explorer then fits windows, desktop icons and its panels inside the frame) | ✅ |
-| `modules/bar`: logo, workspaces, active window, tray, clock, status icons, power | `modules/bar.rs` | ✅ (tray opens Windows' hidden-icons flyout) |
-| Hyprland workspaces | Windows virtual desktops (registry + `IVirtualDesktopManager`, switching via Ctrl+Win+←/→) | ✅ |
-| `modules/dashboard` Dash tab (user, date/time, calendar, resources, media) | `modules/dashboard.rs` | ✅ |
-| Dashboard Media and Performance tabs | — | Phase 2 |
-| Weather tab (dashboard) and bar item: conditions, details, hourly strip, 7-day forecast, auto location | `apps/shell/src/modules/weather.rs` + `apps/shell/src/weather.rs` | ✅ |
-| `modules/launcher` (apps, `>` actions, calculator, wallpapers, scheme variants) | `modules/launcher.rs` (Start menu apps via `shell:AppsFolder`) | ✅ |
-| `modules/session` (control centre) | `modules/session.rs` + `kromashell_shell::session` | ✅ |
-| `modules/osd` (volume, brightness) | `modules/osd.rs` (brightness via DDC/CI on external monitors) | ✅ |
-| `services/Colours` (Material You from the wallpaper) | `kromashell-theme` + `kromashell_shell::wallpaper` | ✅ |
-| IPC (`caelestia shell …`) | `kromashell shell …` over `WM_COPYDATA` | ✅ |
-| Config `~/.config/caelestia/shell.json`, live reload | `%APPDATA%\KromaShell\shell.json`, live reload | ✅ |
-| `modules/nexus` (settings) | `apps/settings` (Tauri) | ✅ first version |
-| Bar popouts (network, Bluetooth, battery, tray menus, window preview) | `modules/wifi.rs`, `modules/bluetooth.rs`, `modules/battery.rs` | ✅ network/Bluetooth/battery |
-| `modules/notifications`, `modules/sidebar` | Needs `UserNotificationListener` (requires package identity) | Phase 3 |
-| `modules/utilities` (toggles, recording, idle inhibit) | — | Phase 3 |
-| `modules/lock` | Windows owns the lock screen; KromaShell uses `LockWorkStation` | Not planned |
-| `modules/background` (desktop clock, visualiser) | Needs a window behind desktop icons (WorkerW) | Phase 3 |
-| `modules/areapicker` (screenshots) | — | Phase 3 |
+## Key mechanisms in `apps/shell`
+
+- **Event-driven loop (`main.rs`, `runtime/events.rs`)** — Window procedures
+  and hooks only enqueue events; the main loop drains Windows messages and the
+  shell queue, renders only when dirty or animating, and otherwise sleeps in
+  `WaitMessage`.
+- **Watchdog (`runtime/guard.rs`)** — Restores the Windows taskbar and work area
+  if the shell exits unexpectedly or hangs, and restarts on crashes or GPU
+  driver resets.
+- **Exclusive zones (`platform/exclusive.rs`)** — Hidden AppBars per monitor so
+  maximized windows and Explorer fit inside the frame.
+- **App detection (`kromashell_shell::programs::apps`)** — Event-driven detection
+  for Start Menu shortcuts, Store/MSIX packages, and `shell:AppsFolder` changes
+  without periodic polling.
+- **Custom desktop (`data/desktop.rs`, `modules/desktop/`)** — GPU-rendered
+  desktop layer with synced icons, category boxes, drag-and-drop into folders,
+  widgets (clock, music/drip, lyrics, calendar, notes, meters, Claude Code
+  usage), and an interactive inspector.
+- **Live glass (`render/blob.hlsl`, `render/gel.hlsl`)** — Direct3D 11 +
+  DirectComposition swap chain per screen with live background refraction and
+  rounded clipping for maximized windows.
 
 ## Configuration
 
-`%APPDATA%\KromaShell\shell.json`; every field is optional. Set `KROMASHELL_CONFIG`
-to use another file (handy to try settings without touching the real one).
+`%APPDATA%\KromaShell\shell.json`; every field is optional. Override with the
+`KROMASHELL_CONFIG` environment variable to test safely without modifying your
+main configuration.
 
 ```json
 {
@@ -108,8 +128,8 @@ to use another file (handy to try settings without touching the real one).
 }
 ```
 
-`launcher.shortcuts` gives a launcher command (its id, as typed after `>`)
-global keys; commands that end the session cannot have any.
+Local runtime state and logs live in `%LOCALAPPDATA%\KromaShell`
+(`kromashell.log`). Autostart and update state use `HKCU\Software\KromaShell`.
 
 ## IPC
 
@@ -119,8 +139,19 @@ kromashell shell drawers close
 kromashell shell scheme variant vibrant
 kromashell shell scheme mode light
 kromashell shell wallpaper set C:\path\to\image.jpg
-kromashell shell mpris playPause            # next, previous
+kromashell shell mpris playPause           # next, previous
 kromashell shell workspace 3
 kromashell shell reload
 kromashell --quit
 ```
+
+## Updates & releases
+
+Tagging a commit with `v*` matching `Cargo.toml` triggers
+`.github/workflows/release.yml`, which runs CI, builds and signs the NSIS
+installer with Tauri minisign (`TAURI_SIGNING_PRIVATE_KEY`), scans the binaries
+with Microsoft Defender, and publishes `KromaShell_<ver>_x64-setup.exe`,
+`KromaShell-Setup.exe`, `.sig`, and `latest.json` to GitHub Releases. Installed
+copies poll `https://github.com/xorvanex/KromaShell/releases/latest/download/latest.json`
+and verify signatures against the embedded public key in
+`apps/settings/src-tauri/tauri.conf.json`.
