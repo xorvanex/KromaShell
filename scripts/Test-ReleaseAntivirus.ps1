@@ -1,6 +1,6 @@
 # Offline regression tests: no real scan, malware, network or Defender changes.
 $ErrorActionPreference = 'Stop'
-$root = Join-Path ([IO.Path]::GetTempPath()) ("norbanner-antivirus-test-" + [guid]::NewGuid())
+$root = Join-Path ([IO.Path]::GetTempPath()) ("kromashell-antivirus-test-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $root | Out-Null
 $fixture = Join-Path $root 'fixture.exe'
 $reportDir = Join-Path $root 'report'
@@ -79,9 +79,9 @@ try {
     $state.age = 0
     Assert-Rejected 'missing release file cannot pass' { Assert-ReleaseAntivirus -Path (Join-Path $root 'missing.exe') -ReportDirectory $reportDir }
     $workflow = Get-Content (Join-Path $PSScriptRoot '../.github/workflows/release.yml') -Raw
-    $scan = $workflow.IndexOf('- name: Analyze the final release files with Microsoft Defender')
+    $scan = $workflow.IndexOf('- name: Analyze release files with Microsoft Defender')
     $prepare = $workflow.IndexOf('- name: Prepare release files')
-    $publish = $workflow.IndexOf('- name: Publish release')
+    $publish = $workflow.IndexOf('- name: Publish GitHub Release')
     if ($scan -lt 0 -or $scan -ge $prepare -or $prepare -ge $publish) { throw 'Scan must precede updater manifest and release creation.' }
     Write-Host 'PASS: rejected files cannot reach updater metadata or a release'
 } finally {
@@ -89,6 +89,6 @@ try {
     $resolved = [IO.Path]::GetFullPath($root)
     $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
     if (-not $resolved.StartsWith($temp, [StringComparison]::OrdinalIgnoreCase) -or
-        [IO.Path]::GetFileName($resolved) -notlike 'norbanner-antivirus-test-*') { throw 'Unsafe test cleanup path.' }
+        [IO.Path]::GetFileName($resolved) -notlike 'kromashell-antivirus-test-*') { throw 'Unsafe test cleanup path.' }
     Remove-Item -LiteralPath $resolved -Recurse -Force
 }
