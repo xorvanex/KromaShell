@@ -1,6 +1,6 @@
 import kromaShellLogo from "../assets/kromashell-logo.png";
 import { Card } from "../components/controls";
-import type { Texts } from "../i18n";
+import type { Texts } from "../lib/i18n";
 
 export function AboutSection({ t, version }: { t: Texts; version: string }) {
   return <>

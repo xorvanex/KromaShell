@@ -7,7 +7,7 @@ import {
   openReleaseNotes, saveConfig, schemePreview,
   type Config, type Palette, type Patch, type UpdateInfo,
 } from "./lib/config";
-import { resolveLanguage, textsFor, type Texts } from "./i18n";
+import { resolveLanguage, textsFor, type Texts } from "./lib/i18n";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { Plugins } from "./sections/PluginsSection";
 import { startLens, type Lens, type Look } from "./lib/lens";

@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { defaultConfig, listFonts, VARIANTS, type Config } from "../lib/config";
 import { Card, ColourInput, Row, Segmented, Select, Slider, SubRow, Toggle } from "../components/controls";
 import { FONTS_CHANGED, GoogleFonts } from "../components/GoogleFonts";
-import type { Texts } from "../i18n";
+import type { Texts } from "../lib/i18n";
 import { QuickActions } from "../components/QuickActions";
 import type { ChangeConfig } from "../lib/types";
 

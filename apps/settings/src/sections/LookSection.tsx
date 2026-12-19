@@ -1,6 +1,6 @@
 import type { Config } from "../lib/config";
 import { Card, Row, Slider, Toggle } from "../components/controls";
-import type { Texts } from "../i18n";
+import type { Texts } from "../lib/i18n";
 import type { ChangeConfig } from "../lib/types";
 
 export function LookSection({ t, config, change }: { t: Texts; config: Config; change: ChangeConfig }) {

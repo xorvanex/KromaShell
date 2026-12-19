@@ -1,6 +1,6 @@
 import { setAutostart, type Config } from "../lib/config";
 import { Card, Row, Select, SubRow, Toggle } from "../components/controls";
-import { LANGUAGE_OPTIONS, type Texts } from "../i18n";
+import { LANGUAGE_OPTIONS, type Texts } from "../lib/i18n";
 import type { ChangeConfig, CheckState } from "../lib/types";
 
 export function GeneralSection({

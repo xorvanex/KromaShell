@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Card } from "../components/controls";
-import type { Texts } from "../i18n";
+import type { Texts } from "../lib/i18n";
 
 /** Mirrors `kromashell_shell::plugins::Plugin`. */
 export interface Plugin {

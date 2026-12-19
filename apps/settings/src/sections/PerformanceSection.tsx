@@ -1,6 +1,6 @@
 import type { Config } from "../lib/config";
 import { Card, Row, VisualChoices } from "../components/controls";
-import type { Texts } from "../i18n";
+import type { Texts } from "../lib/i18n";
 import { Glyph } from "../components/Glyph";
 import type { ChangeConfig } from "../lib/types";
 

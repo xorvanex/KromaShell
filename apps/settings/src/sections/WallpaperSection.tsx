@@ -1,6 +1,6 @@
 import type { Config, Palette } from "../lib/config";
 import { Card, Row, Segmented, Toggle } from "../components/controls";
-import type { Texts } from "../i18n";
+import type { Texts } from "../lib/i18n";
 import { WallpaperGallery } from "../components/WallpaperGallery";
 import { AnimatedWallpaper, WallpaperFolderCard } from "../components/WallpaperSettings";
 import type { ChangeConfig } from "../lib/types";

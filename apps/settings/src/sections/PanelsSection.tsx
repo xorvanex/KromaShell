@@ -1,6 +1,6 @@
 import { LYRICS_ANIMATIONS, type Config, type LyricsAnimation } from "../lib/config";
 import { Card, Row, Segmented, Select, Slider, SubRow, Toggle } from "../components/controls";
-import type { Texts } from "../i18n";
+import type { Texts } from "../lib/i18n";
 import type { ChangeConfig } from "../lib/types";
 
 function lyricsAnimationLabel(t: Texts, value: LyricsAnimation): string {

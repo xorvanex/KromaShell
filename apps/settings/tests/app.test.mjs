@@ -40,14 +40,24 @@ test("every language has exactly the English keys", () => {
 
 test("the search leads to cards that exist, in the section that has them", () => {
   const app = readFileSync(path.join(source, "App.tsx"), "utf8");
-  const pages = app.slice(app.indexOf("const pages: Record<Section"));
-  const starts = [...pages.matchAll(/^ {4}(\w+): (?:<>|<Plugins)/gm)];
   const ids = new Map();
-  starts.forEach((start, i) => {
-    const page = pages.slice(start.index, starts[i + 1]?.index);
-    for (const [, id] of page.matchAll(/ id="([\w-]+)"/g)) ids.set(id, start[1]);
-  });
-  for (const [file, section] of [["sections/PluginsSection", "plugins"], ["components/WallpaperSettings", "wallpaper"], ["components/CommandShortcuts", "shortcuts"]]) {
+  const sectionFiles = [
+    ["sections/WallpaperSection", "wallpaper"],
+    ["sections/StyleSection", "style"],
+    ["sections/LookSection", "look"],
+    ["sections/DesktopSection", "desktop"],
+    ["sections/BarSection", "bar"],
+    ["sections/PanelsSection", "panels"],
+    ["sections/SoundSection", "sound"],
+    ["sections/ShortcutsSection", "shortcuts"],
+    ["sections/PerformanceSection", "performance"],
+    ["sections/PluginsSection", "plugins"],
+    ["sections/GeneralSection", "general"],
+    ["sections/AboutSection", "about"],
+    ["components/WallpaperSettings", "wallpaper"],
+    ["components/CommandShortcuts", "shortcuts"],
+  ];
+  for (const [file, section] of sectionFiles) {
     const code = readFileSync(path.join(source, `${file}.tsx`), "utf8");
     for (const [, id] of code.matchAll(/ id="([\w-]+)"/g)) ids.set(id, section);
   }

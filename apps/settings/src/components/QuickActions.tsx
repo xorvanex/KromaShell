@@ -1,5 +1,5 @@
 import type { Config } from "../lib/config";
-import type { Texts } from "../i18n";
+import type { Texts } from "../lib/i18n";
 import { Glyph, type GlyphName } from "./Glyph";
 import type { ChangeConfig } from "../lib/types";
 
