@@ -4,7 +4,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   checkUpdate, defaultConfig, forgetWallpaperPreview, getAutostart, installUpdate, loadConfig, loadWallpaperPreview, listFonts, logoPreview, merge,
-  editDesktop, openReleaseNotes, openRepository, pickLogo, saveConfig, schemePreview, setAutostart,
+  editDesktop, openReleaseNotes, pickLogo, saveConfig, schemePreview, setAutostart,
   DESKTOP_ICON_SIZES, HOVER_EFFECTS, LYRICS_ANIMATIONS, VARIANTS, type Config, type DesktopIconSize, type HoverEffect, type LyricsAnimation, type Palette, type Patch, type UpdateInfo,
 } from "./config";
 import { Card, ColourInput, ListEditor, Row, Segmented, Select, Slider, Stepper, SubRow, Toggle, VisualChoices } from "./controls";
@@ -1153,9 +1153,6 @@ export function App() {
             <p className="about-version">{t.version} {version}</p>
           </div>
         </div>
-        <Row label={t.repository}>
-          <button type="button" className="tonal-button" onClick={() => void openRepository()}>GitHub</button>
-        </Row>
       </Card>
     </>,
   };

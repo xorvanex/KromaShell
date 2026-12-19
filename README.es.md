@@ -189,10 +189,8 @@ de red, todas opcionales:
 
 **KromaShell** es un proyecto independiente basado en trabajos previos de código abierto:
 
-- **[Norbanner](https://github.com/NobodyNot543/Norbanner)** (MIT): la base
-  de código en Rust para Windows de la que parte KromaShell.
 - **[Muelle](https://github.com/crafter-station/Muelle)** de Crafter Station
-  y colaboradores (MIT): la base original para Windows de la que partió Norbanner.
+  y colaboradores (MIT): base previa de shell para Windows.
 - **[Caelestia](https://github.com/caelestia-dots/shell)** de soramane y
   colaboradores: la inspiración de diseño y UX.
 

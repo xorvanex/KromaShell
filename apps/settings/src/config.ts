@@ -210,8 +210,6 @@ export interface UpdateInfo {
 export const checkUpdate = () => invoke<UpdateInfo | null>("check_update");
 export const installUpdate = () => invoke<void>("install_update");
 export const openReleaseNotes = (url: string) => invoke<void>("open_release_notes", { url });
-/** Fixed project URL, opened only when the user asks. */
-export const openRepository = () => invoke<void>("open_repository");
 /** Puts the desktop in edit mode (the shell must be running). */
 export const editDesktop = () => invoke<void>("edit_desktop");
 

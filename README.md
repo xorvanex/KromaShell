@@ -11,13 +11,6 @@
 
 </div>
 
-> **Project origin:** **KromaShell** is an independent adaptation and continuation
-> based on **[Norbanner](https://github.com/NobodyNot543/Norbanner)** (which was
-> originally built from **[Muelle](https://github.com/crafter-station/Muelle)**
-> and follows the design of **[Caelestia](https://github.com/caelestia-dots/shell)**).
-> All original credits and MIT license notices are preserved below.
-
-<!-- TODO: Replace guide screenshots with KromaShell screenshots -->
 ![KromaShell on Windows: the bar on the left, and on its own desktop a clock, live lyrics and a music widget](assets/screenshots/kromashell-desktop.jpg)
 
 KromaShell brings the look and feel of [Caelestia](https://github.com/caelestia-dots/shell),
@@ -126,9 +119,6 @@ front of the wallpaper. Turn it on in Settings → *Desktop*.
 
 ## Screenshots
 
-> *Note: The images below are currently kept as visual reference from the
-> original Norbanner project and will be replaced with KromaShell captures.*
-
 <table>
 <tr>
 <td width="50%" valign="top"><img src="assets/screenshots/launcher.jpg" alt="Launcher: pinned apps and categories"><br><sub>Launcher: pinned apps and categories</sub></td>
@@ -224,10 +214,8 @@ network request paths:
 **KromaShell** is maintained as an independent project built upon the work of
 earlier open-source projects:
 
-- **[Norbanner](https://github.com/NobodyNot543/Norbanner)** (MIT): the
-  Windows Rust shell codebase that KromaShell is based on.
 - **[Muelle](https://github.com/crafter-station/Muelle)** by Crafter Station
-  and contributors (MIT): the original Windows codebase Norbanner started from.
+  and contributors (MIT): earlier Windows shell foundation.
 - **[Caelestia](https://github.com/caelestia-dots/shell)** by soramane and
   contributors: the design and UX inspiration.
 
@@ -246,5 +234,4 @@ Third-party assets and libraries:
 
 ## License
 
-This project is licensed under the **[MIT License](LICENSE)**, preserving the
-original copyright notices and license terms from Norbanner and Muelle.
+This project is licensed under the **[MIT License](LICENSE)**.

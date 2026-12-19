@@ -248,16 +248,6 @@ fn edit_desktop() -> Result<(), String> {
     }
 }
 
-/// A fixed destination: this command cannot launch arbitrary frontend input.
-#[tauri::command]
-async fn open_repository() -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        launcher::open("https://github.com/xorvanex/KromaShell").map_err(|error| error.to_string())
-    })
-    .await
-    .map_err(|error| error.to_string())?
-}
-
 /// A small data URI, never a path or screenshot of the user's desktop.
 #[tauri::command]
 async fn wallpaper_preview() -> Option<String> {
@@ -689,7 +679,6 @@ fn main() {
             check_update,
             install_update,
             open_release_notes,
-            open_repository,
             edit_desktop,
             wallpaper_preview,
             wallpaper_picture,
