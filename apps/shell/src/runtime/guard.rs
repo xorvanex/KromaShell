@@ -397,9 +397,16 @@ mod tests {
 
     impl TestChild {
         fn spawn(mode: &str) -> Result<Self> {
+            // Derive the test filter from module_path! so moving this file never breaks it.
+            let child_test = format!(
+                "{}::recovery_child",
+                module_path!()
+                    .split_once("::")
+                    .map_or(module_path!(), |(_, rest)| rest)
+            );
             Ok(Self(
                 Command::new(env::current_exe()?)
-                    .args(["--exact", "guard::tests::recovery_child", "--nocapture"])
+                    .args(["--exact", &child_test, "--nocapture"])
                     .env("KROMASHELL_RECOVERY_TEST_CHILD", mode)
                     .spawn()?,
             ))
