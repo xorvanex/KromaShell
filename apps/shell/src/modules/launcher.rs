@@ -1608,30 +1608,21 @@ fn app_info_panel(ui: &mut Ui, panel: Rect, m: &Metrics, launcher: &LauncherStat
 
     y = info_kv(
         ui,
-        inner.x,
-        y,
-        inner.w,
-        row_h,
+        Rect::new(inner.x, y, inner.w, row_h),
         m,
         "Type",
         app_source_label(id),
     );
     y = info_kv(
         ui,
-        inner.x,
-        y,
-        inner.w,
-        row_h,
+        Rect::new(inner.x, y, inner.w, row_h),
         m,
         "Launches",
         &launches.to_string(),
     );
     y = info_kv(
         ui,
-        inner.x,
-        y,
-        inner.w,
-        row_h,
+        Rect::new(inner.x, y, inner.w, row_h),
         m,
         "Pinned",
         if pinned { "Yes" } else { "No" },
@@ -1717,32 +1708,23 @@ fn app_info_panel(ui: &mut Ui, panel: Rect, m: &Metrics, launcher: &LauncherStat
     );
 }
 
-fn info_kv(
-    ui: &mut Ui,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    m: &Metrics,
-    label: &str,
-    value: &str,
-) -> f32 {
+fn info_kv(ui: &mut Ui, row: Rect, m: &Metrics, label: &str, value: &str) -> f32 {
     let t = *ui.t;
     let pal = *ui.pal;
     let label_w = 90.0 * m.d;
     ui.p.text(
         label,
-        Rect::new(x, y, label_w, h),
+        Rect::new(row.x, row.y, label_w, row.h),
         TextStyle::new(t.font.small),
         pal.on_surface_variant,
     );
     ui.p.text(
         value,
-        Rect::new(x + label_w, y, (w - label_w).max(20.0), h),
+        Rect::new(row.x + label_w, row.y, (row.w - label_w).max(20.0), row.h),
         TextStyle::new(t.font.small).weight(600.0),
         pal.on_surface,
     );
-    y + h
+    row.bottom()
 }
 
 fn search_field(ui: &mut Ui, search: Rect, launcher: &LauncherState) {
