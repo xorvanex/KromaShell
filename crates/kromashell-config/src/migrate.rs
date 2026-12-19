@@ -1,0 +1,185 @@
+use crate::{
+    defaults::{WIDGET_STYLES, widget_min_size},
+    schema::{CURRENT_VERSION, Config, Entry},
+    store::parse_hex,
+};
+
+/// Clamps values the shell cannot draw sensibly and migrates older configs.
+pub(crate) fn sanitize(mut config: Config) -> Config {
+    let b = &mut config.border;
+    b.thickness = b.thickness.clamp(2.0, 60.0);
+    b.rounding = b.rounding.clamp(0.0, 80.0);
+    b.smoothing = b.smoothing.clamp(0.0, 80.0);
+    let a = &mut config.appearance;
+    a.anim_scale = a.anim_scale.clamp(0.0, 5.0);
+    a.neon_speed = a.neon_speed.clamp(0.25, 4.0);
+    a.neon_width = a.neon_width.clamp(0.25, 4.0);
+    a.neon_height = a.neon_height.clamp(0.25, 4.0);
+    a.neon_expand = a.neon_expand.clamp(0.0, 3.0);
+    a.neon_intensity = a.neon_intensity.clamp(0.2, 2.0);
+    for scale in [
+        &mut a.rounding,
+        &mut a.spacing,
+        &mut a.padding,
+        &mut a.font.size,
+    ] {
+        scale.scale = scale.scale.clamp(0.25, 4.0);
+    }
+    a.transparency.base = a.transparency.base.clamp(0.0, 1.0);
+    a.transparency.layers = a.transparency.layers.clamp(0.0, 1.0);
+    config.bar.workspaces.shown = config.bar.workspaces.shown.clamp(1, 20);
+    // Lists saved before an item existed lack it: it joins, switched off,
+    // before the clock (or last), so Settings offers it.
+    if !config.bar.entries.iter().any(|e| e.id == "weather") {
+        let at = config
+            .bar
+            .entries
+            .iter()
+            .position(|e| e.id == "clock")
+            .unwrap_or(config.bar.entries.len());
+        config.bar.entries.insert(
+            at,
+            Entry {
+                id: "weather".to_string(),
+                enabled: false,
+            },
+        );
+    }
+    // The bar's music item, new: before the tray (or the weather, or
+    // the clock), on, since it only shows while something plays.
+    if !config.bar.entries.iter().any(|e| e.id == "music") {
+        let at = ["tray", "weather", "clock"]
+            .iter()
+            .find_map(|id| config.bar.entries.iter().position(|e| e.id == *id))
+            .unwrap_or(config.bar.entries.len());
+        config.bar.entries.insert(
+            at,
+            Entry {
+                id: "music".to_string(),
+                enabled: true,
+            },
+        );
+    }
+    // Version 3: the language indicator became the keyboard switcher,
+    // on by default; before, it did nothing and was off.
+    if config.version < 3 {
+        match config
+            .bar
+            .status_icons
+            .iter_mut()
+            .find(|e| e.id == "kbLayout")
+        {
+            Some(entry) => entry.enabled = true,
+            None => config.bar.status_icons.insert(
+                0,
+                Entry {
+                    id: "kbLayout".to_string(),
+                    enabled: true,
+                },
+            ),
+        }
+    }
+    if config.launcher.action_prefix.trim().is_empty() {
+        config.launcher.action_prefix = ">".into();
+    }
+    // Settings clears a shortcut by leaving it empty.
+    config.launcher.shortcuts = std::mem::take(&mut config.launcher.shortcuts)
+        .into_iter()
+        .map(|(id, keys)| (id.trim().to_lowercase(), keys.trim().to_lowercase()))
+        .filter(|(id, keys)| !id.is_empty() && !keys.is_empty())
+        .collect();
+    // Version 4: the control centre, beside the user's picture, took over
+    // what the status icons did: only the battery stays in the bar (and
+    // the keyboard's language, which is more than an icon).
+    if config.version < 4 && config.session.enabled {
+        for entry in &mut config.bar.status_icons {
+            if !matches!(entry.id.as_str(), "battery" | "kbLayout") {
+                entry.enabled = false;
+            }
+        }
+        match config.bar.entries.iter_mut().find(|e| e.id == "power") {
+            Some(entry) => entry.enabled = true,
+            None => config.bar.entries.push(Entry {
+                id: "power".to_string(),
+                enabled: true,
+            }),
+        }
+    }
+    // 0.1.96 had depth as a style of its own, always without a card and
+    // white unless given a colour.
+    let desktop = &mut config.desktop;
+    for w in desktop
+        .widgets
+        .iter_mut()
+        .chain(desktop.layouts.values_mut().flatten())
+        .chain(desktop.themes.iter_mut().flat_map(|t| &mut t.widgets))
+    {
+        w.date_size = w.date_size.clamp(10.0, 160.0);
+        if w.kind == "clock" && w.style == "depth" {
+            w.style = "huge".into();
+            w.depth = true;
+            w.background = "none".into();
+            if parse_hex(&w.color).is_none() {
+                w.color = "#ffffff".into();
+            }
+        }
+    }
+    config.dashboard.scale = config.dashboard.scale.clamp(0.7, 1.5);
+    if !matches!(
+        config.dashboard.lyrics_animation.as_str(),
+        "beautiful" | "sweep" | "word" | "line" | "fade"
+    ) {
+        config.dashboard.lyrics_animation = "sweep".into();
+    }
+    if !matches!(config.osd.position.as_str(), "top" | "center" | "bottom") {
+        config.osd.position = "center".into();
+    }
+    if !matches!(config.dashboard.media_style.as_str(), "front" | "classic") {
+        config.dashboard.media_style = "front".into();
+    }
+    if !matches!(
+        config.desktop.hover_effect.as_str(),
+        "lift" | "glow" | "tile" | "none"
+    ) {
+        config.desktop.hover_effect = "lift".into();
+    }
+    if !matches!(
+        config.desktop.icon_size.as_str(),
+        "small" | "medium" | "large" | "custom"
+    ) {
+        config.desktop.icon_size = "medium".into();
+    }
+    config.desktop.custom_icon_size = config.desktop.custom_icon_size.clamp(16, 64);
+    if !matches!(config.desktop.arrange.as_str(), "free" | "categories") {
+        config.desktop.arrange = "free".into();
+    }
+    for w in &mut config.desktop.widgets {
+        let styles = WIDGET_STYLES
+            .iter()
+            .find(|(kind, _)| *kind == w.kind)
+            .map_or(&[][..], |(_, styles)| *styles);
+        if !styles.contains(&w.style.as_str()) {
+            w.style = styles.first().copied().unwrap_or_default().into();
+        }
+        if !matches!(w.color.as_str(), "primary" | "secondary" | "tertiary")
+            && parse_hex(&w.color).is_none()
+        {
+            w.color = "primary".into();
+        }
+        if !matches!(w.background.as_str(), "glass" | "liquid" | "solid" | "none") {
+            w.background = "glass".into();
+        }
+        let (min_w, min_h) = widget_min_size(&w.kind, &w.style);
+        w.width = w.width.clamp(min_w, 2000.0);
+        w.height = w.height.clamp(min_h, 2000.0);
+        w.x = w.x.clamp(0.0, 0.98);
+        w.y = w.y.clamp(0.0, 0.98);
+        w.tilt = w.tilt.clamp(-35.0, 35.0);
+    }
+    let s = &mut config.services;
+    s.max_volume = s.max_volume.clamp(0.1, 1.0);
+    s.audio_increment = s.audio_increment.clamp(0.01, 0.5);
+    s.brightness_increment = s.brightness_increment.clamp(0.01, 0.5);
+    config.version = CURRENT_VERSION;
+    config
+}
