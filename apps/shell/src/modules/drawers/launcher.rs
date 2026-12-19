@@ -13,7 +13,7 @@ use kromashell_config::Config;
 use kromashell_core::{calc, fuzzy, geom::Rect, sdf::Blob};
 use kromashell_shell::{apps::App, session, wallpaper::Folder};
 
-use super::{
+use crate::modules::{
     categories::{self, Category},
     gallery::{self, Gallery},
 };

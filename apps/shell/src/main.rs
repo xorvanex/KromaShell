@@ -18,38 +18,23 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod actions;
 mod app;
-mod backdrop;
-mod bluetooth;
-mod desktop;
-mod dragdrop;
-mod events;
-mod exclusive;
-mod flyouts;
-mod guard;
-mod hotkeys;
-mod icons;
-mod layout;
-mod live_wallpaper;
-mod lyrics;
-mod media;
-mod menu;
+mod data;
 mod modules;
-mod notes;
-mod pace;
-mod picker;
-mod popup;
-mod previews;
+mod platform;
 mod render;
+mod runtime;
 mod screen;
-mod shelf;
-mod state;
-mod strings;
-mod tokens;
-mod tray_host;
+mod services;
 mod ui;
-mod weather;
+
+pub use data::{desktop, notes, shelf};
+pub use platform::{
+    backdrop, dragdrop, exclusive, flyouts, menu, picker, popup, previews, tray_host,
+};
+pub use runtime::{actions, events, guard, hotkeys, pace, state};
+pub use services::{bluetooth, live_wallpaper, lyrics, media, weather};
+pub use ui::{icons, layout, strings, tokens};
 
 use std::{
     env,

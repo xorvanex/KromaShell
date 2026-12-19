@@ -2,6 +2,11 @@
 //! current state and register what is clickable as they go; the app
 //! matches the pointer against those regions.
 
+pub mod icons;
+pub mod layout;
+pub mod strings;
+pub mod tokens;
+
 use std::time::Instant;
 
 use kromashell_config::Config;

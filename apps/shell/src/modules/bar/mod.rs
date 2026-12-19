@@ -7,6 +7,9 @@
 //! digits; and a battery drawn as a capsule of liquid. Everything takes its
 //! colours from the Material You scheme.
 
+pub mod tray;
+pub mod window_list;
+
 use std::time::Instant;
 
 use kromashell_core::{
@@ -193,7 +196,7 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
     let has_active = entries.iter().any(|e| matches!(e, Entry::ActiveWindow));
     let vertical = matches!(along, Along::Vertical);
     let weather_len = if entries.iter().any(|e| matches!(e, Entry::Weather)) {
-        super::weather::chip_length(ui, vertical)
+        crate::modules::weather::chip_length(ui, vertical)
     } else {
         0.0
     };
@@ -334,7 +337,7 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
                 state.tray = Some(rect);
                 tray(ui, rect);
             }
-            Entry::Weather => super::weather::chip(ui, rect, vertical),
+            Entry::Weather => crate::modules::weather::chip(ui, rect, vertical),
             Entry::Clock => clock(ui, rect, fit, along),
             Entry::StatusIcons => status_icons(ui, rect, state, along),
             Entry::Power => {

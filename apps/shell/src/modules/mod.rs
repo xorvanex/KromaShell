@@ -1,33 +1,22 @@
 //! The shell's modules. The bar is part of the frame; every other module is
 //! a drawer that grows out of one edge of the frame.
+//!
+//! Modules are grouped by role (`bar`, `drawers`, `popouts`, `desktop`,
+//! `media`, `editor`) and re-exported at `crate::modules::*`.
 
 pub mod bar;
-pub mod battery;
-pub mod bluetooth;
-pub mod categories;
-pub mod clocks;
-pub mod dashboard;
-pub mod drip;
-pub mod folder;
-pub mod gallery;
-pub mod inspector;
-pub mod keyboard;
-pub mod launcher;
-pub mod lyric_fx;
-pub mod lyrics;
-pub mod mixer;
-pub mod neon;
-pub mod notice;
-pub mod osd;
-pub mod overlay;
-pub mod session;
-pub mod shelf;
-pub mod tray;
-pub mod update;
-pub mod weather;
-pub mod widgets;
-pub mod wifi;
-pub mod window_list;
+pub mod desktop;
+pub mod drawers;
+pub mod editor;
+pub mod media;
+pub mod popouts;
+
+pub use bar::{tray, window_list};
+pub use desktop::{categories, clocks, drip, folder, gallery, neon, shelf, widgets};
+pub use drawers::{dashboard, launcher, osd, session, weather};
+pub use editor::{inspector, overlay};
+pub use media::{lyric_fx, lyrics};
+pub use popouts::{battery, bluetooth, keyboard, mixer, notice, update, wifi};
 
 use std::time::Instant;
 

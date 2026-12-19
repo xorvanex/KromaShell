@@ -7,7 +7,7 @@
 use kromashell_core::geom::Rect;
 use kromashell_shell::bluetooth::{Device, Kind};
 
-use super::wifi::{pill, spin, toggle};
+use crate::modules::wifi::{pill, spin, toggle};
 use crate::{
     actions::Action,
     icons,

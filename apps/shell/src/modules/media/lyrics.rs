@@ -185,7 +185,7 @@ pub fn draw(ui: &mut Ui, rect: Rect) {
     let line_p = Curve::EmphasizedDecel.ease(progress(view.changed, LINE, scale, now));
     let word_p = Curve::StandardDecel.ease(progress(view.word_changed, WORD, scale, now));
     let mode = Mode::from(ui.config.dashboard.lyrics_animation.as_str());
-    if mode == Mode::Beautiful && super::lyric_fx::island(ui, inner) {
+    if mode == Mode::Beautiful && crate::modules::lyric_fx::island(ui, inner) {
         return;
     }
     // Fade swaps lines in place; the others slide them up.

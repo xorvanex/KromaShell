@@ -18,7 +18,7 @@ use kromashell_shell::{
     wallpaper::{self, Folder, Media, media},
 };
 
-use super::launcher::{Item, Kind, LauncherState};
+use crate::modules::launcher::{Item, Kind, LauncherState};
 use crate::{
     actions::Action,
     icons,
@@ -302,7 +302,7 @@ pub fn draw(ui: &mut Ui, area: Rect, d: f32, launcher: &LauncherState, gallery: 
     if let Some((card, index)) = chosen {
         draw_card(ui, card, d, gallery, &launcher.items[index], true);
     }
-    super::launcher::scroll_mark(
+    crate::modules::launcher::scroll_mark(
         ui,
         grid,
         first / COLUMNS,

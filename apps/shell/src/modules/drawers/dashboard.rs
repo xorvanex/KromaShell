@@ -319,7 +319,7 @@ fn weather_page(ui: &mut Ui, area: Rect) {
         pal.on_surface,
     );
     let body = Rect::new(area.x, area.y + head + gap, area.w, area.h - head - gap);
-    super::weather::page(ui, body);
+    crate::modules::weather::page(ui, body);
 }
 
 fn dashboard_page(ui: &mut Ui, area: Rect, dash: &DashState) {
@@ -327,7 +327,7 @@ fn dashboard_page(ui: &mut Ui, area: Rect, dash: &DashState) {
     let l = layout(&ui.ctx());
     let gap = t.spacing.medium;
     let shelf = Rect::new(area.x, area.bottom() - l.shelf_h, area.w, l.shelf_h);
-    super::shelf::draw(ui, shelf);
+    crate::modules::shelf::draw(ui, shelf);
     let area = Rect::new(area.x, area.y, area.w, area.h - l.shelf_h - gap);
     let media_x = area.right() - l.media_w;
     let main_w = media_x - gap - area.x;
@@ -345,7 +345,7 @@ fn dashboard_page(ui: &mut Ui, area: Rect, dash: &DashState) {
     let resources_x = calendar.right() + gap;
     let resources = Rect::new(resources_x, row_y, media_x - gap - resources_x, row_h);
     let media = Rect::new(media_x, area.y, l.media_w, area.h);
-    super::weather::summary(ui, weather);
+    crate::modules::weather::summary(ui, weather);
     user_card(ui, user);
     date_card(ui, date);
     calendar_card(ui, calendar, dash);
@@ -808,7 +808,7 @@ fn media_front(ui: &mut Ui, rect: Rect) {
         style: "front".into(),
         ..Default::default()
     };
-    super::widgets::music_front_at(ui, &widget, rect, rect.inset(t.padding.large), radius);
+    crate::modules::widgets::music_front_at(ui, &widget, rect, rect.inset(t.padding.large), radius);
     // The lyrics switch, readable over any cover.
     let lyrics_on = ui.config.dashboard.lyrics;
     let switch = t.icon.medium + t.padding.small * 2.0;

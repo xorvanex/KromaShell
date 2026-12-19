@@ -907,7 +907,7 @@ mod native_probe {
                 let writer =
                     DataWriter::CreateDataWriter(&stream.GetOutputStreamAt(0).ok()?).ok()?;
                 writer
-                    .WriteBytes(include_bytes!("../../../assets/media-fallback.png"))
+                    .WriteBytes(include_bytes!("../../../../assets/media-fallback.png"))
                     .ok()?;
                 complete(writer.StoreAsync().ok()?)?;
                 let reference = RandomAccessStreamReference::CreateFromStream(&stream).ok()?;

@@ -228,7 +228,7 @@ pub fn rect_of(widget: &Widget, bounds: Rect, safe: Rect) -> Rect {
 pub fn safe_area(config: &Config, t: &crate::tokens::Tokens, bounds: Rect) -> Rect {
     let border = config.border.thickness;
     let bar = if config.bar.persistent {
-        super::bar::width(t.bar_inner, border, t.padding.small)
+        crate::modules::bar::width(t.bar_inner, border, t.padding.small)
     } else {
         border
     };
@@ -419,7 +419,7 @@ pub fn draw(
             let top = safe.y + 8.0;
             let area = Rect::new(safe.x, top, safe.w, (bar.y - 12.0 - top).max(1.0));
             let at = rect_of(widget, bounds, safe);
-            super::inspector::draw(ui, bounds, area, focus, widget, at, view);
+            crate::modules::inspector::draw(ui, bounds, area, focus, widget, at, view);
         }
     }
     placed
@@ -1053,7 +1053,7 @@ fn still_backdrop(ui: &Ui) -> Option<(u32, std::sync::Arc<kromashell_shell::icon
 /// Liquid glass: the wallpaper seen through the card slightly magnified,
 /// as through a lens, a little frost, light caught along the top edge and
 /// rim, a shade at the bottom and a shadow under it.
-pub(super) fn liquid_glass(ui: &mut Ui, r: Rect, radius: f32, bounds: Rect) {
+pub(crate) fn liquid_glass(ui: &mut Ui, r: Rect, radius: f32, bounds: Rect) {
     if ui.p.lens(r, radius) {
         return;
     }
@@ -2479,7 +2479,7 @@ fn lyrics(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
     let p = *ui.pal;
     let (main, _, _) = accent(ui, widget);
     if widget.style == "beautiful"
-        && super::lyric_fx::widget(
+        && crate::modules::lyric_fx::widget(
             ui,
             card,
             r,
