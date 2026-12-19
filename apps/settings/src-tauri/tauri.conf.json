@@ -43,7 +43,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDBBODREMTZFRDAwNUIzM0IKUldRN3N3WFFidEdFQ3VEYm1uYytNSTlTTGM3V0t5UlQxcVpBc0NWMW5qYWNQenA5amVPRmxjSlIK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDhBREZFOUM4QjUxOEYzMEIKUldRTDh4aTF5T25maW1wT21XWUltTUl6Ym9YWnF6c2UzVElRd0hDdEFBcFBBblZ1cTBYMWducTQK",
       "endpoints": [
         "https://github.com/xorvanex/KromaShell/releases/latest/download/latest.json"
       ],

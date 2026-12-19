@@ -1,8 +1,13 @@
 name: Release
 
-# Run manually from GitHub Actions (workflow_dispatch) to run CI, build the
-# KromaShell installer, and upload it as a workflow artifact.
+# Push a version tag matching the workspace version (for example v1.0.1) to
+# run CI, build and sign the KromaShell installer, scan it with Microsoft
+# Defender, and publish a GitHub Release with latest.json. Normal pushes to
+# main do not trigger this workflow. Manual workflow_dispatch runs build and
+# upload the installer as a workflow artifact without publishing a release.
 on:
+  push:
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
