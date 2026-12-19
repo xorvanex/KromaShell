@@ -414,6 +414,9 @@ section!(
         enable_microphone: bool = false,
         /// Each app's volume beside the main one, as Windows' mixer.
         enable_mixer: bool = true,
+        /// Where along the edge they come out, and so where resting the
+        /// pointer opens them: `top`, `center` or `bottom`.
+        position: String = "center".into(),
     }
 );
 
@@ -576,7 +579,7 @@ pub const WIDGET_STYLES: &[(&str, &[&str])] = &[
         "clock",
         &[
             "digital", "analog", "stacked", "flip", "neon", "words", "rings", "dots", "orbit",
-            "gradient", "lcd", "outline", "huge",
+            "gradient", "lcd", "outline", "huge", "liquid",
         ],
     ),
     (
@@ -734,6 +737,7 @@ pub fn widget_size(kind: &str, style: &str) -> (f32, f32) {
         ("clock", "lcd") => (340.0, 150.0),
         ("clock", "outline") => (380.0, 190.0),
         ("clock", "huge") => (680.0, 300.0),
+        ("clock", "liquid") => (460.0, 220.0),
         ("clock", _) => (340.0, 160.0),
         ("music", "wave") => (420.0, 180.0),
         ("music", "vinyl") => (480.0, 200.0),
@@ -742,7 +746,7 @@ pub fn widget_size(kind: &str, style: &str) -> (f32, f32) {
         ("music", "spectrum") => (420.0, 170.0),
         ("music", "record") => (480.0, 200.0),
         ("music", "front") => (260.0, 380.0),
-        ("music", "drip") => (300.0, 470.0),
+        ("music", "drip") => (300.0, 540.0),
         ("music", _) => (380.0, 180.0),
         ("lyrics", "lines") => (480.0, 180.0),
         ("lyrics", "beautiful") => (520.0, 320.0),
@@ -1034,6 +1038,9 @@ impl Config {
             "beautiful" | "sweep" | "word" | "line" | "fade"
         ) {
             self.dashboard.lyrics_animation = "sweep".into();
+        }
+        if !matches!(self.osd.position.as_str(), "top" | "center" | "bottom") {
+            self.osd.position = "center".into();
         }
         if !matches!(self.dashboard.media_style.as_str(), "front" | "classic") {
             self.dashboard.media_style = "front".into();

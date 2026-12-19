@@ -77,6 +77,7 @@ impl App {
     /// while the desktop is turned off).
     pub(super) fn sync_desks(&mut self) {
         if !self.config.desktop.enabled {
+            crate::desktop::hide_windows_icons(false);
             self.desks.clear();
             self.desk_editing = false;
             self.desk_note = None;
@@ -114,6 +115,8 @@ impl App {
         if self.state.wallpaper.is_none() {
             self.load_backdrop(self.wallpaper_generation);
         }
+        // KromaShell's icons in place of Windows' ones, never both.
+        crate::desktop::hide_windows_icons(!self.desks.is_empty() && self.config.desktop.icons);
         self.request_desk_items();
     }
 
@@ -414,7 +417,9 @@ impl App {
             .iter()
             .any(|w| w.kind == "clock" && crate::modules::clocks::flipping(w));
         let wallpaper = self.state.wallpaper_before.is_some();
-        fading || dragging || draining || flipping || wallpaper
+        // The drip card, while its shaders are made.
+        let liquid = crate::render::gel::awaited();
+        fading || dragging || draining || flipping || wallpaper || liquid
     }
 
     /// Moves the drip widgets' liquid on: while a song plays it drips and
@@ -609,6 +614,22 @@ impl App {
     }
 
     /// Whether a layer has something to draw now.
+    /// Tells each layer where panels of clear glass are over it.
+    pub(super) fn follow_panels(&mut self) {
+        for desk in &mut self.desks {
+            let under = self
+                .screens
+                .iter()
+                .find(|screen| screen.monitor == desk.monitor)
+                .map(crate::screen::Screen::see_through)
+                .unwrap_or_default();
+            if desk.under_glass != under {
+                desk.under_glass = under;
+                desk.dirty = true;
+            }
+        }
+    }
+
     pub(super) fn desk_wants_frame(&self) -> bool {
         self.desks
             .iter()
@@ -674,6 +695,8 @@ impl App {
         if self.desks.is_empty() {
             return;
         }
+        // Explorer, restarted, shows its icons again.
+        crate::desktop::hide_windows_icons(self.config.desktop.icons);
         for desk in &mut self.desks {
             desk.check_covered();
         }
@@ -839,6 +862,11 @@ impl App {
             let pointer = desk.pointer;
             let pressed = desk.pressed.is_some() || desk.drag.is_some();
             let scale = desk.scale;
+            let under_glass = if desk.raised() {
+                Vec::new()
+            } else {
+                desk.under_glass.clone()
+            };
             let mut hits = Vec::new();
             let mut placed = Vec::new();
             let config = &self.config;
@@ -892,6 +920,17 @@ impl App {
                         palettes: (palette, other, dark),
                     },
                 );
+                // Under a panel's clear glass, the wallpaper alone.
+                for &part in &under_glass {
+                    ui.p.wipe(part);
+                    ui.p.clip(part);
+                    if let Some(live) = live {
+                        live.paint(ui.p, bounds);
+                    } else if config.desktop.wallpaper && !state.engine {
+                        widgets::wallpaper(&mut ui, bounds);
+                    }
+                    ui.p.unclip();
+                }
             });
             desk.icons = icons
                 .iter()
@@ -924,7 +963,7 @@ impl App {
         let desk = &mut self.desks[i];
         let bounds = desk.bounds();
         let scale = desk.scale;
-        let moving = if alone && desk.drag.is_none() {
+        let moving = if alone && desk.drag.is_none() && desk.under_glass.is_empty() {
             let around: Vec<Rect> = desk
                 .icons
                 .iter()
