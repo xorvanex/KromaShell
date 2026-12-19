@@ -1,0 +1,235 @@
+/* ---- Wallpaper & style hero: a miniature of the frame over the wallpaper */
+.hero {
+  display: flex; align-items: flex-end; gap: 18px; padding: 14px;
+  border-radius: 26px;
+  background: linear-gradient(135deg,
+    color-mix(in srgb, var(--m3-surface-container-high) 84%, transparent),
+    color-mix(in srgb, var(--m3-surface-container) 82%, transparent));
+  border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 38%, transparent);
+  box-shadow: 0 18px 40px -34px rgba(0, 0, 0, 0.95), inset 0 1px 0 color-mix(in srgb, #fff 5%, transparent);
+}
+.hero-wallpaper {
+  position: relative; width: min(360px, 46%); aspect-ratio: 16 / 9; border-radius: 18px;
+  background: linear-gradient(135deg, var(--m3-primary-container), var(--m3-tertiary-container));
+  background-size: cover; background-position: center; overflow: hidden;
+  box-shadow: 0 20px 40px -24px rgba(0, 0, 0, 0.9);
+}
+.hero-frame {
+  position: absolute; inset: 0; border-radius: 18px;
+  border: 4px solid color-mix(in srgb, var(--m3-surface) 86%, transparent); border-left-width: 16px;
+  box-shadow: inset 0 0 8px rgba(0, 0, 0, 0.45);
+  transition: border-color 400ms;
+}
+.swatches {
+  display: grid; grid-template-columns: repeat(4, 30px); gap: 8px; margin-left: auto; padding: 10px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--m3-surface-container-highest) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 32%, transparent);
+}
+.swatch {
+  width: 30px; height: 30px; border-radius: 9px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--m3-outline-variant) 60%, transparent), 0 6px 12px -8px rgba(0, 0, 0, 0.7);
+}
+
+/* ---- Wallpaper gallery (shared component) ---------------------------- */
+.wallpaper-hint { margin: 4px 20px 0; color: var(--m3-on-surface-variant); font-size: 12px; }
+.wallpaper-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; padding: 12px 16px; }
+.wallpaper-choice { display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.wallpaper-image {
+  position: relative; display: block; aspect-ratio: 16 / 10; border-radius: var(--radius-m); overflow: hidden;
+  outline: 3px solid transparent; outline-offset: 2px;
+  transition: outline-color 200ms, border-radius 300ms cubic-bezier(0.38, 1.21, 0.22, 1);
+}
+.wallpaper-image img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wallpaper-choice[aria-pressed="true"] .wallpaper-image, .wallpaper-choice[aria-checked="true"] .wallpaper-image {
+  outline-color: var(--m3-primary); border-radius: var(--radius-l);
+}
+.wallpaper-check {
+  position: absolute; right: 6px; top: 6px; width: 22px; height: 22px; border-radius: 999px;
+  display: grid; place-items: center; background: var(--m3-primary); color: var(--m3-on-primary);
+}
+.wallpaper-name {
+  position: absolute; left: 8px; bottom: 6px; font-size: 11px; color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+}
+.wallpaper-choice-wide { grid-column: 1 / -1; }
+.wallpaper-pick {
+  display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 10px;
+  aspect-ratio: auto; height: 52px;
+  background: color-mix(in srgb, var(--m3-surface-container-highest) 82%, transparent);
+  color: var(--m3-on-surface-variant);
+  border: 1.5px dashed color-mix(in srgb, var(--m3-outline-variant) 80%, transparent);
+  border-radius: var(--radius-m);
+  transition: background-color 180ms, border-color 180ms;
+}
+.wallpaper-pick svg { width: 24px; height: 24px; color: var(--m3-primary); }
+.wallpaper-pick-label { font-size: 13px; font-weight: 500; }
+.wallpaper-choice:hover .wallpaper-pick { background: color-mix(in srgb, var(--m3-primary) 10%, var(--m3-surface-container-highest)); border-color: color-mix(in srgb, var(--m3-primary) 50%, transparent); }
+.wallpaper-status { margin: 0 20px 10px; min-height: 16px; font-size: 12px; color: var(--m3-on-surface-variant); }
+
+/* ---- About ----------------------------------------------------------- */
+.about { display: flex; gap: 18px; padding: 18px 20px; }
+.about-logo { width: 72px; height: 72px; flex: none; object-fit: contain; filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.35)); }
+.about-title { margin: 0 0 6px; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
+.about-body { margin: 0 0 8px; color: var(--m3-on-surface-variant); line-height: 1.45; }
+.about-version { margin: 0; color: var(--m3-outline); font-size: 12px; }
+
+/* ---- Update banner (shared component) -------------------------------- */
+.update {
+  margin: 0 28px 10px; padding: 8px 8px 8px 12px; border-radius: var(--radius-l);
+  background: color-mix(in srgb, var(--m3-primary) 14%, var(--m3-surface-container-high));
+  border: 1px solid color-mix(in srgb, var(--m3-primary) 30%, transparent);
+  color: var(--m3-on-surface);
+  display: flex; align-items: center; gap: 12px;
+}
+.update-icon {
+  width: 32px; height: 32px; flex: none; border-radius: 999px; display: grid; place-items: center;
+  background: var(--m3-primary); color: var(--m3-on-primary); font-weight: 700;
+}
+.update-text { flex: 1; min-width: 0; }
+.update-title { margin: 0; font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.update-detail { margin: 1px 0 0; font-size: 11.5px; color: var(--m3-on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.update-detail-error { color: var(--m3-error); }
+.update-progress { height: 4px; margin-top: 6px; border-radius: 999px; background: color-mix(in srgb, var(--m3-on-surface) 14%, transparent); overflow: hidden; }
+.update-progress span { display: block; height: 100%; border-radius: inherit; background: var(--m3-primary); transition: width 300ms; }
+.update-progress.is-unknown span { animation: update-indeterminate 1.2s ease-in-out infinite; }
+@keyframes update-indeterminate { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+.update-actions { display: flex; gap: 2px; align-items: center; flex: none; }
+.update-link, .push { height: 32px; padding: 0 12px; border-radius: 999px; font-weight: 550; font-size: 12.5px; white-space: nowrap; }
+.update-link { color: var(--m3-primary); }
+.update-link:hover, .push:hover { background: color-mix(in srgb, var(--m3-on-surface) 8%, transparent); }
+.push-primary { background: var(--m3-primary); color: var(--m3-on-primary); padding: 0 16px; }
+.push-primary:hover { background: var(--m3-primary); filter: brightness(1.08); }
+
+@keyframes page-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-6px) scale(0.98); } to { opacity: 1; transform: none; } }
+
+/* ---- Desktop themes: a card per arrangement with the screen in miniature */
+.theme-section { display: flex; flex-direction: column; gap: 12px; width: 100%; }
+.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.theme-card {
+  display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 16px;
+  background: color-mix(in srgb, var(--m3-surface-container-high) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 50%, transparent);
+  transition: transform 180ms ease, border-color 180ms, box-shadow 180ms;
+}
+.theme-card:hover { transform: translateY(-1px); border-color: color-mix(in srgb, var(--m3-primary) 40%, transparent); box-shadow: 0 16px 30px -24px rgba(0, 0, 0, 0.9); }
+.theme-card.mine { border-color: color-mix(in srgb, var(--m3-primary) 55%, transparent); }
+.theme-preview {
+  position: relative; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--m3-primary) 35%, var(--m3-surface)), color-mix(in srgb, var(--m3-tertiary) 30%, var(--m3-surface)));
+}
+.theme-block {
+  position: absolute; border-radius: 4px;
+  background: color-mix(in srgb, var(--m3-on-surface) 22%, transparent);
+  border: 1px solid color-mix(in srgb, var(--m3-on-surface) 30%, transparent);
+}
+.theme-block.theme-music, .theme-block.theme-lyrics { background: color-mix(in srgb, var(--m3-primary) 55%, transparent); }
+.theme-block.theme-clock { background: color-mix(in srgb, var(--m3-secondary) 50%, transparent); }
+.theme-text { display: flex; flex-direction: column; gap: 2px; }
+.theme-text strong { font-size: 14px; }
+.theme-text span { font-size: 12px; color: var(--m3-on-surface-variant); }
+.theme-actions { display: flex; align-items: center; gap: 10px; }
+.theme-save { display: flex; gap: 8px; }
+.theme-save input {
+  flex: 1; min-width: 0; padding: 8px 12px; border-radius: 999px; font: inherit; color: inherit;
+  background: color-mix(in srgb, var(--m3-on-surface) 6%, transparent);
+  border: 1px solid var(--m3-outline-variant);
+}
+.theme-block.role-secondary { background: color-mix(in srgb, var(--m3-secondary) 55%, transparent); }
+.theme-block.role-tertiary { background: color-mix(in srgb, var(--m3-tertiary) 60%, transparent); }
+.theme-block.bg-none { background: transparent; border-style: dashed; }
+
+.colour-choices { display: flex; flex-wrap: wrap; gap: 10px; }
+.colour-choice {
+  width: 30px; height: 30px; border-radius: 50%; border: 0; cursor: pointer; padding: 0;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #000 15%, transparent);
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+.colour-choice:hover { transform: scale(1.1); }
+.colour-choice[aria-checked="true"] {
+  box-shadow: 0 0 0 2px var(--m3-surface), 0 0 0 4px var(--m3-on-surface);
+}
+.colour-choice:focus-visible { outline: 2px solid var(--m3-primary); outline-offset: 3px; }
+
+/* ---- Responsive and reduced motion ----------------------------------- */
+@media (max-width: 760px) {
+  .app { grid-template-columns: 204px 1fr; }
+  .content-header { padding: 16px 16px 10px 20px; }
+  .content-header h1 { font-size: 24px; }
+  .page { padding: 8px 18px 28px; gap: 18px; }
+  .page > * { max-width: 100%; }
+  .search-box kbd { display: none; }
+  .search-popover { width: min(360px, 54vw); min-width: 260px; right: -4px; }
+  .hero { padding: 10px; }
+  .swatches { grid-template-columns: repeat(4, 24px); padding: 8px; }
+  .swatch { width: 24px; height: 24px; border-radius: 7px; }
+  .card-title { letter-spacing: 0.08em; }
+  .update { margin: 0 18px 10px; }
+  .error { margin: 0 18px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+
+/* Google Fonts: search, install, use. */
+.google-fonts { display: flex; flex-direction: column; gap: 10px; padding: 8px 0 4px; }
+.google-fonts-hint { margin: 0; opacity: .75; font-size: 13px; }
+.google-fonts-error { margin: 0; color: var(--m3-error); font-size: 13px; }
+.google-fonts-list { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.google-fonts-list li { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 10px; background: color-mix(in srgb, var(--m3-on-surface) 4%, transparent); }
+.google-fonts-name { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.google-fonts-name small, .google-fonts-done { opacity: .6; font-size: 12px; }
+
+/* ---- Plugins ---------------------------------------------------------- */
+.plugins-add, .plugins-list { display: flex; flex-direction: column; gap: 10px; padding: 12px 20px; }
+.plugins-add form { display: flex; flex-wrap: wrap; gap: 8px; }
+.plugins-add .text-input { flex: 1 1 220px; }
+.plugin {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 16px;
+  background: color-mix(in srgb, var(--m3-on-surface) 4%, transparent);
+}
+.plugin-mark {
+  width: 38px; height: 38px; flex: none; display: grid; place-items: center; border-radius: 12px;
+  font-weight: 700; font-size: 17px; color: var(--m3-on-primary-container); background: var(--m3-primary-container);
+}
+.plugin-text { flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.plugin-text em { margin-left: 8px; font-style: normal; font-weight: 500; font-size: 12px; opacity: .65; }
+.plugin-text small { font-size: 12px; color: var(--m3-on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plugin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.text-button.plain { color: var(--m3-on-surface-variant); }
+
+/* ---- Shortcuts ------------------------------------------------------- */
+.shortcut { display: inline-flex; align-items: center; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+.shortcut-keys {
+  min-width: 132px; height: 34px; padding: 0 14px; border-radius: 11px; font-size: 12.5px; font-weight: 550;
+  color: var(--m3-on-surface-variant);
+  background: color-mix(in srgb, var(--m3-surface-container-highest) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 42%, transparent);
+  transition: border-color 160ms, box-shadow 160ms, color 160ms;
+}
+.shortcut-keys[data-set="true"] { color: var(--m3-on-surface); }
+.shortcut-keys:hover { border-color: color-mix(in srgb, var(--m3-primary) 50%, transparent); }
+.shortcut-keys[data-listening="true"] {
+  color: var(--m3-primary); border-color: var(--m3-primary);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--m3-primary) 14%, transparent);
+}
+.shortcut-clear { width: 30px; height: 30px; border-radius: 50%; font-size: 11px; color: var(--m3-on-surface-variant); }
+.shortcut-clear:hover:not(:disabled) { background: color-mix(in srgb, var(--m3-on-surface) 9%, transparent); }
+.shortcut-clear:disabled { visibility: hidden; }
+.shortcut-problem { flex-basis: 100%; text-align: right; font-size: 11.5px; color: var(--m3-error); }
+
+/* ---- Wallpapers folder ------------------------------------------------ */
+.folder-status { padding: 14px 20px 0; font-size: 12.5px; color: var(--m3-on-surface-variant); overflow-wrap: anywhere; }
+.folder-status[data-kind="missing"] { color: var(--m3-error); }
+.folder-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 10px 16px 14px; }
+
+/* Every page fits the list in a small window. */
+.nav { overflow: hidden auto; }
+@media (max-height: 680px) {
+  .nav { gap: 2px; padding-top: 12px; }
+  .nav-header { padding-bottom: 10px; }
+  .nav-item { height: 36px; }
+  .nav-foot { display: none; }
+}
