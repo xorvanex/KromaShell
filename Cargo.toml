@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/shell", "apps/settings/src-tauri"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+windows = "0.62"
+windows-core = "0.62"
+windows-numerics = "0.3"
+kromashell-config = { path = "crates/kromashell-config" }
+kromashell-core = { path = "crates/kromashell-core" }
+kromashell-shell = { path = "crates/kromashell-shell" }
+kromashell-theme = { path = "crates/kromashell-theme" }
+
+[workspace.lints.clippy]
+perf = { level = "deny", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+# Un fallo cierra el proceso sin mÃ¡s: el guardiÃ¡n devuelve la barra de tareas.
+panic = "abort"
