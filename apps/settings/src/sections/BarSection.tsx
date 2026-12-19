@@ -1,8 +1,8 @@
 import kromaShellLogo from "../assets/kromashell-logo.png";
-import { pickLogo, type Config } from "../config";
-import { Card, ListEditor, Row, Segmented, Stepper, SubRow, Toggle } from "../controls";
+import { pickLogo, type Config } from "../lib/config";
+import { Card, ListEditor, Row, Segmented, Stepper, SubRow, Toggle } from "../components/controls";
 import type { Texts } from "../i18n";
-import type { ChangeConfig } from "./types";
+import type { ChangeConfig } from "../lib/types";
 
 export function BarSection({
   t,

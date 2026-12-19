@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Card } from "./controls";
-import { applyWallpaper, applyWallpaperFile, clearWallpaper, loadWallpaperPreview, loadWallpaperSelection, pickWallpaper, wallpaperEngineRunning } from "./config";
-import { WALLPAPERS } from "./wallpaper-catalog";
+import { applyWallpaper, applyWallpaperFile, clearWallpaper, loadWallpaperPreview, loadWallpaperSelection, pickWallpaper, wallpaperEngineRunning } from "../lib/config";
+import { WALLPAPERS } from "../lib/wallpaper-catalog";
 
 interface WallpaperTexts {
   wallpaperGalleryTitle: string;

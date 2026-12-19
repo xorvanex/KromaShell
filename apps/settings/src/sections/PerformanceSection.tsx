@@ -1,8 +1,8 @@
-import type { Config } from "../config";
-import { Card, Row, VisualChoices } from "../controls";
+import type { Config } from "../lib/config";
+import { Card, Row, VisualChoices } from "../components/controls";
 import type { Texts } from "../i18n";
-import { Glyph } from "./Glyph";
-import type { ChangeConfig } from "./types";
+import { Glyph } from "../components/Glyph";
+import type { ChangeConfig } from "../lib/types";
 
 export function PerformanceSection({ t, config, change }: { t: Texts; config: Config; change: ChangeConfig }) {
   return <>

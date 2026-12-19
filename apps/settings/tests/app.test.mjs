@@ -47,7 +47,7 @@ test("the search leads to cards that exist, in the section that has them", () =>
     const page = pages.slice(start.index, starts[i + 1]?.index);
     for (const [, id] of page.matchAll(/ id="([\w-]+)"/g)) ids.set(id, start[1]);
   });
-  for (const [file, section] of [["Plugins", "plugins"], ["WallpaperSettings", "wallpaper"], ["CommandShortcuts", "shortcuts"]]) {
+  for (const [file, section] of [["sections/PluginsSection", "plugins"], ["components/WallpaperSettings", "wallpaper"], ["components/CommandShortcuts", "shortcuts"]]) {
     const code = readFileSync(path.join(source, `${file}.tsx`), "utf8");
     for (const [, id] of code.matchAll(/ id="([\w-]+)"/g)) ids.set(id, section);
   }
@@ -57,7 +57,7 @@ test("the search leads to cards that exist, in the section that has them", () =>
 });
 
 test("patches merge into nested objects and replace lists", async () => {
-  const { merge } = await load("config.ts", tauri);
+  const { merge } = await load("lib/config.ts", tauri);
   const config = { bar: { persistent: true, clock: { showIcon: true, showDate: false }, entries: [{ id: "a", enabled: true }] } };
   const merged = merge(config, { bar: { clock: { showDate: true }, entries: [] } });
   assert.deepEqual(merged, { bar: { persistent: true, clock: { showIcon: true, showDate: true }, entries: [] } });
@@ -83,7 +83,7 @@ test("clearing the wallpaper invalidates the cached preview", async () => {
     if (name === "clear_wallpaper") return null;
     throw new Error(`unexpected invoke: ${name}`);
   };
-  const { clearWallpaper, loadWallpaperPreview } = await load("config.ts", {
+  const { clearWallpaper, loadWallpaperPreview } = await load("lib/config.ts", {
     "@tauri-apps/api/core": { invoke },
   });
   assert.equal(await loadWallpaperPreview(), "preview-1");
@@ -93,7 +93,7 @@ test("clearing the wallpaper invalidates the cached preview", async () => {
 });
 
 test("the list editor renders entries with switches and reorder buttons", async () => {
-  const { ListEditor } = await load("controls.tsx");
+  const { ListEditor } = await load("components/controls.tsx");
   const html = renderToStaticMarkup(React.createElement(ListEditor, {
     items: [{ id: "logo", enabled: true }, { id: "clock", enabled: false }],
     names: { logo: "Logo", clock: "Clock" },
@@ -108,7 +108,7 @@ test("the list editor renders entries with switches and reorder buttons", async 
 });
 
 test("the stepper clamps to its range", async () => {
-  const { Stepper } = await load("controls.tsx");
+  const { Stepper } = await load("components/controls.tsx");
   const html = renderToStaticMarkup(React.createElement(Stepper, {
     value: 1, min: 1, max: 10, label: "Shown", onChange: () => {},
   }));
@@ -117,7 +117,7 @@ test("the stepper clamps to its range", async () => {
 });
 
 test("every text is used somewhere", () => {
-  const code = readdirSync(source).filter((file) => /\.tsx?$/.test(file))
+  const code = readdirSync(source, { recursive: true }).filter((file) => /\.tsx?$/.test(file))
     .map((file) => readFileSync(path.join(source, file), "utf8")).join("\n");
   const english = JSON.parse(readFileSync(path.join(source, "i18n", "en.json"), "utf8"));
   const unused = Object.keys(english).filter((key) => !new RegExp(`\\b${key}\\b`).test(code));
@@ -125,7 +125,7 @@ test("every text is used somewhere", () => {
 });
 
 test("every command with a shortcut has a name in every language", async () => {
-  const { SHORTCUT_COMMANDS } = await load("shortcuts.ts");
+  const { SHORTCUT_COMMANDS } = await load("lib/shortcuts.ts");
   const dir = path.join(source, "i18n");
   for (const file of readdirSync(dir)) {
     const { commandNames } = JSON.parse(readFileSync(path.join(dir, file), "utf8"));
@@ -134,7 +134,7 @@ test("every command with a shortcut has a name in every language", async () => {
 });
 
 test("shortcuts are read as the shell writes them, and never take a typing key", async () => {
-  const { shortcutOf, sameShortcut, showShortcut } = await load("shortcuts.ts");
+  const { shortcutOf, sameShortcut, showShortcut } = await load("lib/shortcuts.ts");
   const press = (keyCode, held = {}) =>
     shortcutOf({ keyCode, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...held });
   assert.deepEqual(press(87, { ctrlKey: true, shiftKey: true }), { keys: "ctrl+shift+w" });
@@ -149,10 +149,10 @@ test("shortcuts are read as the shell writes them, and never take a typing key",
 });
 
 test("an animated wallpaper leaves no picture marked in the gallery", async () => {
-  const config = await load("config.ts", tauri);
-  const controls = await load("controls.tsx");
-  const { WallpaperGallery } = await load("WallpaperGallery.tsx", {
-    "./config": config, "./controls": controls, "./wallpaper-catalog": { WALLPAPERS: [{ id: 1, preview: "a.jpg" }] },
+  const config = await load("lib/config.ts", tauri);
+  const controls = await load("components/controls.tsx");
+  const { WallpaperGallery } = await load("components/WallpaperGallery.tsx", {
+    "../lib/config": config, "./controls": controls, "../lib/wallpaper-catalog": { WALLPAPERS: [{ id: 1, preview: "a.jpg" }] },
   });
   const texts = { ...JSON.parse(readFileSync(path.join(source, "i18n", "en.json"), "utf8")) };
   const html = renderToStaticMarkup(React.createElement(WallpaperGallery, {
@@ -162,7 +162,7 @@ test("an animated wallpaper leaves no picture marked in the gallery", async () =
 });
 
 test("the glass lines the wallpaper up with the window's place on the screen", async () => {
-  const { coverage, channels } = await load("lens.ts");
+  const { coverage, channels } = await load("lib/lens.ts");
   // Same shape as the screen: the window's corner falls where it is.
   const [sx, sy, x, y] = coverage(480, 270, 1920, 1080, 3840, 2160);
   assert.deepEqual([x, y].map((v) => v.toFixed(3)), ["0.250", "0.250"]);

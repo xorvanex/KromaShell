@@ -1,6 +1,6 @@
 import { useState } from "react";
-import type { Config, DeskTheme, DeskWidget, Patch, VariantId } from "./config";
-import type { Texts } from "./i18n";
+import type { Config, DeskTheme, DeskWidget, Patch, VariantId } from "../lib/config";
+import type { Texts } from "../i18n";
 
 /** A widget as the presets write it: only what differs from the defaults. */
 function w(kind: string, style: string, x: number, y: number, width: number, height: number, extra: Partial<DeskWidget> = {}): DeskWidget {

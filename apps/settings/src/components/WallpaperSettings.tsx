@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Card } from "./controls";
-import { pickAnimation, pickFolder, wallpaperFolder, type Config, type Patch, type WallpaperFolder } from "./config";
-import type { Texts } from "./i18n";
+import { pickAnimation, pickFolder, wallpaperFolder, type Config, type Patch, type WallpaperFolder } from "../lib/config";
+import type { Texts } from "../i18n";
 
 interface Props { t: Texts; config: Config; change: (patch: Patch<Config>) => void }
 

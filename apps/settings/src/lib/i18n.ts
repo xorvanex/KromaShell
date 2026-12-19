@@ -1,12 +1,12 @@
 import type { Language } from "./config";
-import en from "./i18n/en.json";
-import es from "./i18n/es.json";
-import fr from "./i18n/fr.json";
-import zh from "./i18n/zh.json";
-import hi from "./i18n/hi.json";
-import ar from "./i18n/ar.json";
-import bn from "./i18n/bn.json";
-import pt from "./i18n/pt.json";
+import en from "../i18n/en.json";
+import es from "../i18n/es.json";
+import fr from "../i18n/fr.json";
+import zh from "../i18n/zh.json";
+import hi from "../i18n/hi.json";
+import ar from "../i18n/ar.json";
+import bn from "../i18n/bn.json";
+import pt from "../i18n/pt.json";
 
 export type Texts = typeof en;
 export type ResolvedLanguage = Exclude<Language, "system">;

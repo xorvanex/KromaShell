@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import { transformWithEsbuild } from "vite";
 
-const filename = fileURLToPath(new URL("../src/i18n.ts", import.meta.url));
+const filename = fileURLToPath(new URL("../src/lib/i18n.ts", import.meta.url));
 const { code } = await transformWithEsbuild(readFileSync(filename, "utf8"), filename, { format: "cjs" });
 const module = { exports: {} };
 new Function("require", "module", "exports", code)(createRequire(filename), module, module.exports);

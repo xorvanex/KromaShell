@@ -1,7 +1,7 @@
-import type { Config } from "../config";
+import type { Config } from "../lib/config";
 import type { Texts } from "../i18n";
 import { Glyph, type GlyphName } from "./Glyph";
-import type { ChangeConfig } from "./types";
+import type { ChangeConfig } from "../lib/types";
 
 /** The switches people reach for most, one click from the top of the app. */
 export function QuickActions({ t, config, change }: { t: Texts; config: Config; change: ChangeConfig }) {

@@ -1,9 +1,9 @@
-import type { Config, Palette } from "../config";
-import { Card, Row, Segmented, Toggle } from "../controls";
+import type { Config, Palette } from "../lib/config";
+import { Card, Row, Segmented, Toggle } from "../components/controls";
 import type { Texts } from "../i18n";
-import { WallpaperGallery } from "../WallpaperGallery";
-import { AnimatedWallpaper, WallpaperFolderCard } from "../WallpaperSettings";
-import type { ChangeConfig } from "./types";
+import { WallpaperGallery } from "../components/WallpaperGallery";
+import { AnimatedWallpaper, WallpaperFolderCard } from "../components/WallpaperSettings";
+import type { ChangeConfig } from "../lib/types";
 
 export function WallpaperSection({
   t,

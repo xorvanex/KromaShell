@@ -1,9 +1,9 @@
-import { CommandShortcuts } from "../CommandShortcuts";
-import type { Config } from "../config";
-import { Card, Row, Select } from "../controls";
+import { CommandShortcuts } from "../components/CommandShortcuts";
+import type { Config } from "../lib/config";
+import { Card, Row, Select } from "../components/controls";
 import type { Texts } from "../i18n";
-import { showShortcut } from "../shortcuts";
-import type { ChangeConfig } from "./types";
+import { showShortcut } from "../lib/shortcuts";
+import type { ChangeConfig } from "../lib/types";
 
 const HOTKEYS = ["super", "alt+space", "ctrl+space", "none"] as const;
 

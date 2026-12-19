@@ -1,7 +1,7 @@
-import { LYRICS_ANIMATIONS, type Config, type LyricsAnimation } from "../config";
-import { Card, Row, Segmented, Select, Slider, SubRow, Toggle } from "../controls";
+import { LYRICS_ANIMATIONS, type Config, type LyricsAnimation } from "../lib/config";
+import { Card, Row, Segmented, Select, Slider, SubRow, Toggle } from "../components/controls";
 import type { Texts } from "../i18n";
-import type { ChangeConfig } from "./types";
+import type { ChangeConfig } from "../lib/types";
 
 function lyricsAnimationLabel(t: Texts, value: LyricsAnimation): string {
   return { beautiful: t.lyricsBeautiful, sweep: t.lyricsSweep, word: t.lyricsWord, line: t.lyricsLine, fade: t.lyricsFade }[value];

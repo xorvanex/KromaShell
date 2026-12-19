@@ -6,25 +6,25 @@ import {
   checkUpdate, defaultConfig, forgetWallpaperPreview, getAutostart, installUpdate, loadConfig, loadWallpaperPreview, logoPreview, merge,
   openReleaseNotes, saveConfig, schemePreview,
   type Config, type Palette, type Patch, type UpdateInfo,
-} from "./config";
+} from "./lib/config";
 import { resolveLanguage, textsFor, type Texts } from "./i18n";
-import { UpdateBanner } from "./UpdateBanner";
-import { Plugins } from "./Plugins";
-import { startLens, type Lens, type Look } from "./lens";
+import { UpdateBanner } from "./components/UpdateBanner";
+import { Plugins } from "./sections/PluginsSection";
+import { startLens, type Lens, type Look } from "./lib/lens";
 import { AboutSection } from "./sections/AboutSection";
 import { BarSection } from "./sections/BarSection";
 import { DesktopSection } from "./sections/DesktopSection";
 import { GeneralSection } from "./sections/GeneralSection";
-import { Glyph } from "./sections/Glyph";
+import { Glyph } from "./components/Glyph";
 import { LookSection } from "./sections/LookSection";
 import { PanelsSection } from "./sections/PanelsSection";
 import { PerformanceSection } from "./sections/PerformanceSection";
-import { QuickActions } from "./sections/QuickActions";
+import { QuickActions } from "./components/QuickActions";
 import { ShortcutsSection } from "./sections/ShortcutsSection";
 import { SoundSection } from "./sections/SoundSection";
 import { StyleSection } from "./sections/StyleSection";
 import { WallpaperSection } from "./sections/WallpaperSection";
-import type { CheckState } from "./sections/types";
+import type { CheckState } from "./lib/types";
 import kromaShellLogo from "./assets/kromashell-logo.png";
 
 export type Section = "wallpaper" | "style" | "look" | "desktop" | "bar" | "panels" | "sound" | "shortcuts" | "performance" | "plugins" | "general" | "about";

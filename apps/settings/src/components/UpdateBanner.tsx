@@ -1,5 +1,5 @@
-import type { UpdateInfo } from "./config";
-import type es from "./i18n/es.json";
+import type { UpdateInfo } from "../lib/config";
+import type es from "../i18n/es.json";
 
 type Texts = typeof es;
 

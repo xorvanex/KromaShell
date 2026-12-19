@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Card, Row } from "./controls";
-import type { Config, Patch } from "./config";
-import type { Texts } from "./i18n";
-import { SHORTCUT_COMMANDS, sameShortcut, shortcutOf, showShortcut } from "./shortcuts";
+import type { Config, Patch } from "../lib/config";
+import type { Texts } from "../i18n";
+import { SHORTCUT_COMMANDS, sameShortcut, shortcutOf, showShortcut } from "../lib/shortcuts";
 
 interface ShortcutKeyProps {
   t: Texts;

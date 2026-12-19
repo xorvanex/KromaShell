@@ -1,10 +1,10 @@
 import { useEffect, useState, type CSSProperties } from "react";
-import { defaultConfig, listFonts, VARIANTS, type Config } from "../config";
-import { Card, ColourInput, Row, Segmented, Select, Slider, SubRow, Toggle } from "../controls";
-import { FONTS_CHANGED, GoogleFonts } from "../GoogleFonts";
+import { defaultConfig, listFonts, VARIANTS, type Config } from "../lib/config";
+import { Card, ColourInput, Row, Segmented, Select, Slider, SubRow, Toggle } from "../components/controls";
+import { FONTS_CHANGED, GoogleFonts } from "../components/GoogleFonts";
 import type { Texts } from "../i18n";
-import { QuickActions } from "./QuickActions";
-import type { ChangeConfig } from "./types";
+import { QuickActions } from "../components/QuickActions";
+import type { ChangeConfig } from "../lib/types";
 
 /** Quick choices for the system's main colour (`theme.sourceColor`). */
 const MAIN_COLOURS = ["#d32f2f", "#f57c00", "#fbc02d", "#388e3c", "#00897b", "#1e88e5", "#5e35b1", "#d81b60"];

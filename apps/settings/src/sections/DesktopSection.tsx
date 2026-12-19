@@ -1,8 +1,8 @@
-import { DESKTOP_ICON_SIZES, editDesktop, HOVER_EFFECTS, type Config, type DesktopIconSize, type HoverEffect } from "../config";
-import { Card, Row, Segmented, Select, Slider, SubRow, Toggle } from "../controls";
-import { DesktopThemes } from "../DesktopThemes";
+import { DESKTOP_ICON_SIZES, editDesktop, HOVER_EFFECTS, type Config, type DesktopIconSize, type HoverEffect } from "../lib/config";
+import { Card, Row, Segmented, Select, Slider, SubRow, Toggle } from "../components/controls";
+import { DesktopThemes } from "../components/DesktopThemes";
 import type { Texts } from "../i18n";
-import type { ChangeConfig } from "./types";
+import type { ChangeConfig } from "../lib/types";
 
 function hoverLabel(t: Texts, value: HoverEffect): string {
   return { lift: t.hoverLift, glow: t.hoverGlow, tile: t.hoverTile, none: t.hoverNone }[value];
