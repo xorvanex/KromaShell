@@ -1,6 +1,6 @@
-//! Plugins: other programs kept next to Norbanner. One comes from a GitHub
+//! Plugins: other programs kept next to KromaShell. One comes from a GitHub
 //! repository (its latest release's program is downloaded, checked against
-//! the digest GitHub publishes and kept in Norbanner's folder) or is a
+//! the digest GitHub publishes and kept in KromaShell's folder) or is a
 //! program already on the computer. The launcher lists them as apps.
 //!
 //! A plugin is a program of its own: it runs in its own process, never
@@ -52,7 +52,7 @@ static LIST: Mutex<()> = Mutex::new(());
 
 fn folder() -> PathBuf {
     PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default())
-        .join("Norbanner")
+        .join("KromaShell")
         .join("plugins")
 }
 
@@ -341,7 +341,7 @@ pub fn refresh() -> Result<Vec<Plugin>, String> {
     })
 }
 
-/// Takes a plugin off the list, with the program Norbanner downloaded. One
+/// Takes a plugin off the list, with the program KromaShell downloaded. One
 /// that was already on the computer stays where it is.
 ///
 /// # Errors

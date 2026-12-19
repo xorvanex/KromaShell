@@ -257,7 +257,7 @@ pub struct SystemState {
     /// The wallpaper, small and blurred, for frosted panels; the number
     /// changes with each new one (the image cache key).
     pub backdrop: Option<(u32, Arc<IconImage>)>,
-    /// The wallpaper at the screen's size, for Norbanner's own desktop; the
+    /// The wallpaper at the screen's size, for KromaShell's own desktop; the
     /// number changes with each new one.
     pub wallpaper: Option<(u32, Arc<IconImage>)>,
     /// The one it took the place of, while it fades in over it.
@@ -281,11 +281,11 @@ pub struct SystemState {
     /// Brightness per HMONITOR, 0–1, for screens that support DDC/CI.
     pub brightness: HashMap<isize, f32>,
     pub started: Option<Instant>,
-    /// A newer Norbanner on GitHub (its version), until the user opens
+    /// A newer KromaShell on GitHub (its version), until the user opens
     /// Settings to install it or closes the bubble.
     pub update: Option<String>,
     /// Wallpaper Engine shows one: its (moving) wallpaper has priority and shows
-    /// through Norbanner's desktop.
+    /// through KromaShell's desktop.
     pub engine: bool,
     /// The animated wallpaper (a GIF, a video) has a frame on the desktop:
     /// the still one is not drawn under it.

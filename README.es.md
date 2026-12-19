@@ -61,8 +61,8 @@ código.
 - **App de Configuración** al estilo de Nexus de Caelestia, en ocho idiomas,
   con vista previa en vivo de los colores. Los cambios se aplican al momento;
   `shell.json` también se puede editar a mano.
-- **Programable:** `norbanner shell drawers toggle launcher`, `norbanner shell
-  scheme variant vibrant`, `norbanner shell wallpaper set <archivo>`… (ver
+- **Programable:** `kromashell shell drawers toggle launcher`, `kromashell shell
+  scheme variant vibrant`, `kromashell shell wallpaper set <archivo>`… (ver
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#ipc)).
 - Un proceso guardián devuelve la barra de tareas y el área de trabajo si la
   shell se cierra de forma inesperada.
@@ -156,7 +156,7 @@ Para probarla sin ocultar tu barra de tareas, usa una configuración de prueba:
 
 ```powershell
 '{ "general": { "replaceTaskbar": false, "reserveSpace": false } }' > $env:TEMP\shell.json
-$env:NORBANNER_CONFIG = "$env:TEMP\shell.json"; cargo run -p kromashell
+$env:KROMASHELL_CONFIG = "$env:TEMP\shell.json"; cargo run -p kromashell
 ```
 
 Configuración:

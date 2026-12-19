@@ -1,9 +1,9 @@
-# Builds the one-step installer: Norbanner_<version>_x64-setup.exe.
+# Builds the one-step installer: KromaShell_<version>_x64-setup.exe.
 # Usage: scripts/build-installer.ps1   (from any folder)
 #
 # With TAURI_SIGNING_PRIVATE_KEY (and TAURI_SIGNING_PRIVATE_KEY_PASSWORD) set,
 # it also writes the updater signature (<installer>.sig). Without them it
-# looks for the key in %USERPROFILE%\.tauri\norbanner.key (no password);
+# looks for the key in %USERPROFILE%\.tauri\kromashell.key (no password);
 # without either it builds an unsigned installer, fine for local testing.
 #
 # Uses the MSVC toolchain when Visual Studio's build tools are installed (as
@@ -36,14 +36,14 @@ try {
 
     $target = (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).target_directory
     cargo build --release -p kromashell @targetArgs
-    if ($LASTEXITCODE) { throw 'cargo build norbanner failed' }
+    if ($LASTEXITCODE) { throw 'cargo build kromashell failed' }
 
     # Tauri bundles sidecars from src-tauri/binaries/<name>-<target triple>.exe.
     $binaries = Join-Path $root 'apps/settings/src-tauri/binaries'
     New-Item -ItemType Directory -Force $binaries -ErrorAction Stop | Out-Null
     Copy-Item (Join-Path $target "$release/kromashell.exe") (Join-Path $binaries "kromashell-$triple.exe") -Force -ErrorAction Stop
 
-    $localKey = Join-Path $env:USERPROFILE '.tauri\norbanner.key'
+    $localKey = Join-Path $env:USERPROFILE '.tauri\kromashell.key'
     if (-not $env:TAURI_SIGNING_PRIVATE_KEY -and (Test-Path $localKey)) {
         $env:TAURI_SIGNING_PRIVATE_KEY = $localKey
         $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ''
@@ -52,7 +52,7 @@ try {
     $configs = @('--config', 'src-tauri/tauri.bundle.conf.json')
     if (-not $env:TAURI_SIGNING_PRIVATE_KEY) {
         Write-Warning 'TAURI_SIGNING_PRIVATE_KEY is not set: building without the updater signature.'
-        $unsigned = Join-Path $env:TEMP 'norbanner-unsigned.conf.json'
+        $unsigned = Join-Path $env:TEMP 'kromashell-unsigned.conf.json'
         '{ "bundle": { "createUpdaterArtifacts": false } }' | Set-Content -Encoding ascii $unsigned
         $configs += @('--config', $unsigned)
     }

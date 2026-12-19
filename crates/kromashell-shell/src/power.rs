@@ -344,7 +344,7 @@ mod tests {
                 CreateWindowExW(
                     WINDOW_EX_STYLE(0),
                     w!("STATIC"),
-                    w!("Norbanner power test"),
+                    w!("KromaShell power test"),
                     WS_POPUP,
                     0,
                     0,

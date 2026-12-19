@@ -279,7 +279,7 @@ const OVERFLOW_CLASSES: [PCWSTR; 2] = [
 
 /// The notification area's hidden icons, the taskbar's "^" button: Win+B
 /// moves the focus to that button and Enter opens it. The taskbar itself
-/// stays invisible while Norbanner runs; only its flyout shows. Windows offers
+/// stays invisible while KromaShell runs; only its flyout shows. Windows offers
 /// no other way: the button is not exposed while the taskbar is hidden.
 ///
 /// Windows opens the flyout at the bottom of the screen, above where the
@@ -332,7 +332,7 @@ pub fn toggle_hidden_icons(anchor: (i32, i32)) {
 /// From Win+B until the hidden-icons flyout has had time to open.
 static OPENING_HIDDEN_ICONS: AtomicBool = AtomicBool::new(false);
 
-/// Whether the taskbar has the focus because Norbanner is opening its
+/// Whether the taskbar has the focus because KromaShell is opening its
 /// hidden-icons flyout (see `toggle_hidden_icons`).
 #[must_use]
 pub fn opening_hidden_icons() -> bool {
@@ -645,7 +645,7 @@ mod tests {
                     CreateWindowExW(
                         WS_EX_TOOLWINDOW,
                         w!("STATIC"),
-                        &HSTRING::from(format!("Norbanner stacking test {index}")),
+                        &HSTRING::from(format!("KromaShell stacking test {index}")),
                         WS_OVERLAPPEDWINDOW,
                         x,
                         40,

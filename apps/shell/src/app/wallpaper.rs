@@ -119,7 +119,7 @@ impl App {
             && self.live_path().is_empty()
     }
 
-    /// The animated wallpaper, if one can show: it needs Norbanner's
+    /// The animated wallpaper, if one can show: it needs KromaShell's
     /// desktop.
     fn live_path(&self) -> &str {
         if self.config.desktop.enabled {

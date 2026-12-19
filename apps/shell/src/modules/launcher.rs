@@ -2065,7 +2065,7 @@ mod tests {
 
     #[test]
     fn the_gallery_scrolls_past_its_first_rows() -> std::io::Result<()> {
-        let dir = std::env::temp_dir().join(format!("norbanner-gallery-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kromashell-gallery-{}", std::process::id()));
         std::fs::create_dir_all(&dir)?;
         for n in 0..23 {
             std::fs::write(dir.join(format!("wall-{n:02}.png")), b"x")?;

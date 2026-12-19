@@ -216,7 +216,7 @@ impl Watch {
                 (window.clone(), state.clone(), events.clone(), seek.clone());
             let progress = progress.clone();
             thread::Builder::new()
-                .name("norbanner-media".into())
+                .name("kromashell-media".into())
                 .spawn(move || {
                     // SAFETY: This is a new thread. The apartment is kept alive
                     // until all of the worker's WinRT objects have been dropped.

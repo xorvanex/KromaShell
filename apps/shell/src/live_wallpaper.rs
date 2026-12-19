@@ -687,7 +687,7 @@ mod tests {
             gif.push(0);
         }
         gif.push(b';');
-        let path = std::env::temp_dir().join(format!("norbanner-{}.gif", std::process::id()));
+        let path = std::env::temp_dir().join(format!("kromashell-{}.gif", std::process::id()));
         std::fs::write(&path, &gif)?;
         let mut seen = Vec::new();
         let read = play_gif(&path, |(image, delay)| {
@@ -706,11 +706,11 @@ mod tests {
 mod live_tests {
     use super::*;
 
-    /// `NORBANNER_LIVE=<file.gif|file.mp4> cargo test -- --ignored live_plays`
+    /// `KROMASHELL_LIVE=<file.gif|file.mp4> cargo test -- --ignored live_plays`
     #[test]
     #[ignore = "needs a GIF or a video, and a GPU"]
     fn live_plays() {
-        let Ok(path) = std::env::var("NORBANNER_LIVE") else {
+        let Ok(path) = std::env::var("KROMASHELL_LIVE") else {
             return;
         };
         // SAFETY: COM for this test thread.

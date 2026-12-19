@@ -1,6 +1,6 @@
 //! Google Fonts: the catalogue of families (from fonts.google.com, no key
 //! needed, kept a week on disk) and installing one for this user, as
-//! Windows' own "Install" does, so Norbanner and every app can use it.
+//! Windows' own "Install" does, so KromaShell and every app can use it.
 
 use std::{
     env, fs,
@@ -31,7 +31,7 @@ use windows::{
 };
 
 /// A user agent Google answers with TrueType files (what GDI installs).
-const AGENT: PCWSTR = w!("Norbanner (https://github.com/NobodyNot543/Norbanner)");
+const AGENT: PCWSTR = w!("KromaShell (https://github.com/xorvanex/KromaShell)");
 /// The catalogue is about 3 MB; a font file rarely passes a few MB.
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 /// How long the saved catalogue is used before it is fetched again.
@@ -147,7 +147,7 @@ pub(crate) fn get(host: &str, path: &str, max: usize) -> Result<Vec<u8>, String>
 
 fn catalogue_file() -> PathBuf {
     PathBuf::from(env::var_os("LOCALAPPDATA").unwrap_or_default())
-        .join("Norbanner")
+        .join("KromaShell")
         .join("google-fonts.json")
 }
 

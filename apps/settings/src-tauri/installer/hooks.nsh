@@ -3,7 +3,7 @@
 
 ; Quits the dock, gives the Windows taskbar back and waits for every
 ; kromashell.exe (dock and watchdog) to exit, so its file can be replaced.
-!macro NORBANNER_STOP_DOCK
+!macro KROMASHELL_STOP_DOCK
   ${If} ${FileExists} "$INSTDIR\kromashell.exe"
     ExecWait '"$INSTDIR\kromashell.exe" --restore'
     StrCpy $R8 0
@@ -29,7 +29,7 @@
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL
-  !insertmacro NORBANNER_STOP_DOCK
+  !insertmacro KROMASHELL_STOP_DOCK
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
@@ -42,7 +42,7 @@
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
-  !insertmacro NORBANNER_STOP_DOCK
+  !insertmacro KROMASHELL_STOP_DOCK
   ; Removes the logon task (and an older Run entry), which would otherwise
   ; keep pointing at the deleted kromashell.exe. Updates keep it.
   ${If} $UpdateMode <> 1
@@ -55,11 +55,11 @@
   ${If} $UpdateMode <> 1
     SetShellVarContext current
     ; The icon cache is always disposable.
-    RmDir /r "$LOCALAPPDATA\Norbanner"
-    ; Where Norbanner remembers that it starts with Windows.
-    DeleteRegKey HKCU "Software\Norbanner"
+    RmDir /r "$LOCALAPPDATA\KromaShell"
+    ; Where KromaShell remembers that it starts with Windows.
+    DeleteRegKey HKCU "Software\KromaShell"
     ${If} $DeleteAppDataCheckboxState = 1
-      RmDir /r "$APPDATA\Norbanner"
+      RmDir /r "$APPDATA\KromaShell"
     ${EndIf}
   ${EndIf}
 !macroend

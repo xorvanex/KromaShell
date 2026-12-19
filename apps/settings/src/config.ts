@@ -73,7 +73,7 @@ export interface Config {
     /** Items gathered in the middle on a glass island. */
     centered?: boolean;
     persistent: boolean;
-    /** Image file for the logo; empty uses Norbanner's. */
+    /** Image file for the logo; empty uses KromaShell's. */
     logo: string;
     showOnHover: boolean;
     dragThreshold: number;
@@ -118,7 +118,7 @@ export interface Config {
     brightnessIncrement: number; weatherLocation: string; useFahrenheit: boolean;
   };
   paths: { wallpaperDir: string };
-  /** Norbanner's own desktop; its widgets are arranged on the desktop itself. */
+  /** KromaShell's own desktop; its widgets are arranged on the desktop itself. */
   desktop: {
     enabled: boolean;
     /** Desktop icon size preset. */

@@ -1,4 +1,4 @@
-//! Right-click menus, drawn by Norbanner (see `popup`): its own entries
+//! Right-click menus, drawn by KromaShell (see `popup`): its own entries
 //! and, for files and the desktop, Windows' own commands (Open with, Send
 //! to, New, Paste…) read from the menu Windows builds for them.
 
@@ -168,7 +168,7 @@ fn handle(menu: &IContextMenu2, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRE
 }
 
 /// Shows Windows' own commands for `target` (as Explorer does) in
-/// Norbanner's menu, with `ours` on top, and runs the Windows command
+/// KromaShell's menu, with `ours` on top, and runs the Windows command
 /// chosen.
 pub fn show_shell(
     ctx: Ctx,
@@ -306,7 +306,7 @@ unsafe fn invoke(shell: &IContextMenu, owner: HWND, command: u32, at: POINT) -> 
     ShellChoice::Done
 }
 
-/// The lines of a Windows menu as Norbanner's menu shows them: labels
+/// The lines of a Windows menu as KromaShell's menu shows them: labels
 /// without their `&` keys, icons, check marks, submenus to fill on opening.
 unsafe fn read(menu: HMENU) -> Vec<Node> {
     let mut items: Vec<Node> = Vec::new();

@@ -1,4 +1,4 @@
-//! The shell's configuration, `%APPDATA%\Norbanner\shell.json`.
+//! The shell's configuration, `%APPDATA%\KromaShell\shell.json`.
 //!
 //! Every field has a default and missing fields take it, so a file only has
 //! to name what it changes:
@@ -292,7 +292,7 @@ section!(
         /// Always shown and reserved; otherwise it slides out on hover.
         persistent: bool = true,
         /// An image file for the logo at the top (PNG with transparency
-        /// works best); empty uses Norbanner's.
+        /// works best); empty uses KromaShell's.
         logo: String = String::new(),
         show_on_hover: bool = true,
         drag_threshold: f32 = 20.0,
@@ -566,7 +566,7 @@ pub const WIDGET_FONTS: &[&str] = &[
     "Segoe Print",
     "Gabriola",
     "Ink Free",
-    // Ships with Norbanner (see `assets/fonts/FaithCollapsing-READ-ME.txt`).
+    // Ships with KromaShell (see `assets/fonts/FaithCollapsing-READ-ME.txt`).
     "Faith Collapsing",
 ];
 
@@ -806,9 +806,9 @@ section!(
 );
 
 section!(
-    /// Norbanner's own desktop: widgets over the wallpaper, behind windows.
+    /// KromaShell's own desktop: widgets over the wallpaper, behind windows.
     Desktop {
-        /// Norbanner's own desktop in place of Windows': the wallpaper, the
+        /// KromaShell's own desktop in place of Windows': the wallpaper, the
         /// Desktop folder's icons and widgets.
         enabled: bool = true,
         /// Draw the wallpaper behind the desktop. Off, the real one shows
@@ -1086,19 +1086,19 @@ impl Config {
     }
 }
 
-/// `%APPDATA%\Norbanner\shell.json`, or `NORBANNER_CONFIG` when set (handy for
+/// `%APPDATA%\KromaShell\shell.json`, or `KROMASHELL_CONFIG` when set (handy for
 /// trying settings without touching the real file).
 #[must_use]
 pub fn default_path() -> PathBuf {
-    env::var_os("NORBANNER_CONFIG")
+    env::var_os("KROMASHELL_CONFIG")
         .map(PathBuf::from)
         .unwrap_or_else(|| data_dir().join("shell.json"))
 }
 
-/// `%APPDATA%\Norbanner`.
+/// `%APPDATA%\KromaShell`.
 #[must_use]
 pub fn data_dir() -> PathBuf {
-    PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join("Norbanner")
+    PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join("KromaShell")
 }
 
 /// Reads the configuration; `None` when the file does not exist yet.
@@ -1201,7 +1201,7 @@ fn lock_for_write(path: &Path) -> Result<File, ConfigError> {
             Err(TryLockError::WouldBlock) => {
                 return Err(io_error(io::Error::new(
                     io::ErrorKind::WouldBlock,
-                    "another Norbanner process is saving the configuration",
+                    "another KromaShell process is saving the configuration",
                 )));
             }
             Err(TryLockError::Error(error)) => return Err(io_error(error)),

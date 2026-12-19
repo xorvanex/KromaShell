@@ -266,7 +266,7 @@ mod tests {
     #[ignore = "Native registry notification test; writes only a temporary test key"]
     fn native_shared_notifications_do_not_duplicate_waits_and_can_rearm() -> Result<()> {
         let path = HSTRING::from(format!(
-            r"Software\NorbannerRegistryWatchTest-{}-{}",
+            r"Software\KromaShellRegistryWatchTest-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -302,7 +302,7 @@ mod tests {
             CreateWindowExW(
                 Default::default(),
                 w!("STATIC"),
-                w!("Norbanner watch test"),
+                w!("KromaShell watch test"),
                 WS_POPUP,
                 -32000,
                 -32000,
@@ -380,7 +380,7 @@ mod tests {
     #[test]
     fn file_watch_subtree_notifies_on_nested_file_create() -> Result<()> {
         let root = std::env::temp_dir().join(format!(
-            "norbanner-file-watch-test-{}-{}",
+            "kromashell-file-watch-test-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -400,7 +400,7 @@ mod tests {
             CreateWindowExW(
                 Default::default(),
                 w!("STATIC"),
-                w!("Norbanner file watch test"),
+                w!("KromaShell file watch test"),
                 WS_POPUP,
                 -32000,
                 -32000,

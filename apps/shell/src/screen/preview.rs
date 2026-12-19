@@ -1,6 +1,6 @@
 //! Draws the shell to pictures, off the screen, to look at a theme without
 //! replacing the running shell:
-//! `NORBANNER_PREVIEW=<folder> cargo test -p kromashell preview -- --ignored`.
+//! `KROMASHELL_PREVIEW=<folder> cargo test -p kromashell preview -- --ignored`.
 //!
 //! The folder holds `wall.png` (the wallpaper) and `back.png` (what would be
 //! behind the panels), as large as the picture to draw; each result is
@@ -16,9 +16,9 @@ use super::*;
 use crate::state::{ActiveWindow, Clock};
 
 #[test]
-#[ignore = "writes pictures of the shell; needs a GPU and NORBANNER_PREVIEW"]
+#[ignore = "writes pictures of the shell; needs a GPU and KROMASHELL_PREVIEW"]
 fn preview() -> Result<()> {
-    let Ok(folder) = std::env::var("NORBANNER_PREVIEW") else {
+    let Ok(folder) = std::env::var("KROMASHELL_PREVIEW") else {
         return Ok(());
     };
     let folder = PathBuf::from(folder);
@@ -48,7 +48,7 @@ fn preview() -> Result<()> {
     let mut state = SystemState {
         clock: Clock::now(),
         apps: Arc::new(apps),
-        user_name: "Norbanner".into(),
+        user_name: "KromaShell".into(),
         wallpaper: Some((1, Arc::new(wall))),
         active: Some(ActiveWindow {
             hwnd: 0,
@@ -123,8 +123,8 @@ fn preview() -> Result<()> {
             "own-numbers",
             "own-centre",
         ] {
-            // `NORBANNER_PREVIEW_ONLY=own` draws only some.
-            if std::env::var("NORBANNER_PREVIEW_ONLY").is_ok_and(|only| !view.contains(&only)) {
+            // `KROMASHELL_PREVIEW_ONLY=own` draws only some.
+            if std::env::var("KROMASHELL_PREVIEW_ONLY").is_ok_and(|only| !view.contains(&only)) {
                 continue;
             }
             // Far from every monitor.
@@ -229,10 +229,10 @@ fn preview() -> Result<()> {
 /// Clocks in depth over `wall.png`, and the editor's inspector: written as
 /// `depth.bgra`, `edit-*.bgra`.
 #[test]
-#[ignore = "writes a picture; needs a GPU and NORBANNER_PREVIEW"]
+#[ignore = "writes a picture; needs a GPU and KROMASHELL_PREVIEW"]
 fn depth_clock() -> Result<()> {
     use crate::modules::widgets;
-    let Ok(folder) = std::env::var("NORBANNER_PREVIEW") else {
+    let Ok(folder) = std::env::var("KROMASHELL_PREVIEW") else {
         return Ok(());
     };
     let folder = PathBuf::from(folder);
@@ -368,10 +368,10 @@ fn depth_clock() -> Result<()> {
 /// and light, with and without liquid glass, and on a short screen: written
 /// as `cc-*.bgra` with their size in the name.
 #[test]
-#[ignore = "writes pictures; needs a GPU and NORBANNER_PREVIEW"]
+#[ignore = "writes pictures; needs a GPU and KROMASHELL_PREVIEW"]
 fn control_centre() -> Result<()> {
     use kromashell_config::Side;
-    let Ok(folder) = std::env::var("NORBANNER_PREVIEW") else {
+    let Ok(folder) = std::env::var("KROMASHELL_PREVIEW") else {
         return Ok(());
     };
     let folder = PathBuf::from(folder);
@@ -403,7 +403,7 @@ fn control_centre() -> Result<()> {
     let monitor = 1;
     let mut state = SystemState {
         clock: Clock::now(),
-        user_name: "Norbanner".into(),
+        user_name: "KromaShell".into(),
         avatar: cover,
         wallpaper: Some((1, Arc::new(wall))),
         network: Some(kromashell_shell::status::Network::Wifi {
@@ -490,14 +490,14 @@ fn control_centre() -> Result<()> {
     Ok(())
 }
 
-/// The desktop as its layer draws it, with folders and, when `NORBANNER_LIVE`
+/// The desktop as its layer draws it, with folders and, when `KROMASHELL_LIVE`
 /// names a GIF or a video, that playing behind everything: written as
 /// `desktop.bgra`.
 #[test]
-#[ignore = "writes a picture; needs a GPU and NORBANNER_PREVIEW"]
+#[ignore = "writes a picture; needs a GPU and KROMASHELL_PREVIEW"]
 fn desktop() -> Result<()> {
     use crate::modules::widgets::{self, DeskIcon};
-    let Ok(folder) = std::env::var("NORBANNER_PREVIEW") else {
+    let Ok(folder) = std::env::var("KROMASHELL_PREVIEW") else {
         return Ok(());
     };
     let folder = PathBuf::from(folder);
@@ -517,7 +517,7 @@ fn desktop() -> Result<()> {
         anyhow::bail!("wall.png is needed");
     };
     let (w, h) = (wall.width as i32, wall.height as i32);
-    let mut live = std::env::var("NORBANNER_LIVE")
+    let mut live = std::env::var("KROMASHELL_LIVE")
         .ok()
         .and_then(|path| crate::live_wallpaper::Live::open(&path, w as u32, &gpu));
     if let Some(live) = &mut live {

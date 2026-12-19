@@ -70,8 +70,8 @@ than its code.
 - **Settings app** styled after Caelestia's Nexus, in eight languages, with a
   live preview of the colours. Changes apply immediately; `shell.json` can
   also be edited by hand.
-- **Scriptable CLI:** `norbanner shell drawers toggle launcher`, `norbanner shell scheme
-  variant vibrant`, `norbanner shell wallpaper set <file>`… (see
+- **Scriptable CLI:** `kromashell shell drawers toggle launcher`, `kromashell shell scheme
+  variant vibrant`, `kromashell shell wallpaper set <file>`… (see
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#ipc)).
 - **Watchdog.** Restores the Windows taskbar and work area if the shell exits
   unexpectedly.
@@ -150,9 +150,6 @@ front of the wallpaper. Turn it on in Settings → *Desktop*.
 
 > **Requirements:** Windows 10 (version 1903 or later) or Windows 11 (64-bit),
 > Rust with the MSVC toolchain, Visual Studio C++ Build Tools, Node.js, and pnpm.
->
-> *Internal Cargo package and binary names currently retain `norbanner` from the
-> upstream codebase.*
 
 ### Shell
 
@@ -165,7 +162,7 @@ To test without hiding your Windows taskbar, point it at a temporary configurati
 
 ```powershell
 '{ "general": { "replaceTaskbar": false, "reserveSpace": false } }' > $env:TEMP\shell.json
-$env:NORBANNER_CONFIG = "$env:TEMP\shell.json"; cargo run -p kromashell
+$env:KROMASHELL_CONFIG = "$env:TEMP\shell.json"; cargo run -p kromashell
 ```
 
 ### Settings App

@@ -1,9 +1,9 @@
 # Architecture
 
-Norbanner is a desktop shell for Windows modelled on
+KromaShell is a desktop shell for Windows modelled on
 [Caelestia](https://github.com/caelestia-dots/shell), the Quickshell shell for
 Hyprland. It is an independent implementation in Rust: no Caelestia code is
-used (Caelestia is GPL-3.0; Norbanner stays MIT). What it shares is the design:
+used (Caelestia is GPL-3.0; KromaShell stays MIT). What it shares is the design:
 the layout, the motion, the Material 3 tokens and the behaviour of each module.
 
 ## The idea
@@ -70,7 +70,7 @@ liquid.
 
 ## Caelestia → Windows map
 
-| Caelestia | Norbanner | Status |
+| Caelestia | KromaShell | Status |
 |---|---|---|
 | `modules/drawers` (frame + blob surface) | `screen.rs`, `render/blob.hlsl`, `kromashell_core::sdf` | ✅ |
 | Exclusive zones | `apps/shell/src/exclusive.rs`: four hidden AppBars per monitor (Explorer then fits windows, desktop icons and its panels inside the frame) | ✅ |
@@ -83,19 +83,19 @@ liquid.
 | `modules/session` (control centre) | `modules/session.rs` + `kromashell_shell::session` | ✅ |
 | `modules/osd` (volume, brightness) | `modules/osd.rs` (brightness via DDC/CI on external monitors) | ✅ |
 | `services/Colours` (Material You from the wallpaper) | `kromashell-theme` + `kromashell_shell::wallpaper` | ✅ |
-| IPC (`caelestia shell …`) | `norbanner shell …` over `WM_COPYDATA` | ✅ |
-| Config `~/.config/caelestia/shell.json`, live reload | `%APPDATA%\Norbanner\shell.json`, live reload | ✅ |
+| IPC (`caelestia shell …`) | `kromashell shell …` over `WM_COPYDATA` | ✅ |
+| Config `~/.config/caelestia/shell.json`, live reload | `%APPDATA%\KromaShell\shell.json`, live reload | ✅ |
 | `modules/nexus` (settings) | `apps/settings` (Tauri) | ✅ first version |
 | Bar popouts (network, Bluetooth, battery, tray menus, window preview) | `modules/wifi.rs`, `modules/bluetooth.rs`, `modules/battery.rs` | ✅ network/Bluetooth/battery |
 | `modules/notifications`, `modules/sidebar` | Needs `UserNotificationListener` (requires package identity) | Phase 3 |
 | `modules/utilities` (toggles, recording, idle inhibit) | — | Phase 3 |
-| `modules/lock` | Windows owns the lock screen; Norbanner uses `LockWorkStation` | Not planned |
+| `modules/lock` | Windows owns the lock screen; KromaShell uses `LockWorkStation` | Not planned |
 | `modules/background` (desktop clock, visualiser) | Needs a window behind desktop icons (WorkerW) | Phase 3 |
 | `modules/areapicker` (screenshots) | — | Phase 3 |
 
 ## Configuration
 
-`%APPDATA%\Norbanner\shell.json`; every field is optional. Set `NORBANNER_CONFIG`
+`%APPDATA%\KromaShell\shell.json`; every field is optional. Set `KROMASHELL_CONFIG`
 to use another file (handy to try settings without touching the real one).
 
 ```json
@@ -114,13 +114,13 @@ global keys; commands that end the session cannot have any.
 ## IPC
 
 ```powershell
-norbanner shell drawers toggle launcher   # or dashboard, session
-norbanner shell drawers close
-norbanner shell scheme variant vibrant
-norbanner shell scheme mode light
-norbanner shell wallpaper set C:\path\to\image.jpg
-norbanner shell mpris playPause            # next, previous
-norbanner shell workspace 3
-norbanner shell reload
-norbanner --quit
+kromashell shell drawers toggle launcher   # or dashboard, session
+kromashell shell drawers close
+kromashell shell scheme variant vibrant
+kromashell shell scheme mode light
+kromashell shell wallpaper set C:\path\to\image.jpg
+kromashell shell mpris playPause            # next, previous
+kromashell shell workspace 3
+kromashell shell reload
+kromashell --quit
 ```

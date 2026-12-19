@@ -18,7 +18,7 @@ import { DesktopThemes } from "./DesktopThemes";
 import { FONTS_CHANGED, GoogleFonts } from "./GoogleFonts";
 import { Plugins } from "./Plugins";
 import { startLens, type Lens, type Look } from "./lens";
-import norbannerLogo from "./assets/kromashell-logo.png";
+import kromaShellLogo from "./assets/kromashell-logo.png";
 
 export type Section = "wallpaper" | "style" | "look" | "desktop" | "bar" | "panels" | "sound" | "shortcuts" | "performance" | "plugins" | "general" | "about";
 /** Quick choices for the system's main colour (`theme.sourceColor`). */
@@ -903,7 +903,7 @@ export function App() {
       <Card id="bar-logo" title={t.barLogo}>
         <div className="logo-picker">
           <img className={config.bar.logo && customLogo ? "logo-preview" : "logo-preview brand-logo"}
-            src={config.bar.logo ? customLogo ?? norbannerLogo : norbannerLogo} alt="" />
+            src={config.bar.logo ? customLogo ?? kromaShellLogo : kromaShellLogo} alt="" />
           <div className="logo-text">
             <span className="row-label">{config.bar.logo ? t.logoCustom : t.logoDefault}</span>
             <span className={config.bar.logo ? "row-hint logo-path" : "row-hint"} title={config.bar.logo || undefined}>{config.bar.logo || t.barLogoHint}</span>
@@ -1146,7 +1146,7 @@ export function App() {
     about: <>
       <Card id="about">
         <div className="about">
-          <img className="about-logo brand-logo" src={norbannerLogo} alt="" />
+          <img className="about-logo brand-logo" src={kromaShellLogo} alt="" />
           <div>
             <h2 className="about-title">KromaShell</h2>
             <p className="about-body">{t.aboutBody}</p>
@@ -1167,7 +1167,7 @@ export function App() {
       {liquid ? <canvas key={wallpaper} ref={canvas} className="lens" aria-hidden="true" /> : null}
       <nav className="nav" data-tauri-drag-region>
         <div className="nav-header" data-tauri-drag-region>
-          <img className="nav-logo brand-logo" src={norbannerLogo} alt="" />
+          <img className="nav-logo brand-logo" src={kromaShellLogo} alt="" />
           <span className="nav-titles" data-tauri-drag-region>
             <span className="nav-title">{t.title}</span>
             <span className="nav-subtitle">{t.subtitle}</span>

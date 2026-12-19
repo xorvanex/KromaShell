@@ -1,10 +1,10 @@
-//! Starting Norbanner when the user signs in, with a logon scheduled task.
+//! Starting KromaShell when the user signs in, with a logon scheduled task.
 //!
 //! Windows can defer Run entries and makes no guarantee about their order
 //! or delay. The task uses the interactive user's logon trigger. Registration
 //! uses the Task Scheduler COM API with a Run entry as fallback.
 //!
-//! Whether autostart is on is also written to `HKCU\Software\Norbanner`,
+//! Whether autostart is on is also written to `HKCU\Software\KromaShell`,
 //! because task registrations cannot be read quickly and the watchdog has
 //! to know it instantly while Windows shuts down.
 
@@ -44,9 +44,9 @@ use windows::{
     core::{BSTR, HSTRING, Interface, Owned, PCWSTR, PWSTR, w},
 };
 
-const RUN_VALUE: PCWSTR = w!("Norbanner");
+const RUN_VALUE: PCWSTR = w!("KromaShell");
 const RUN_KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
-const NORBANNER_KEY: PCWSTR = w!(r"Software\Norbanner");
+const KROMASHELL_KEY: PCWSTR = w!(r"Software\KromaShell");
 const MARKER_VALUE: PCWSTR = w!("Autostart");
 
 /// Starts `exe` at every sign-in, or stops doing so (`None`).
@@ -88,7 +88,7 @@ fn set_locked(exe: Option<&str>, sid: &str) -> windows::core::Result<()> {
     Ok(())
 }
 
-/// `true` if Norbanner is set to start when the user signs in. Reads only the
+/// `true` if KromaShell is set to start when the user signs in. Reads only the
 /// registry, so it is instant and works while Windows shuts down.
 #[must_use]
 pub fn is_enabled() -> bool {
@@ -306,7 +306,7 @@ struct ConfigurationLock(Owned<HANDLE>);
 
 impl ConfigurationLock {
     fn acquire(sid: &str) -> windows::core::Result<Self> {
-        let name = HSTRING::from(format!("Global\\Norbanner.Autostart.{sid}"));
+        let name = HSTRING::from(format!("Global\\KromaShell.Autostart.{sid}"));
         // SAFETY: The handle is owned here. Only the successful wait gives
         // ownership of the mutex, which Drop releases on this same thread.
         unsafe {
@@ -357,12 +357,12 @@ fn run_approved() -> bool {
 }
 
 fn task_name(sid: &str) -> BSTR {
-    BSTR::from(format!("Norbanner ({sid})"))
+    BSTR::from(format!("KromaShell ({sid})"))
 }
 
 fn legacy_task_name() -> BSTR {
     BSTR::from(format!(
-        "Norbanner ({})",
+        "KromaShell ({})",
         env::var("USERNAME").unwrap_or_default()
     ))
 }
@@ -459,8 +459,8 @@ fn task_xml(user: &str, exe: &str) -> String {
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Author>Norbanner</Author>
-    <Description>Starts the Norbanner dock when you sign in. Turn it off in Norbanner Settings.</Description>
+    <Author>KromaShell</Author>
+    <Description>Starts the KromaShell dock when you sign in. Turn it off in KromaShell Settings.</Description>
   </RegistrationInfo>
   <Triggers>
     <LogonTrigger>
@@ -510,7 +510,7 @@ fn marker() -> bool {
     let status = unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
-            NORBANNER_KEY,
+            KROMASHELL_KEY,
             MARKER_VALUE,
             RRF_RT_REG_DWORD,
             None,
@@ -528,7 +528,7 @@ fn set_marker(on: bool) -> windows::core::Result<()> {
     unsafe {
         RegCreateKeyExW(
             HKEY_CURRENT_USER,
-            NORBANNER_KEY,
+            KROMASHELL_KEY,
             None,
             None,
             REG_OPTION_NON_VOLATILE,
@@ -544,7 +544,7 @@ fn set_marker(on: bool) -> windows::core::Result<()> {
     }
 }
 
-/// The command under `Run`, if Norbanner has one there.
+/// The command under `Run`, if KromaShell has one there.
 fn run_value() -> Option<String> {
     let mut buffer = [0u16; 1024];
     let mut size = size_of_val(&buffer) as u32;
@@ -661,7 +661,7 @@ mod tests {
         let sid = user_sid()?;
         let exe = env::current_exe()?.to_string_lossy().into_owned();
         let name = BSTR::from(format!(
-            "Norbanner autostart test {} {}",
+            "KromaShell autostart test {} {}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

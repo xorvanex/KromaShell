@@ -311,7 +311,7 @@ pub fn known_folder(folder: KnownFolder) -> Option<String> {
     }
 }
 
-/// The languages Norbanner's text comes in.
+/// The languages KromaShell's text comes in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UiLanguage {
     Spanish,
@@ -324,7 +324,7 @@ pub enum UiLanguage {
     Portuguese,
 }
 
-/// The Windows display language, or English when Norbanner has no text in it.
+/// The Windows display language, or English when KromaShell has no text in it.
 #[must_use]
 pub fn ui_language() -> UiLanguage {
     // SAFETY: Read-only query.

@@ -1,4 +1,4 @@
-//! Norbanner's desktop: one window per screen holding the widgets, kept
+//! KromaShell's desktop: one window per screen holding the widgets, kept
 //! just in front of Windows' own desktop (wallpaper and icons) and behind
 //! every application.
 //!

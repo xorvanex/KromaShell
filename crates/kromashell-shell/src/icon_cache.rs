@@ -41,7 +41,7 @@ impl Default for IconCache {
     fn default() -> Self {
         Self::new(
             PathBuf::from(env::var_os("LOCALAPPDATA").unwrap_or_default())
-                .join("Norbanner")
+                .join("KromaShell")
                 .join("icons"),
         )
     }
@@ -191,7 +191,7 @@ mod tests {
 
     #[test]
     fn stamp_of_should_follow_file_modification_time() {
-        let file = env::temp_dir().join(format!("norbanner-stamp-{}", std::process::id()));
+        let file = env::temp_dir().join(format!("kromashell-stamp-{}", std::process::id()));
         let _ = fs::write(&file, b"x");
         let expected = fs::metadata(&file)
             .and_then(|meta| meta.modified())

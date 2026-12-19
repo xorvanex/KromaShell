@@ -1,4 +1,4 @@
-//! Files dragged between Norbanner and other programs, through Windows' own
+//! Files dragged between KromaShell and other programs, through Windows' own
 //! drag and drop: any program that takes files from File Explorer takes
 //! them from the shelf, and the other way round.
 
@@ -296,7 +296,7 @@ mod tests {
     fn files_survive_the_trip_through_a_data_object() -> anyhow::Result<()> {
         // SAFETY: OLE for this test thread.
         unsafe { OleInitialize(None)? };
-        let folder = std::env::temp_dir().join(format!("norbanner-drag-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("kromashell-drag-{}", std::process::id()));
         std::fs::create_dir_all(&folder)?;
         let paths = vec![folder.join("uña ñandú.txt"), folder.join("b.txt")];
         for path in &paths {

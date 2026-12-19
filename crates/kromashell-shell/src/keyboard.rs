@@ -1,5 +1,5 @@
 //! Installed keyboard layouts and a nonblocking change request to the window
-//! the user was typing in before opening Norbanner's menu.
+//! the user was typing in before opening KromaShell's menu.
 
 use windows::{
     Win32::{
@@ -86,7 +86,7 @@ impl Context {
         }
     }
 
-    /// Does not activate a layout in Norbanner's thread or synthesize keyboard
+    /// Does not activate a layout in KromaShell's thread or synthesize keyboard
     /// shortcuts. The receiving application remains in control of its input.
     pub fn request(self, layout: isize) -> Result<()> {
         use windows::Win32::Foundation::HWND;
@@ -468,7 +468,7 @@ mod tests {
             let window = CreateWindowExW(
                 Default::default(),
                 w!("STATIC"),
-                w!("Norbanner keyboard test"),
+                w!("KromaShell keyboard test"),
                 WS_POPUP,
                 0,
                 0,

@@ -1,4 +1,4 @@
-//! Norbanner's desktop: the wallpaper, the Desktop folder's icons and the
+//! KromaShell's desktop: the wallpaper, the Desktop folder's icons and the
 //! widgets (clocks, what is playing and its lyrics, the month, notes and
 //! the system's load), drawn in the theme's colours over frosted glass,
 //! flat or turned in depth.

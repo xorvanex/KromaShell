@@ -376,7 +376,7 @@ fn frame_cost() -> Result<()> {
         }
         pictures.push(screen.surface.pixels(&gpu)?);
     }
-    if let Some(folder) = std::env::var_os("NORBANNER_PREVIEW") {
+    if let Some(folder) = std::env::var_os("KROMASHELL_PREVIEW") {
         std::fs::write(
             std::path::Path::new(&folder).join("desk.bgra"),
             &pictures[1].bgra,
@@ -525,7 +525,7 @@ fn memory_held() -> Result<()> {
     say("after a rest");
     draw(&state, 20)?;
     say("20 frames more");
-    if std::env::var_os("NORBANNER_HOLD").is_some() {
+    if std::env::var_os("KROMASHELL_HOLD").is_some() {
         println!("process {}", std::process::id());
         std::thread::sleep(Duration::from_secs(45));
         say("a while later");

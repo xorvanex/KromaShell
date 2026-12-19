@@ -1762,7 +1762,11 @@ impl App {
             Entry::Icon(4, word("open_desktop_folder").into(), crate::icons::FOLDER),
             Entry::Icon(6, word("wallpapers").into(), crate::icons::WALLPAPER),
             Entry::Icon(12, word("live_wallpaper").into(), crate::icons::WALLPAPER),
-            Entry::Icon(8, word("norbanner_settings").into(), crate::icons::SETTINGS),
+            Entry::Icon(
+                8,
+                word("kromashell_settings").into(),
+                crate::icons::SETTINGS,
+            ),
         ];
         // With more than one arrangement of screens saved: copy this one.
         let mut entries = entries;

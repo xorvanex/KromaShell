@@ -1,9 +1,9 @@
-//! How other Norbanner processes (Settings, `norbanner shell ...` from a terminal,
+//! How other KromaShell processes (Settings, `kromashell shell ...` from a terminal,
 //! a keyboard macro tool) talk to the running shell.
 //!
 //! Commands travel as UTF-8 text in a `WM_COPYDATA` message to the shell's
 //! hidden control window, so a command line like
-//! `norbanner shell drawers toggle launcher` works from any script.
+//! `kromashell shell drawers toggle launcher` works from any script.
 
 use std::path::Path;
 
@@ -30,9 +30,9 @@ use windows::{
 };
 
 /// Class of the shell's hidden control window.
-pub const WINDOW_CLASS: PCWSTR = w!("NorbannerShellControl");
+pub const WINDOW_CLASS: PCWSTR = w!("KromaShellControl");
 /// Registered message: "the configuration file changed".
-pub const CONFIG_CHANGED: PCWSTR = w!("Norbanner.ConfigChanged");
+pub const CONFIG_CHANGED: PCWSTR = w!("KromaShell.ConfigChanged");
 /// `dwData` that marks a `WM_COPYDATA` as a shell command.
 pub const COMMAND_TAG: usize = 0x4d55_454c; // "MUEL"
 

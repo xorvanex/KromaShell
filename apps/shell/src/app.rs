@@ -344,7 +344,7 @@ unsafe extern "system" fn win_event(
     }
     match event {
         // Windows' volume or brightness indicator: hidden at once, and
-        // Norbanner's sliders show the level instead.
+        // KromaShell's sliders show the level instead.
         EVENT_OBJECT_SHOW if crate::flyouts::hide_if_indicator(hwnd) => {
             events::push(Event::Service(WM_SYSTEM_OSD));
         }
@@ -584,7 +584,7 @@ fn full_screen_app() -> bool {
         let class = String::from_utf16_lossy(&class[..len]);
         if matches!(
             class.as_str(),
-            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Norbanner"
+            "Progman" | "WorkerW" | "Shell_TrayWnd" | "KromaShell"
         ) {
             return false;
         }
@@ -637,7 +637,7 @@ impl Drop for HiddenLayers {
 }
 
 /// The bar's logo: the image at `path` (any format Windows decodes, PNG
-/// with transparency included), or Norbanner's own when empty or unreadable.
+/// with transparency included), or KromaShell's own when empty or unreadable.
 /// Requires COM on the calling thread.
 fn load_logo(path: &str) -> Option<IconImage> {
     static BUNDLED: &[u8] = include_bytes!("../../../assets/brand/kromashell-1024.png");
@@ -693,7 +693,7 @@ fn trim_transparent(image: IconImage) -> IconImage {
     }
 }
 
-/// Norbanner's Settings app, installed beside the shell.
+/// KromaShell's Settings app, installed beside the shell.
 fn settings_exe() -> Option<PathBuf> {
     std::env::current_exe()
         .ok()
@@ -795,7 +795,7 @@ impl UpdateCheck {
     }
 }
 
-/// How often Norbanner looks whether Wallpaper Engine started or closed.
+/// How often KromaShell looks whether Wallpaper Engine started or closed.
 const ENGINE_CHECK: Duration = Duration::from_secs(3);
 /// How often the screen sample behind the glass is taken again.
 const CAPTURE_REFRESH: Duration = Duration::from_secs(10);
@@ -986,7 +986,7 @@ pub struct App {
     gpu: Gpu,
     control: HWND,
     screens: Vec<Screen>,
-    /// Norbanner's desktop, one layer per screen (see `desk`).
+    /// KromaShell's desktop, one layer per screen (see `desk`).
     desks: Vec<crate::desktop::DesktopLayer>,
     /// The desktop is being edited.
     desk_editing: bool,
@@ -1719,7 +1719,7 @@ impl App {
             self.theme_other.palette = self.theme_other.palette.liquid(!dark);
         }
         // The glass bends the sharp wallpaper, which is otherwise loaded
-        // only for Norbanner's own desktop.
+        // only for KromaShell's own desktop.
         if self.config.theme.liquid_glass != self.liquid {
             self.liquid = self.config.theme.liquid_glass;
             if self.liquid && self.state.wallpaper.is_none() {
@@ -4007,10 +4007,10 @@ impl App {
     }
 
     /// Wallpaper Engine started (`folder`: its folder) or closed. While it
-    /// runs its wallpaper has priority: Norbanner's desktop stops drawing
+    /// runs its wallpaper has priority: KromaShell's desktop stops drawing
     /// its own over it, so the moving wallpaper shows, and the shell's
     /// colours follow it (its config file is watched). Once it closes,
-    /// Norbanner's wallpaper comes back.
+    /// KromaShell's wallpaper comes back.
     fn engine_changed(&mut self, folder: Option<PathBuf>) {
         self.state.engine = folder.is_some();
         self.engine_wallpaper = None;
@@ -5252,7 +5252,7 @@ impl App {
                         from: (lx, ly),
                         moving: false,
                     });
-                // A file on the shelf may be dragged out of Norbanner.
+                // A file on the shelf may be dragged out of KromaShell.
                 screen.shelf_drag = match hit.as_ref().map(|h| &h.kind) {
                     Some(HitKind::Click(Action::OpenPath(path)))
                         if screen.dashboard.wanted && self.state.shelf.items.contains(path) =>
@@ -5636,7 +5636,7 @@ impl App {
             }
             Event::Timer(TIMER_SECOND) => {
                 self.second();
-                // Wallpaper Engine starting or closing, while Norbanner runs:
+                // Wallpaper Engine starting or closing, while KromaShell runs:
                 // a look at the process list every few seconds (cheap).
                 if self.engine_checked.elapsed() >= ENGINE_CHECK {
                     self.engine_checked = Instant::now();

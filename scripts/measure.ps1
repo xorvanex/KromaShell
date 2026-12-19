@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Measures Norbanner resource usage.
+  Measures KromaShell resource usage.
 
 .DESCRIPTION
   Starts a release build of the dock, measures startup time, then records memory,
@@ -14,7 +14,7 @@
   cargo build --release -p kromashell; ./scripts/measure.ps1
 #>
 param(
-    [string]$Exe = (Join-Path $env:USERPROFILE '.cargo-target\norbanner\release\kromashell.exe'),
+    [string]$Exe = (Join-Path $env:USERPROFILE '.cargo-target\kromashell\release\kromashell.exe'),
     [int]$IdleSeconds = 10,
     # Startup work (icon cache, taskbar, status watches) settles over the first
     # seconds; sampling earlier counts it as idle use.
@@ -24,7 +24,7 @@ $ErrorActionPreference = 'Stop'
 
 Add-Type @'
 using System; using System.Runtime.InteropServices;
-public static class NorbannerMeasure {
+public static class KromaShellMeasure {
   [DllImport("user32.dll")] public static extern IntPtr FindWindow(string c, string n);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern uint GetGuiResources(IntPtr p, uint flags);
@@ -32,14 +32,14 @@ public static class NorbannerMeasure {
 '@
 
 if (-not (Test-Path $Exe)) { throw "No existe $Exe. Compila antes: cargo build --release -p kromashell" }
-if (Get-Process norbanner -ErrorAction SilentlyContinue) { throw 'Ya hay un dock en marcha: ciérralo con `norbanner --quit`.' }
+if (Get-Process kromashell -ErrorAction SilentlyContinue) { throw 'Ya hay un dock en marcha: ciérralo con `kromashell --quit`.' }
 
 $clock = [Diagnostics.Stopwatch]::StartNew()
 Start-Process $Exe -WindowStyle Hidden | Out-Null
 $visibleMs = $null
 while ($clock.ElapsedMilliseconds -lt 10000) {
-    $h = [NorbannerMeasure]::FindWindow('NorbannerWindow', [NullString]::Value)
-    if ($h -ne [IntPtr]::Zero -and [NorbannerMeasure]::IsWindowVisible($h)) { $visibleMs = $clock.ElapsedMilliseconds; break }
+    $h = [KromaShellMeasure]::FindWindow('KromaShellSurface', [NullString]::Value)
+    if ($h -ne [IntPtr]::Zero -and [KromaShellMeasure]::IsWindowVisible($h)) { $visibleMs = $clock.ElapsedMilliseconds; break }
     Start-Sleep -Milliseconds 5
 }
 
@@ -61,8 +61,8 @@ $rows = foreach ($p in $procs) {
         'CPU en reposo (ms)'  = [math]::Round(($proc.TotalProcessorTime - $cpuBefore[$p.ProcessId]).TotalMilliseconds, 1)
         Hilos                 = $proc.Threads.Count
         Handles               = $proc.HandleCount
-        GDI                   = [NorbannerMeasure]::GetGuiResources($proc.Handle, 0)
-        USER                  = [NorbannerMeasure]::GetGuiResources($proc.Handle, 1)
+        GDI                   = [KromaShellMeasure]::GetGuiResources($proc.Handle, 0)
+        USER                  = [KromaShellMeasure]::GetGuiResources($proc.Handle, 1)
     }
 }
 

@@ -18,7 +18,7 @@ use std::{
 
 use windows::Win32::{Foundation::SYSTEMTIME, System::SystemInformation::GetLocalTime};
 
-/// Past this size the log becomes `norbanner.old.log` and starts again, so
+/// Past this size the log becomes `kromashell.old.log` and starts again, so
 /// it never holds more than twice this.
 const LIMIT: u64 = 256 * 1024;
 const LINE_LIMIT: usize = 4096;
@@ -34,14 +34,14 @@ pub fn line(text: &str) {
     let writer = WRITER.get_or_init(|| {
         let (sender, receiver) = mpsc::sync_channel(64);
         thread::Builder::new()
-            .name("norbanner-log".into())
+            .name("kromashell-log".into())
             .spawn(move || {
                 let path = env::var_os("LOCALAPPDATA")
-                    .map(|folder| Path::new(&folder).join("Norbanner").join("norbanner.log"));
+                    .map(|folder| Path::new(&folder).join("KromaShell").join("kromashell.log"));
                 for message in receiver {
                     match message {
                         Message::Line(now, text) => {
-                            eprintln!("norbanner: {text}");
+                            eprintln!("kromashell: {text}");
                             if let Some(path) = &path {
                                 let _ = write_record(path, now, &text);
                             }
@@ -99,8 +99,8 @@ mod tests {
 
     #[test]
     fn rotation_replaces_the_previous_backup_and_bounds_both_files() -> std::io::Result<()> {
-        let folder = env::temp_dir().join(format!("norbanner-log-test-{}", std::process::id()));
-        let path = folder.join("norbanner.log");
+        let folder = env::temp_dir().join(format!("kromashell-log-test-{}", std::process::id()));
+        let path = folder.join("kromashell.log");
         let message = "a".repeat(LINE_LIMIT);
         for _ in 0..200 {
             write_record(&path, SYSTEMTIME::default(), &message)?;

@@ -62,7 +62,7 @@ use crate::{
     ui::{Ctx, Hit, HitKind, Ui},
 };
 
-pub(crate) const CLASS: windows::core::PCWSTR = w!("NorbannerShellSurface");
+pub(crate) const CLASS: windows::core::PCWSTR = w!("KromaShellSurface");
 /// Not in `WindowsAndMessaging` (it lives with the common controls).
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
@@ -234,7 +234,7 @@ pub struct LaunchDrag {
 }
 
 /// A file pressed on the dashboard's shelf: moved a little, it is dragged
-/// out of Norbanner.
+/// out of KromaShell.
 #[derive(Clone, Debug)]
 pub struct ShelfDrag {
     pub path: std::path::PathBuf,

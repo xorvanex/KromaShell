@@ -90,19 +90,19 @@ pub fn list() -> Vec<App> {
             };
             apps.push(App {
                 id: format!("{APPS_FOLDER}{parsing}"),
-                search: norbanner_fold(&name),
+                search: kromashell_fold(&name),
                 name,
             });
         }
     }
-    // The plugins installed in Norbanner open like any other app.
+    // The plugins installed in KromaShell open like any other app.
     for plugin in crate::plugins::list() {
         if !plugin.path.is_empty()
             && std::path::Path::new(&plugin.path).is_file()
             && !apps.iter().any(|a| a.name == plugin.name)
         {
             apps.push(App {
-                search: norbanner_fold(&plugin.name),
+                search: kromashell_fold(&plugin.name),
                 name: plugin.name,
                 id: plugin.path,
             });
@@ -115,7 +115,7 @@ pub fn list() -> Vec<App> {
 
 /// Same folding as the launcher's search (`kromashell_core::fuzzy::fold`),
 /// duplicated here so this crate does not depend on the core crate.
-fn norbanner_fold(text: &str) -> String {
+fn kromashell_fold(text: &str) -> String {
     text.chars()
         .flat_map(char::to_lowercase)
         .map(|c| match c {

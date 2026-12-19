@@ -35,11 +35,11 @@ const MISSES_BEFORE_RESTORE: u8 = 4;
 const CLOSE_TIMEOUT_MS: u32 = 8_000;
 
 fn recovery_event(pid: u32) -> HSTRING {
-    HSTRING::from(format!("Local\\Norbanner.Recover.{pid}"))
+    HSTRING::from(format!("Local\\KromaShell.Recover.{pid}"))
 }
 
 fn ready_event(pid: u32) -> HSTRING {
-    HSTRING::from(format!("Local\\Norbanner.GuardReady.{pid}"))
+    HSTRING::from(format!("Local\\KromaShell.GuardReady.{pid}"))
 }
 
 pub struct Channels {
@@ -61,7 +61,7 @@ pub fn request_restart(pid: u32) -> Result<()> {
         // covers device creation failing before the child guard has started.
         anyhow::ensure!(
             WaitForSingleObject(*ready, 2_000) == WAIT_OBJECT_0,
-            "el guardián de Norbanner no confirmó que esté preparado"
+            "el guardián de KromaShell no confirmó que esté preparado"
         );
         let event = Owned::new(OpenEventW(EVENT_MODIFY_STATE, false, &recovery_event(pid))?);
         SetEvent(*event)?;
@@ -79,7 +79,7 @@ pub fn recover_existing() -> Result<()> {
             unsafe {
                 GetWindowThreadProcessId(window, Some(&mut pid));
             }
-            request_restart(pid).context("no se pudo recuperar la instancia de Norbanner")?;
+            request_restart(pid).context("no se pudo recuperar la instancia de KromaShell")?;
             kromashell_shell::log::line(
                 "segunda apertura: se solicita recuperar la instancia existente",
             );
@@ -87,7 +87,7 @@ pub fn recover_existing() -> Result<()> {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    anyhow::bail!("Norbanner aún está iniciándose o cerrándose; vuelve a abrirlo en unos segundos")
+    anyhow::bail!("KromaShell aún está iniciándose o cerrándose; vuelve a abrirlo en unos segundos")
 }
 
 #[derive(Default)]
@@ -153,7 +153,7 @@ pub fn run(pid: u32) -> Result<()> {
     {
         Ok(process) => unsafe { Owned::new(process) },
         Err(error) => {
-            eprintln!("norbanner: el guardián no pudo abrir el dock: {error}");
+            eprintln!("kromashell: el guardián no pudo abrir el dock: {error}");
             restore_desktop();
             return Ok(());
         }
@@ -181,7 +181,7 @@ pub fn run(pid: u32) -> Result<()> {
     let restart = match watch(pid, *process, *recovery) {
         Ok(restart) => restart,
         Err(error) => {
-            kromashell_shell::log::line(&format!("no se pudo supervisar Norbanner: {error:#}"));
+            kromashell_shell::log::line(&format!("no se pudo supervisar KromaShell: {error:#}"));
             false
         }
     };
@@ -198,7 +198,7 @@ pub fn run(pid: u32) -> Result<()> {
             // inherit it or its animations/startup would be starved under load.
             .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | NORMAL_PRIORITY_CLASS.0)
             .spawn()
-            .context("no se pudo reiniciar Norbanner tras recuperar el escritorio")?;
+            .context("no se pudo reiniciar KromaShell tras recuperar el escritorio")?;
         kromashell_shell::log::line("escritorio recuperado; se inicia una interfaz gráfica nueva");
     }
     kromashell_shell::log::flush();
@@ -249,7 +249,7 @@ fn stop_dock(pid: u32, process: HANDLE, timeout: u32) -> Result<bool> {
             WAIT_OBJECT_0 => Ok(true),
             WAIT_TIMEOUT => {
                 kromashell_shell::log::line(
-                    "cierre de recuperación agotó su plazo; se finaliza solo la instancia anterior de Norbanner",
+                    "cierre de recuperación agotó su plazo; se finaliza solo la instancia anterior de KromaShell",
                 );
                 if let Err(error) = TerminateProcess(process, 1)
                     && WaitForSingleObject(process, 0) != WAIT_OBJECT_0
@@ -309,7 +309,7 @@ mod tests {
             Ok(Self(
                 Command::new(env::current_exe()?)
                     .args(["--exact", "guard::tests::recovery_child", "--nocapture"])
-                    .env("NORBANNER_RECOVERY_TEST_CHILD", mode)
+                    .env("KROMASHELL_RECOVERY_TEST_CHILD", mode)
                     .spawn()?,
             ))
         }
@@ -330,7 +330,7 @@ mod tests {
     fn recovery_child() {
         // Runs only in a dedicated child created by these tests, never the
         // user's shell or Explorer.
-        if env::var("NORBANNER_RECOVERY_TEST_CHILD").is_ok_and(|mode| mode == "blocked") {
+        if env::var("KROMASHELL_RECOVERY_TEST_CHILD").is_ok_and(|mode| mode == "blocked") {
             std::thread::sleep(Duration::from_secs(30));
         }
     }

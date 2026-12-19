@@ -1,4 +1,4 @@
-//! Norbanner settings: a separate process that exists only while its window is
+//! KromaShell settings: a separate process that exists only while its window is
 //! open. It edits `shell.json` and tells the running shell to reload it.
 //!
 //! With `--update` it opens no window: the shell starts it that way once a
@@ -223,7 +223,7 @@ struct Progress {
     total: Option<u64>,
 }
 
-const RELEASES: &str = "https://github.com/NobodyNot543/Norbanner/releases/";
+const RELEASES: &str = "https://github.com/xorvanex/KromaShell/releases/";
 
 /// The update manifest is not signed (only the installer is), so the only
 /// link it may open is a release page of this repository.
@@ -252,8 +252,7 @@ fn edit_desktop() -> Result<(), String> {
 #[tauri::command]
 async fn open_repository() -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(|| {
-        launcher::open("https://github.com/NobodyNot543/Norbanner")
-            .map_err(|error| error.to_string())
+        launcher::open("https://github.com/xorvanex/KromaShell").map_err(|error| error.to_string())
     })
     .await
     .map_err(|error| error.to_string())?

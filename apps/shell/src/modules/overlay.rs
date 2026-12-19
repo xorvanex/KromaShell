@@ -68,7 +68,7 @@ impl Farewell {
 /// What fills the screen, and since when.
 #[derive(Clone, Copy, Debug)]
 pub enum Overlay {
-    /// The start screen: CONTINUE? YES (Norbanner) or NO (plain Windows).
+    /// The start screen: CONTINUE? YES (KromaShell) or NO (plain Windows).
     /// `pressed` once YES was chosen; `no` while NO is selected, which
     /// holds the countdown.
     StarPlay {
@@ -465,7 +465,7 @@ fn star_play(ui: &mut Ui, r: Rect, t: f32, entering: Option<f32>, no: bool) {
         });
     });
 
-    // CONTINUE? YES (Norbanner) or NO (plain Windows), the countdown and
+    // CONTINUE? YES (KromaShell) or NO (plain Windows), the countdown and
     // its pips: these answer the pointer and the arrows.
     let shown = ramp(t, 0.6, ENTRANCE) * scene;
     if shown > 0.0 {

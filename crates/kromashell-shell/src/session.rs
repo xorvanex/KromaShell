@@ -97,7 +97,7 @@ fn sleep(window: HWND) -> windows::core::Result<()> {
         && sleep_path(&capabilities) == SleepPath::ModernStandby
     {
         return post_monitor_power_off(window, |window, message, wparam, lparam| {
-            // SAFETY: Posts one system command to Norbanner's message window.
+            // SAFETY: Posts one system command to KromaShell's message window.
             unsafe { PostMessageW(Some(window), message, wparam, lparam) }
         });
     }

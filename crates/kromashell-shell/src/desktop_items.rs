@@ -1,6 +1,6 @@
 //! What Windows' desktop shows: the Recycle Bin and the files of the
-//! user's and the public Desktop folders, for Norbanner's own desktop. Also
-//! where Windows' desktop has its icons, so Norbanner's starts the same.
+//! user's and the public Desktop folders, for KromaShell's own desktop. Also
+//! where Windows' desktop has its icons, so KromaShell's starts the same.
 //!
 //! Everything here requires COM on the calling thread and touches the
 //! disk: call it off the UI thread.

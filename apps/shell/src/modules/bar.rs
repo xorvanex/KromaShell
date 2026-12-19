@@ -1,6 +1,6 @@
 //! The vertical bar on the left edge.
 //!
-//! Its look is Norbanner's own: two gradient orbs (the logo and power) close
+//! Its look is KromaShell's own: two gradient orbs (the logo and power) close
 //! the bar at each end; workspaces are numbered orbs, the current one glowing
 //! in the wallpaper's colours, each with tiles for the apps on it; a record
 //! disc for what is playing, with its progress ring; large gradient clock
@@ -660,7 +660,7 @@ fn music(ui: &mut Ui, rect: Rect, along: Along) {
 static EQ_START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 
 /// The logo, on its own (no background): the image set in `bar.logo`, or
-/// Norbanner's. It grows a little under the pointer. Click: the launcher.
+/// KromaShell's. It grows a little under the pointer. Click: the launcher.
 fn logo(ui: &mut Ui, rect: Rect) {
     let hovered = ui.hovered(rect);
     ui.click(rect, Action::ToggleLauncher);

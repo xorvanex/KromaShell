@@ -68,7 +68,7 @@ impl Spectrum {
         {
             let (frame, stop) = (frame.clone(), stop.clone());
             let _ = thread::Builder::new()
-                .name("norbanner-spectrum".into())
+                .name("kromashell-spectrum".into())
                 .spawn(move || {
                     let _ = listen(&frame, &stop);
                 });

@@ -39,7 +39,7 @@ use windows::{
     core::{PCWSTR, w},
 };
 
-const CLASS: PCWSTR = w!("NorbannerShellEdge");
+const CLASS: PCWSTR = w!("KromaShellEdge");
 /// The message Explorer sends the AppBars (position changes, full screen);
 /// nothing to do with it, the work area is checked on its own.
 const WM_APPBAR: u32 = WM_APP + 30;

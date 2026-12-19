@@ -147,7 +147,7 @@ pub enum Action {
     /// PLAY on the Star Play start screen.
     StarPlay,
     /// Star Play's answer picked with the pointer: YES (`true`) enters
-    /// Norbanner, NO goes back to plain Windows.
+    /// KromaShell, NO goes back to plain Windows.
     StarChoose(bool),
     /// Puts the update bubble away until a newer version still.
     DismissUpdate,
@@ -181,7 +181,7 @@ pub enum Action {
     SetMode(bool),
     CopyText(String),
     Quit,
-    /// Back to Windows as it was: closes Norbanner, gives Windows' taskbar
+    /// Back to Windows as it was: closes KromaShell, gives Windows' taskbar
     /// back and restarts File Explorer (after asking).
     ReturnToWindows,
     /// Turns the neon frame around the windows on or off.

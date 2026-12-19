@@ -583,7 +583,7 @@ mod tests {
 
     #[test]
     fn the_folder_says_whether_it_was_chosen_and_lists_every_kind() -> std::io::Result<()> {
-        let dir = std::env::temp_dir().join(format!("norbanner-walls-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kromashell-walls-{}", std::process::id()));
         std::fs::create_dir_all(&dir)?;
         for name in ["b.png", "A.mp4", "c.gif", "notes.txt"] {
             std::fs::write(dir.join(name), b"x")?;
@@ -621,7 +621,7 @@ mod tests {
 
     #[test]
     fn the_engine_wallpaper_prefers_a_decodable_file() -> std::io::Result<()> {
-        let dir = std::env::temp_dir().join(format!("norbanner-we-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kromashell-we-{}", std::process::id()));
         std::fs::create_dir_all(&dir)?;
         let result = (|| -> std::io::Result<()> {
             let config = |file: &Path| {

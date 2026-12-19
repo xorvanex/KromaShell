@@ -103,7 +103,7 @@ fn with_desktop<T>(
 
 fn cache_dir() -> Result<PathBuf, String> {
     env::var_os("LOCALAPPDATA")
-        .map(|root| PathBuf::from(root).join("Norbanner").join("Wallpapers"))
+        .map(|root| PathBuf::from(root).join("KromaShell").join("Wallpapers"))
         .ok_or_else(|| "The local application data folder is unavailable".into())
 }
 
@@ -298,7 +298,7 @@ mod tests {
     #[test]
     fn arbitrary_ids_are_rejected_before_writes_or_system_changes() {
         let root = env::temp_dir().join(format!(
-            "norbanner-wallpaper-rejected-{}",
+            "kromashell-wallpaper-rejected-{}",
             std::process::id()
         ));
         for id in [0, 7, 255] {
@@ -311,7 +311,7 @@ mod tests {
     #[test]
     fn cache_is_durable_reused_and_repaired_and_failed_apply_is_reported() -> Result<(), String> {
         let root = env::temp_dir().join(format!(
-            "norbanner-wallpaper-cache-{}-{}",
+            "kromashell-wallpaper-cache-{}-{}",
             std::process::id(),
             TEMPORARY.fetch_add(1, Ordering::Relaxed)
         ));
@@ -351,7 +351,7 @@ mod tests {
 
     #[test]
     fn only_existing_image_files_can_become_the_wallpaper() {
-        let dir = env::temp_dir().join(format!("norbanner-wallpaper-file-{}", std::process::id()));
+        let dir = env::temp_dir().join(format!("kromashell-wallpaper-file-{}", std::process::id()));
         let _ = fs::create_dir_all(&dir);
         let image = dir.join("photo.JPG");
         let program = dir.join("tool.exe");

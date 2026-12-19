@@ -240,7 +240,7 @@ impl MicTest {
         {
             let (level, stop) = (level.clone(), stop.clone());
             let _ = thread::Builder::new()
-                .name("norbanner-mic-test".into())
+                .name("kromashell-mic-test".into())
                 .spawn(move || {
                     if listen(&level, &stop).is_none() {
                         level.store(0, Ordering::Relaxed);

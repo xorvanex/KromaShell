@@ -1,4 +1,4 @@
-//! Norbanner: a Caelestia-style desktop shell for Windows.
+//! KromaShell: a Caelestia-style desktop shell for Windows.
 //!
 //! A frame around every screen, a vertical bar on the left and drawers that
 //! grow out of the frame's edges (dashboard at the top, launcher at the
@@ -6,15 +6,15 @@
 //! You from the wallpaper.
 //!
 //! Usage:
-//! - `norbanner`                      starts the shell
-//! - `norbanner shell <command>`      sends a command to the running shell,
-//!   e.g. `norbanner shell drawers toggle launcher`
-//!   or `norbanner shell desktop edit on`
-//! - `norbanner --quit`               closes the running shell
-//! - `norbanner --restore`            restores the Windows taskbar and work area
-//! - `norbanner --recover`            replaces a stuck shell with a fresh one
-//! - `norbanner --autostart on|off`   starts the shell with Windows, or not
-//! - `norbanner --guard <pid>`        internal watchdog process
+//! - `kromashell`                      starts the shell
+//! - `kromashell shell <command>`      sends a command to the running shell,
+//!   e.g. `kromashell shell drawers toggle launcher`
+//!   or `kromashell shell desktop edit on`
+//! - `kromashell --quit`               closes the running shell
+//! - `kromashell --restore`            restores the Windows taskbar and work area
+//! - `kromashell --recover`            replaces a stuck shell with a fresh one
+//! - `kromashell --autostart on|off`   starts the shell with Windows, or not
+//! - `kromashell --guard <pid>`        internal watchdog process
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -132,7 +132,7 @@ fn main() -> Result<()> {
             return match args.get(1).map(String::as_str) {
                 Some("on") => Ok(autostart::set(Some(&exe.display().to_string()))?),
                 Some("off") => Ok(autostart::set(None)?),
-                _ => bail!("usage: norbanner --autostart on|off"),
+                _ => bail!("usage: kromashell --autostart on|off"),
             };
         }
         Some("shell") => {
@@ -175,7 +175,7 @@ fn run() -> Result<()> {
     }
     // One shell per session.
     // SAFETY: The mutex lives until the process exits.
-    let _mutex = unsafe { Owned::new(CreateMutexW(None, true, w!("Local\\Norbanner.Shell"))?) };
+    let _mutex = unsafe { Owned::new(CreateMutexW(None, true, w!("Local\\KromaShell.Shell"))?) };
     // SAFETY: Reads the error of the call just made.
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
         // Already running: a second launch opens the launcher, like a dock

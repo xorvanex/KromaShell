@@ -41,7 +41,7 @@ const UNISON_TRIES: usize = 3;
 /// How long the other services may still take once one has the lyrics.
 const PATIENCE: Duration = Duration::from_millis(2500);
 /// lrclib asks clients to name themselves.
-const AGENT: PCWSTR = w!("Norbanner (https://github.com/NobodyNot543/Norbanner)");
+const AGENT: PCWSTR = w!("KromaShell (https://github.com/xorvanex/KromaShell)");
 /// Lyric files are small; anything bigger is not one.
 // A search answers with every version of the song, each with its plain and
 // its synced lyrics: 600 KB for a popular song is common.
@@ -104,7 +104,7 @@ impl Fetcher {
         {
             let results = results.clone();
             thread::Builder::new()
-                .name("norbanner-lyrics".into())
+                .name("kromashell-lyrics".into())
                 .spawn(move || run(&inbox, &results, window, message))
                 .ok()?;
         }
@@ -327,7 +327,7 @@ fn ask_all(song: &Song, length: Option<Duration>, patient: bool) -> Result<Vec<V
         // Not waited for: one that is too late finds nobody listening. If it
         // can't start, its sender goes with it and nobody waits for it.
         let _ = thread::Builder::new()
-            .name("norbanner-lyrics-source".into())
+            .name("kromashell-lyrics-source".into())
             .spawn(move || answers.send((i, source(&song, length))));
     }
     drop(answers);
@@ -769,12 +769,12 @@ mod tests {
         assert!(unison_found > 0 && better_found > 0);
     }
 
-    /// Songs from `NORBANNER_LYRICS_SONGS` ("title|artist|seconds;…"),
+    /// Songs from `KROMASHELL_LYRICS_SONGS` ("title|artist|seconds;…"),
     /// to see which service finds each (run with `--ignored --nocapture`).
     #[test]
     #[ignore = "needs the network"]
     fn tries_listed_songs() {
-        let list = std::env::var("NORBANNER_LYRICS_SONGS").unwrap_or_default();
+        let list = std::env::var("KROMASHELL_LYRICS_SONGS").unwrap_or_default();
         for item in list.split(';').filter(|s| !s.trim().is_empty()) {
             let parts: Vec<&str> = item.split('|').collect();
             let [title, artist, seconds] = parts.as_slice() else {

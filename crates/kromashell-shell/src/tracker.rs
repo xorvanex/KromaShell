@@ -799,7 +799,7 @@ mod tests {
                 }
             }
         }
-        let class = w!("NorbannerFullscreenGeometryTest");
+        let class = w!("KromaShellFullscreenGeometryTest");
         // Small virtual displays avoid Windows' maximum tracking-size limit
         // on test machines with smaller monitors or different DPI settings.
         const SCREEN: RECT = RECT {
@@ -1020,7 +1020,7 @@ mod tests {
             let window = Fixture(CreateWindowExW(
                 ex,
                 w!("STATIC"),
-                w!("Norbanner browser ordering test"),
+                w!("KromaShell browser ordering test"),
                 WS_POPUP,
                 x,
                 100,

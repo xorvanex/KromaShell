@@ -28,7 +28,7 @@ use windows::{
 const PRIMARY: PCWSTR = w!("Shell_TrayWnd");
 /// The title of the shell's own `Shell_TrayWnd`, the notification area
 /// host that receives tray icons (Explorer's has no title).
-pub const HOST_TITLE: PCWSTR = w!("Norbanner notification area");
+pub const HOST_TITLE: PCWSTR = w!("KromaShell notification area");
 
 /// Explorer's taskbar, never the shell's notification area host (which
 /// shares its class so apps find it).
@@ -53,7 +53,7 @@ const GHOST_STYLES: isize = (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) as isize;
 
 fn state_file() -> PathBuf {
     PathBuf::from(env::var_os("LOCALAPPDATA").unwrap_or_default())
-        .join("Norbanner")
+        .join("KromaShell")
         .join("taskbar-original")
 }
 
@@ -102,7 +102,7 @@ fn take_over_taskbars(bars: &[HWND], file: &std::path::Path) -> bool {
 }
 
 /// What the dock and its watchdog do when the dock stops: give the taskbar
-/// back, except while Windows shuts down, restarts or signs out with Norbanner
+/// back, except while Windows shuts down, restarts or signs out with KromaShell
 /// set to start again. Then the taskbar stays auto-hidden for the next
 /// sign-in; given back, Windows showed it in full at every start until the
 /// dock took it over again. Turning autostart off, quitting or uninstalling
@@ -135,7 +135,7 @@ pub fn give_back() {
     let _ = fs::remove_file(file);
 }
 
-/// Whether `hwnd` is a taskbar Norbanner has hidden. Windows still gives it the
+/// Whether `hwnd` is a taskbar KromaShell has hidden. Windows still gives it the
 /// foreground when nothing else can take it (the last window closes, a
 /// full-screen app ends), and its focused "^" button then shows its tooltip,
 /// "Show hidden icons", in a popup of its own over the desktop (issue #48).
@@ -219,8 +219,10 @@ mod tests {
 
     #[test]
     fn an_absent_shell_does_not_save_a_false_original_taskbar_state() {
-        let file =
-            env::temp_dir().join(format!("norbanner-absent-shell-{}.txt", std::process::id()));
+        let file = env::temp_dir().join(format!(
+            "kromashell-absent-shell-{}.txt",
+            std::process::id()
+        ));
         assert!(!file.exists());
         assert!(!take_over_taskbars(&[], &file));
         assert!(!file.exists());
@@ -239,7 +241,7 @@ mod tests {
             let window = CreateWindowExW(
                 Default::default(),
                 w!("STATIC"),
-                w!("Norbanner taskbar test"),
+                w!("KromaShell taskbar test"),
                 WS_POPUP,
                 0,
                 0,

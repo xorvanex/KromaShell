@@ -1,4 +1,4 @@
-//! Norbanner's own right-click menu: rounded, in the theme's colours, with
+//! KromaShell's own right-click menu: rounded, in the theme's colours, with
 //! a soft shadow, icons, a hover highlight, a short fade-in, submenus and
 //! the keyboard. Windows' own commands (Open with, Send to, New…) are read
 //! from the menu Windows builds and shown the same way.
@@ -119,7 +119,7 @@ impl Drop for Level {
     }
 }
 
-const CLASS: windows::core::PCWSTR = w!("NorbannerMenu");
+const CLASS: windows::core::PCWSTR = w!("KromaShellMenu");
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     // Everything is handled by the menu's own loop; the rest is default.

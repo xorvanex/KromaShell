@@ -8,7 +8,7 @@
 //!
 //! Other shortcuts (`alt+space`, `ctrl+alt+end` …) use `RegisterHotKey`.
 //!
-//! Windows' own taskbar stays hidden while Norbanner runs, but it can still
+//! Windows' own taskbar stays hidden while KromaShell runs, but it can still
 //! end up with the keyboard focus (after a click on the desktop, Win+D, or
 //! when the window in front closes), with its Start button selected: Enter
 //! or Space then "pressed" that button and opened Start. Those two keys are
@@ -20,7 +20,7 @@
 //! Win+Space goes to the shell while it shows the keyboard language, for its
 //! own switcher to answer instead of Windows'.
 //!
-//! While Norbanner's sliders are on, the volume keys go to the shell, not
+//! While KromaShell's sliders are on, the volume keys go to the shell, not
 //! to Windows: Windows would show its own indicator for a frame or two
 //! before the shell could hide it.
 
@@ -168,7 +168,7 @@ fn taskbar_in_front() -> bool {
 
 fn key_trace_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
-    *ENABLED.get_or_init(|| env::var("NORBANNER_KEY_TRACE").is_ok_and(|value| value == "1"))
+    *ENABLED.get_or_init(|| env::var("KROMASHELL_KEY_TRACE").is_ok_and(|value| value == "1"))
 }
 
 fn is_trace_key(vk: u16) -> bool {
@@ -296,7 +296,7 @@ unsafe extern "system" fn keyboard(code: i32, wparam: WPARAM, lparam: LPARAM) ->
         if let Some(before) = snapshot {
             kromashell_shell::log::line(&format!("key-trace snap-before {before}"));
             let _ = thread::Builder::new()
-                .name("norbanner-key-trace".into())
+                .name("kromashell-key-trace".into())
                 .spawn(|| {
                     thread::sleep(Duration::from_millis(300));
                     kromashell_shell::log::line(&format!(
@@ -495,7 +495,7 @@ fn parse(spec: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
 }
 
 /// Windows' own window and desktop navigation must not be claimed by a
-/// user-configured Norbanner shortcut.
+/// user-configured KromaShell shortcut.
 fn is_windows_navigation(modifiers: HOT_KEY_MODIFIERS, key: u32) -> bool {
     modifiers.0 & MOD_WIN.0 != 0
         && matches!(

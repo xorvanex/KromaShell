@@ -1,5 +1,5 @@
 //! Notes kept apart from the widgets that show them, so removing a notes
-//! widget loses nothing: every note lives in `%APPDATA%\Norbanner\notes\
+//! widget loses nothing: every note lives in `%APPDATA%\KromaShell\notes\
 //! notes.json` until it is deleted on purpose, and any notes widget can
 //! open any of them again.
 

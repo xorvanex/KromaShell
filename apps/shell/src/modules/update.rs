@@ -1,4 +1,4 @@
-//! A bubble out of the bar's lower end while a newer Norbanner is out: its
+//! A bubble out of the bar's lower end while a newer KromaShell is out: its
 //! version and two choices, "Update now" (Settings downloads and installs
 //! it in the background while the bubble shows how far it got) and
 //! "Later" (the bubble goes, and comes back after a while: the update is
@@ -24,11 +24,11 @@ pub enum UpdateStatus {
     Offered,
     /// Being downloaded: how much of it, 0–1.
     Downloading(f32),
-    /// Downloaded; the installer runs (and restarts Norbanner).
+    /// Downloaded; the installer runs (and restarts KromaShell).
     Installing,
     /// Downloading or installing failed.
     Failed,
-    /// Norbanner was just updated to this version.
+    /// KromaShell was just updated to this version.
     Done,
 }
 

@@ -2244,7 +2244,7 @@ const WORDS: &[(&str, [&str; 4])] = &[
         ],
     ),
     (
-        "norbanner_settings",
+        "kromashell_settings",
         [
             "KromaShell settings",
             "Ajustes de KromaShell",
