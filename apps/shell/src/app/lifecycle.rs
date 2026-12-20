@@ -494,10 +494,10 @@ impl App {
             control,
             screens: Vec::new(),
             config,
-            config_path,
             config_stamp: std::fs::metadata(&config_path)
                 .and_then(|m| m.modified())
                 .ok(),
+            config_path,
             tokens,
             theme: Theme::default(),
             theme_other: Theme::default(),
