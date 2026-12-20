@@ -63,7 +63,7 @@ impl App {
             let over = held.and_then(|(ids, anchor)| {
                 let (n, drop, at) = self.bar_under(i, x, y)?;
                 ids.iter()
-                    .any(|id| super::lands(drop, id))
+                    .any(|id| crate::app::lands(drop, id))
                     .then_some((n, drop, (anchor, at)))
             });
             for (n, screen) in self.screens.iter_mut().enumerate() {
@@ -383,7 +383,7 @@ impl App {
 
     /// A widget that grew (a new style needs more room) and now touches
     /// another moves to the nearest free place.
-    fn settle_after_resize(&mut self, i: usize, index: usize) {
+    pub(super) fn settle_after_resize(&mut self, i: usize, index: usize) {
         let Some(r) = self.config.desktop.widgets.get(index).map(|w| {
             let (bounds, safe) = self.widget_space(&self.desks[i]);
             widgets::rect_of(w, bounds, safe)

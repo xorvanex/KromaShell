@@ -173,9 +173,6 @@ pub(crate) fn liquid_glass(ui: &mut Ui, r: Rect, radius: f32, bounds: Rect) {
 
 // ---- clock ---------------------------------------------------------------
 
-/// Draws a clock. Returns the only part of it the wallpaper's subject may
-/// cover, when that is not all of it.
-
 pub(super) fn capitalize(text: &str) -> String {
     let mut chars = text.chars();
     chars.next().map_or_else(String::new, |first| {
@@ -196,9 +193,6 @@ pub(super) fn format_time(seconds: f32) -> String {
 pub(super) fn time_size(ui: &Ui, width: f32) -> f32 {
     ui.t.font.smaller * (width / 300.0).clamp(0.65, 1.3)
 }
-
-/// A compact player: the cover beside the names, the song as a row of bars
-/// and the controls under them, in `r`. For panels outside the desktop
 
 pub(super) fn style_sized(style: TextStyle, size: f32) -> TextStyle {
     TextStyle { size, ..style }

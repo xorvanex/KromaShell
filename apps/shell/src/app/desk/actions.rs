@@ -312,7 +312,7 @@ impl App {
             }
             VK_RETURN => widget.text.push('\n'),
             VK_V if ctrl => {
-                if let Some(pasted) = super::clipboard_text(self.control) {
+                if let Some(pasted) = crate::app::clipboard_text(self.control) {
                     widget.text.push_str(&pasted.replace("\r\n", "\n"));
                 }
             }

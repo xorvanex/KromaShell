@@ -1,28 +1,31 @@
 use kromashell_core::geom::Rect;
 use kromashell_shell::icons::IconImage;
 use kromashell_theme::Color;
-use windows::Win32::Graphics::{
-    Direct2D::{
-        Common::D2D_RECT_F, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_CAP_STYLE_ROUND,
-        D2D1_DASH_STYLE_CUSTOM, D2D1_DRAW_TEXT_OPTIONS_CLIP,
-        D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
-        D2D1_LAYER_OPTIONS1_NONE, D2D1_LAYER_PARAMETERS1, D2D1_LINE_JOIN_ROUND,
-        D2D1_STROKE_STYLE_PROPERTIES1, ID2D1Brush, ID2D1Geometry,
+use windows::{
+    Win32::Graphics::{
+        Direct2D::{
+            Common::D2D_RECT_F, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_CAP_STYLE_ROUND,
+            D2D1_DASH_STYLE_CUSTOM, D2D1_DRAW_TEXT_OPTIONS_CLIP,
+            D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+            D2D1_LAYER_OPTIONS1_NONE, D2D1_LAYER_PARAMETERS1, D2D1_LINE_JOIN_ROUND,
+            D2D1_STROKE_STYLE_PROPERTIES1, ID2D1Brush, ID2D1Geometry,
+        },
+        DirectWrite::{
+            DWRITE_FONT_AXIS_VALUE, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
+            DWRITE_PARAGRAPH_ALIGNMENT_NEAR, DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_ALIGNMENT_CENTER,
+            DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_METRICS, DWRITE_TRIMMING,
+            DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP,
+            DWRITE_WORD_WRAPPING_WRAP, IDWriteTextFormat, IDWriteTextLayout,
+        },
     },
-    DirectWrite::{
-        DWRITE_FONT_AXIS_VALUE, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_NEAR,
-        DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
-        DWRITE_TEXT_METRICS, DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER,
-        DWRITE_WORD_WRAPPING_NO_WRAP, DWRITE_WORD_WRAPPING_WRAP, IDWriteTextFormat,
-        IDWriteTextLayout,
-    },
+    core::Interface,
 };
 use windows_numerics::{Matrix3x2, Vector2};
 
 use super::{
     Align, Family, FormatKey, Painter, TextStyle, faces, hashed, layout_key, utf16, with_cache,
 };
-use crate::render::fonts;
+use crate::render::{fonts, outline};
 
 impl<'a> Painter<'a> {
     fn format(
@@ -191,7 +194,7 @@ impl<'a> Painter<'a> {
         with_cache(|cache| {
             let now = cache.frame;
             let (shapes, used) = cache.outlines.entry(key).or_insert_with(|| {
-                let shapes = super::outline::shapes(&self.gpu.d2d_factory, &layout, rect.x, rect.y);
+                let shapes = outline::shapes(&self.gpu.d2d_factory, &layout, rect.x, rect.y);
                 (shapes, now)
             });
             *used = now;

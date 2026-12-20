@@ -154,9 +154,6 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// Draws a GPU bitmap (a video wallpaper's frame) covering `rect`,
-    /// cropped to keep its aspect.
-
     /// The colours from stop to stop, kept for the next frames.
     fn ramp(&self, stops: &[D2D1_GRADIENT_STOP]) -> Option<ID2D1GradientStopCollection1> {
         // To a 255th: a smaller difference does not show.
@@ -197,7 +194,7 @@ impl<'a> Painter<'a> {
     }
 
     /// A linear gradient brush from `from` at `(x1, y1)` to `to` at `(x2, y2)`.
-    fn gradient(
+    pub(super) fn gradient(
         &self,
         (x1, y1): (f32, f32),
         (x2, y2): (f32, f32),
@@ -319,7 +316,7 @@ impl<'a> Painter<'a> {
     }
 
     /// Builds a path through `points`, closed and filled or open.
-    fn path_through(
+    pub(super) fn path_through(
         &self,
         points: &[(f32, f32)],
         closed: bool,

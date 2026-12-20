@@ -14,21 +14,24 @@ use std::{
 
 use kromashell_core::geom::Rect;
 use kromashell_theme::Color;
-use windows::Win32::{
-    Foundation::RECT,
-    Graphics::Direct2D::{
-        Common::{D2D_RECT_F, D2D1_COLOR_F},
-        D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_CAP_STYLE_ROUND, D2D1_ROUNDED_RECT,
-        D2D1_STROKE_STYLE_PROPERTIES1, ID2D1Bitmap1, ID2D1Image, ID2D1SolidColorBrush,
-        ID2D1StrokeStyle,
+use windows::{
+    Win32::{
+        Foundation::RECT,
+        Graphics::Direct2D::{
+            Common::{D2D_RECT_F, D2D1_COLOR_F},
+            D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_CAP_STYLE_ROUND, D2D1_ROUNDED_RECT,
+            D2D1_STROKE_STYLE_PROPERTIES1, ID2D1Bitmap1, ID2D1Image, ID2D1SolidColorBrush,
+            ID2D1StrokeStyle,
+        },
     },
+    core::Interface,
 };
 use windows_numerics::Matrix3x2;
 
 use super::{Gpu, Liquid};
 
 pub use cache::{Cache, forget_image, with_cache};
-pub use effects::{Tilt, turned_point};
+pub use effects::turned_point;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Align {

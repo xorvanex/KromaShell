@@ -1,4 +1,4 @@
-use std::{path::PathBuf, time::Instant};
+use std::path::PathBuf;
 
 use kromashell_core::{geom::Rect, sdf::Blob};
 
@@ -14,12 +14,12 @@ use crate::{
 
 use super::{
     CATEGORY_COLUMNS, GRID_COLUMNS, GRID_ROWS, Item, Kind, LauncherState, Row, STATUS_SHOWN,
-    Status, View, info::app_info_panel,
+    Status, View, commands::ENDING, info::app_info_panel,
 };
 
 /// Sizes shared by `size`, `backdrop` and `draw`.
 pub(super) struct Metrics {
-    d: f32,
+    pub(super) d: f32,
     width: f32,
     height: f32,
     pub(super) pad: f32,

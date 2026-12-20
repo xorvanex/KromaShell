@@ -165,14 +165,14 @@ impl App {
             if want {
                 windows::Win32::UI::WindowsAndMessaging::SetTimer(
                     Some(self.control),
-                    super::TIMER_DESK_ANIM,
+                    crate::app::TIMER_DESK_ANIM,
                     every,
                     None,
                 );
             } else {
                 let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(
                     Some(self.control),
-                    super::TIMER_DESK_ANIM,
+                    crate::app::TIMER_DESK_ANIM,
                 );
             }
         }

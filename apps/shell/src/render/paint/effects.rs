@@ -12,7 +12,7 @@ use windows::{
                     D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F,
                     D2D1_PIXEL_FORMAT,
                 },
-                D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1, ID2D1Bitmap1, ID2D1Image,
+                D2D1_BITMAP_PROPERTIES1, ID2D1Bitmap1,
             },
             Direct3D11::{ID3D11RenderTargetView, ID3D11Texture2D},
             Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -22,12 +22,12 @@ use windows::{
 };
 use windows_numerics::Matrix3x2;
 
-use super::{Painter, color, with_cache};
-use crate::render::{BlobScene, Liquid};
+use super::{Painter, with_cache};
+use crate::render::{BlobScene, Liquid, gel};
 
 impl<'a> Painter<'a> {
     /// `r` in the target's physical pixels.
-    fn physical(&self, r: Rect) -> RECT {
+    pub(super) fn physical(&self, r: Rect) -> RECT {
         let m = self.current();
         let s = self.dpi_scale();
         RECT {
@@ -121,12 +121,7 @@ impl<'a> Painter<'a> {
     /// Liquid that drips, over what was drawn so far, inside `within`; a
     /// widget turned in depth can have it too. `false` when it cannot be
     /// drawn.
-    pub fn gel(
-        &mut self,
-        what: &super::gel::Gel,
-        cover: Option<(u64, &IconImage)>,
-        within: Rect,
-    ) -> bool {
+    pub fn gel(&mut self, what: &gel::Gel, cover: Option<(u64, &IconImage)>, within: Rect) -> bool {
         let m = self.current();
         if m.M12.abs() > 1.0e-4 || m.M21.abs() > 1.0e-4 {
             return false;
@@ -134,11 +129,11 @@ impl<'a> Painter<'a> {
         if self.opacity <= 0.003 {
             return true;
         }
-        if !super::gel::ready() {
+        if !gel::ready() {
             return false;
         }
         let made = self.gpu.gel.get_or_init(|| {
-            super::gel::Pipeline::new(&self.gpu.d3d)
+            gel::Pipeline::new(&self.gpu.d3d)
                 .inspect_err(|error| {
                     kromashell_shell::log::line(&format!("the liquid's shader failed: {error:#}"));
                 })
@@ -158,7 +153,7 @@ impl<'a> Painter<'a> {
             return false;
         };
         let dpi = self.dpi_scale();
-        let place = super::gel::Place {
+        let place = gel::Place {
             scale: m.M11 * dpi,
             offset: (m.M31 * dpi, m.M32 * dpi),
         };

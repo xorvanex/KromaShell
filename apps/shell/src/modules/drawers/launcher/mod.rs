@@ -7,11 +7,7 @@ mod commands;
 mod info;
 mod view;
 
-use std::{
-    cell::Cell,
-    path::PathBuf,
-    time::{Duration, Instant},
-};
+use std::{cell::Cell, time::Duration};
 
 use kromashell_config::Config;
 use kromashell_core::{calc, fuzzy};
@@ -19,7 +15,7 @@ use kromashell_shell::apps::App;
 
 use crate::modules::{
     categories::{self, Category},
-    gallery::Gallery,
+    gallery::{self, Gallery},
 };
 use crate::{
     actions::Action,
@@ -28,7 +24,7 @@ use crate::{
 };
 
 pub use commands::by_id;
-use commands::{calc_item, catalogue, commands, split_command};
+use commands::{calc_item, commands, split_command};
 pub use view::{backdrop, draw, scroll_mark, size};
 
 #[derive(Clone, Debug, PartialEq)]

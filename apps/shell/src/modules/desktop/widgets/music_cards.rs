@@ -4,13 +4,7 @@ use kromashell_config::Widget;
 use kromashell_core::geom::Rect;
 use kromashell_theme::Color;
 
-use crate::{
-    actions::Action,
-    icons,
-    media::{Control, Repeat},
-    render::paint::TextStyle,
-    ui::Ui,
-};
+use crate::{actions::Action, icons, media::Control, render::paint::TextStyle, ui::Ui};
 
 use super::{
     common::{accent, format_time, time_size},
@@ -21,6 +15,7 @@ use super::{
 };
 
 /// while the song plays; the names, a thin bar and the controls beside.
+/// Vinyl: the cover with a record peeking out behind it, turning slowly
 pub(super) fn music_vinyl(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
     let t = *ui.t;
     let p = *ui.pal;
@@ -332,8 +327,6 @@ pub(super) fn music_pill(ui: &mut Ui, widget: &Widget, r: Rect) {
         main,
     );
 }
-
-/// Previous, play and next, centred in `row`: play filled in `main`, the
 
 /// Spectrum: the cover beside the names, the song as a row of bars and
 /// the controls under them.

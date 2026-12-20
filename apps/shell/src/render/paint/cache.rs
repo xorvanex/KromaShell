@@ -9,14 +9,12 @@ use kromashell_shell::icons::IconImage;
 use windows::Win32::Graphics::{
     Direct2D::{
         Common::{D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT},
-        D2D1_BITMAP_OPTIONS_NONE, D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1,
-        ID2D1Bitmap1, ID2D1Geometry, ID2D1GradientStopCollection1, ID2D1SolidColorBrush,
-        ID2D1StrokeStyle,
+        D2D1_BITMAP_OPTIONS_NONE, D2D1_BITMAP_PROPERTIES1, ID2D1Bitmap1, ID2D1Geometry,
+        ID2D1GradientStopCollection1, ID2D1SolidColorBrush, ID2D1StrokeStyle,
     },
     DirectWrite::{IDWriteTextFormat, IDWriteTextLayout},
     Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
 };
-use windows::core::Interface;
 use windows_numerics::Matrix3x2;
 
 use super::{FormatKey, Keep, Painter, d2d_rect, hashed};
@@ -94,7 +92,7 @@ impl Cache {
     }
 
     /// A new frame: what has not been drawn for a while goes.
-    fn next_frame(&mut self) {
+    pub(super) fn next_frame(&mut self) {
         self.frame += 1;
         let now = self.frame;
         if self.layouts.len() > LAYOUTS_KEPT {
@@ -114,7 +112,7 @@ impl Cache {
     }
 
     /// The layout under `key`, made by `make` the first time.
-    fn layout(
+    pub(super) fn layout(
         &mut self,
         key: u64,
         make: impl FnOnce() -> Option<IDWriteTextLayout>,
@@ -219,9 +217,6 @@ impl<'a> Painter<'a> {
             Some(bitmap)
         })
     }
-
-    /// Draws `image` covering `rect` (cropping to keep its aspect), with
-    /// rounded corners. `key` identifies the image in the cache.
 
     /// The key of what `what` describes, at the size it is drawn now.
     pub fn keep_key(&self, what: impl Hash) -> u64 {

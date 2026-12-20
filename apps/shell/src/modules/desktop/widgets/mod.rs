@@ -39,9 +39,11 @@ use self::{
 
 pub(crate) use common::liquid_glass;
 pub use editor::grip;
+#[cfg(test)]
+use icons::CELL;
 pub use icons::{
-    CELL, DeskExtras, DeskIcon, Fence, HOVER_TIME, WALLPAPER_FADE, category_hit_scale,
-    category_scale, icon_cell, icon_label_font_size, icon_scale, wallpaper,
+    DeskExtras, DeskIcon, Fence, HOVER_TIME, WALLPAPER_FADE, category_hit_scale, category_scale,
+    icon_cell, icon_scale, wallpaper,
 };
 pub use layout::{
     blocked_cells, fit_layout, free_spot, key_sizes, nearest_free, overlaps, place_icons, rect_of,
@@ -447,7 +449,7 @@ mod tests {
 
     #[test]
     fn icon_labels_keep_a_legible_minimum_size() {
-        assert_eq!(icon_label_font_size(16), 9.0);
+        assert_eq!(icons::icon_label_font_size(16), 9.0);
     }
 
     #[test]

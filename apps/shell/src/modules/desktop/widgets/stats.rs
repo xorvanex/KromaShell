@@ -5,7 +5,13 @@ use kromashell_core::{calendar, geom::Rect};
 use kromashell_shell::sysinfo::format_bytes;
 use kromashell_theme::Color;
 
-use crate::{icons, render::paint::TextStyle, state::format_date, strings::text, ui::Ui};
+use crate::{
+    icons,
+    render::paint::TextStyle,
+    state::{self, format_date},
+    strings::text,
+    ui::Ui,
+};
 
 use super::common::{accent, anim_time, capitalize};
 

@@ -267,7 +267,6 @@ pub(super) fn draw_fence(
 
 /// Where dragged items can land: a soft glass slot in every free cell, and
 /// the cells they will take lit in the accent.
-
 pub(super) fn drop_places(ui: &mut Ui, slots: &[Rect], targets: &[Rect], fade: f32) {
     if fade <= 0.0 || (slots.is_empty() && targets.is_empty()) {
         return;

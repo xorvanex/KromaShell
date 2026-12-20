@@ -1,8 +1,13 @@
 use kromashell_core::geom::Rect;
 
-use crate::{actions::Action, icons, render::paint::TextStyle, strings::text, ui::Ui};
+use crate::{
+    actions::Action, icons, modules::categories, render::paint::TextStyle, strings::text, ui::Ui,
+};
 
-use super::{Item, Kind, LauncherState, view::Metrics};
+use super::{
+    Item, Kind, LauncherState,
+    view::{Metrics, item_icon},
+};
 
 fn app_source_label(id: &str) -> &'static str {
     let clean = id.strip_prefix("shell:AppsFolder\\").unwrap_or(id);

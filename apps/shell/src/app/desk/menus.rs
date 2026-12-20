@@ -1,4 +1,5 @@
 use kromashell_config::{WIDGET_PARTS, WIDGET_STYLES, widget_size};
+use kromashell_shell::desktop_items;
 
 use crate::{
     actions::{Action, Desk},
@@ -173,7 +174,7 @@ impl App {
             ));
         }
         // Where the playing song's lyrics come from.
-        let playing = self.state.media.as_ref().and_then(super::song_of);
+        let playing = self.state.media.as_ref().and_then(crate::app::song_of);
         if (widget.kind == "lyrics" || (widget.kind == "music" && widget.shows("lyrics")))
             && let Some(song) = &playing
             && let Some(sources) = self.lyrics_entries(song)
@@ -268,7 +269,7 @@ impl App {
             4 => self.perform(Action::Desk(Desk::NotesFolder)),
             5 => self.perform(Action::Desk(Desk::ToggleDepth(index))),
             6 => self.perform(Action::Desk(Desk::ToggleDate(index))),
-            n if n >= super::LYRICS_MENU => {
+            n if n >= crate::app::LYRICS_MENU => {
                 if let Some(song) = playing {
                     self.lyrics_chosen(&song, n);
                 }

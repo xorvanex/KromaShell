@@ -162,8 +162,7 @@ pub(super) fn progress_line(
     used
 }
 
-/// Vinyl: the cover with a record peeking out behind it, turning slowly
-
+/// Previous, play and next, centred in `row`: play filled in `main`, the
 /// others in `side_ink`.
 pub(super) fn trio(
     ui: &mut Ui,
@@ -369,7 +368,7 @@ fn equalizer(ui: &mut Ui, right: f32, top: f32, h: f32, playing: bool, c: Color)
 /// Previous, play/pause, next, with shuffle and repeat on the sides when
 /// the player offers them, across `row`.
 #[allow(clippy::too_many_arguments)]
-fn transport(
+pub(super) fn transport(
     ui: &mut Ui,
     track: Option<&crate::media::Track>,
     row: Rect,
