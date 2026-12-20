@@ -1,3 +1,4 @@
+use crate::actions::Action;
 use crate::app::AVATAR_EVERY;
 use crate::app::App;
 use crate::app::CAPTURE_REFRESH;
@@ -41,6 +42,7 @@ use crate::app::handlers::audio_net::battery_click_outside;
 use crate::app::handlers::windowing::full_screen_app;
 use crate::app::handlers::windowing::windows_panel_in_front;
 use crate::bluetooth;
+use crate::events::Event;
 use crate::hotkeys;
 use crate::media;
 use crate::screen;

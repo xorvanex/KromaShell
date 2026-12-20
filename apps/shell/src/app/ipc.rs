@@ -1,6 +1,7 @@
 #[cfg(debug_assertions)]
 use std::net::{SocketAddr, TcpStream};
 
+use crate::actions::Action;
 use crate::app::App;
 use crate::app::UPDATE_EVERY;
 use crate::app::UPDATE_IDLE;
@@ -12,6 +13,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 use std::time::Instant;
 use std::time::SystemTime;
+use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::HSTRING;
 use windows::core::w;

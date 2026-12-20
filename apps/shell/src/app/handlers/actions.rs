@@ -1,10 +1,32 @@
+use crate::actions::Action;
 use crate::app::App;
+use crate::app::KEYBOARD_LEFT;
+use crate::app::UPDATE_SNOOZE;
+use crate::app::WM_WORKER;
+use crate::app::handlers::media::copy_to_clipboard;
+use crate::app::handlers::media::song_of;
 use crate::app::ipc::open_uri;
+use crate::app::ipc::settings_dev_server_available;
+use crate::app::ipc::settings_exe;
+use crate::app::ipc::update_check_path;
+use crate::app::lifecycle::confirm;
+use crate::app::workers::MixerJob;
+use crate::app::workers::Work;
 use crate::screen;
+use crate::strings;
+use kromashell_config::Mode;
+use kromashell_shell::desktops;
 use kromashell_shell::launcher as shell_launcher;
+use kromashell_shell::session as shell_session;
 use std::thread;
 use std::time::Duration;
 use std::time::Instant;
+use std::time::SystemTime;
+use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::LPARAM;
+use windows::Win32::Foundation::WPARAM;
+use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
+use windows::Win32::System::Com::CoInitializeEx;
 
 impl App {
     pub fn perform(&mut self, action: Action) {

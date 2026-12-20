@@ -1,3 +1,4 @@
+use crate::actions::Action;
 use crate::app::App;
 use crate::app::TIMER_OSD;
 use crate::app::TIMER_WALLPAPER;

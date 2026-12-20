@@ -1,3 +1,4 @@
+use crate::actions::Action;
 use crate::app::App;
 use crate::app::LYRICS_AGAIN;
 use crate::app::LYRICS_LEAD;
@@ -28,6 +29,7 @@ use windows::Win32::System::Memory::GMEM_MOVEABLE;
 use windows::Win32::System::Memory::GlobalAlloc;
 use windows::Win32::System::Memory::GlobalLock;
 use windows::Win32::System::Memory::GlobalUnlock;
+use windows::Win32::System::Ole::CF_UNICODETEXT;
 use windows::Win32::UI::WindowsAndMessaging::KillTimer;
 use windows::Win32::UI::WindowsAndMessaging::SetTimer;
 use windows::core::w;

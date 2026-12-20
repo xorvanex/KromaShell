@@ -34,25 +34,31 @@ use crate::app::workers::Work;
 use crate::app::workers::wake;
 use crate::bluetooth;
 use crate::events;
+use crate::events::Event;
 use crate::hotkeys;
 use crate::hotkeys::Hooks;
 use crate::media;
 use crate::modules::bar;
+use crate::modules::launcher::LauncherState;
+use crate::modules::session::SessionState;
 use crate::render::Gpu;
 use crate::render::paint;
 use crate::screen;
 use crate::screen::Screen;
 use crate::state::SystemState;
 use crate::strings;
+use crate::tokens::Tokens;
 use anyhow::Result;
 use kromashell_config::Config;
 use kromashell_config::SchemeSource;
 use kromashell_config::Side;
 use kromashell_shell::desktops;
 use kromashell_shell::desktops::WindowDesktops;
+use kromashell_shell::icons::IconImage;
 use kromashell_shell::shell_link;
 use kromashell_shell::status::AudioWatch;
 use kromashell_shell::status::NetworkWatch;
+use kromashell_shell::sysinfo::Sampler;
 use kromashell_shell::system;
 use kromashell_shell::taskbar;
 use kromashell_shell::tracker;
@@ -81,6 +87,7 @@ use windows::Win32::Graphics::Gdi::HMONITOR;
 use windows::Win32::Graphics::Gdi::MONITORINFO;
 use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
 use windows::Win32::System::Com::CoInitializeEx;
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Accessibility::HWINEVENTHOOK;
 use windows::Win32::UI::Accessibility::SetWinEventHook;
 use windows::Win32::UI::Accessibility::UnhookWinEvent;
@@ -295,7 +302,7 @@ pub(in crate::app) fn wallpaper_result_is_current(current: u64, received: u64) -
 /// with transparency included), or KromaShell's own when empty or unreadable.
 /// Requires COM on the calling thread.
 pub(in crate::app) fn load_logo(path: &str) -> Option<IconImage> {
-    static BUNDLED: &[u8] = include_bytes!("../../../assets/brand/kromashell-1024.png");
+    static BUNDLED: &[u8] = include_bytes!("../../../../assets/brand/kromashell-1024.png");
     let path = path.trim();
     if !path.is_empty()
         && let Some(image) = kromashell_shell::wallpaper::thumbnail(std::path::Path::new(path), 256)
