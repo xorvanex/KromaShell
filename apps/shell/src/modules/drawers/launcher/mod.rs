@@ -7,7 +7,10 @@ mod commands;
 mod info;
 mod view;
 
-use std::{cell::Cell, time::Duration};
+use std::{
+    cell::Cell,
+    time::{Duration, Instant},
+};
 
 use kromashell_config::Config;
 use kromashell_core::{calc, fuzzy};
@@ -672,7 +675,7 @@ mod tests {
     #[test]
     fn commands_are_unique_and_found_by_id_in_any_case() {
         let config = Config::default();
-        let all = catalogue(&config);
+        let all = commands::catalogue(&config);
         let mut ids: Vec<_> = all.iter().map(|item| item.tag).collect();
         ids.sort_unstable();
         ids.dedup();
