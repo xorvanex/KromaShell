@@ -15,12 +15,12 @@ impl App {
     pub(in crate::app) fn desk_perform(&mut self, action: Desk) {
         // Any choice closes the open list; scrolling it does not.
         if !matches!(action, Desk::ScrollList(_)) {
-            self.desk_list = None;
+            self.desk.list = None;
         }
         match action {
             Desk::OpenList(list, scroll) => {
-                self.desk_list = Some(list);
-                self.desk_list_scroll = scroll.max(0) as f32;
+                self.desk.list = Some(list);
+                self.desk.list_scroll = scroll.max(0) as f32;
             }
             // Regions, not orders: see `desk_wheel`.
             Desk::CloseList | Desk::ScrollPanel(_) | Desk::ScrollList(_) => {}
@@ -43,10 +43,10 @@ impl App {
                     return;
                 }
                 self.finish_note();
-                self.desk_editing = on;
-                self.desk_focus = None;
+                self.desk.editing = on;
+                self.desk.focus = None;
                 let ids = self.desk_ids();
-                for desk in &mut self.desks {
+                for desk in &mut self.desk.desks {
                     desk.set_raised(on, &ids);
                     if !on {
                         // The edit frame must be painted away even when
@@ -91,8 +91,9 @@ impl App {
                     ..Widget::default()
                 };
                 // Never on top of another widget.
-                if let Some(i) = (0..self.desks.len()).find(|&i| self.desk_number(i) == screen) {
-                    let (bounds, safe) = self.widget_space(&self.desks[i]);
+                if let Some(i) = (0..self.desk.desks.len()).find(|&i| self.desk_number(i) == screen)
+                {
+                    let (bounds, safe) = self.widget_space(&self.desk.desks[i]);
                     let others: Vec<Rect> = self
                         .config
                         .desktop
@@ -117,8 +118,8 @@ impl App {
                     self.keep_note(index);
                     self.state.notes.scroll.clear();
                     self.config.desktop.widgets.remove(index);
-                    self.desk_focus = None;
-                    self.desk_note = None;
+                    self.desk.focus = None;
+                    self.desk.note = None;
                     self.save_desktop();
                 }
             }
@@ -247,7 +248,7 @@ impl App {
                     .spawn();
             }
             Desk::WriteNote(index) => {
-                if self.desk_note == Some(index) {
+                if self.desk.note == Some(index) {
                     return;
                 }
                 self.finish_note();
@@ -255,11 +256,12 @@ impl App {
                     return;
                 };
                 let screen = widget.screen;
-                let Some(i) = (0..self.desks.len()).find(|&i| self.desk_number(i) == screen) else {
+                let Some(i) = (0..self.desk.desks.len()).find(|&i| self.desk_number(i) == screen)
+                else {
                     return;
                 };
-                self.desk_note = Some(index);
-                let desk = &mut self.desks[i];
+                self.desk.note = Some(index);
+                let desk = &mut self.desk.desks[i];
                 desk.set_activatable(true);
                 // SAFETY: Takes the keyboard for our own window.
                 unsafe {
@@ -272,11 +274,11 @@ impl App {
 
     /// Ends writing a note and keeps what was written.
     pub(in crate::app) fn finish_note(&mut self) {
-        let Some(index) = self.desk_note.take() else {
+        let Some(index) = self.desk.note.take() else {
             return;
         };
         self.keep_note(index);
-        for desk in &mut self.desks {
+        for desk in &mut self.desk.desks {
             desk.set_activatable(false);
         }
         self.save_desktop();
@@ -285,12 +287,12 @@ impl App {
 
     /// A key while a note is being written; `true` if the note took it.
     pub(in crate::app) fn note_key(&mut self, vk: u16, ctrl: bool) -> bool {
-        let Some(index) = self.desk_note else {
+        let Some(index) = self.desk.note else {
             return false;
         };
         let vk = VIRTUAL_KEY(vk);
         let Some(widget) = self.config.desktop.widgets.get_mut(index) else {
-            self.desk_note = None;
+            self.desk.note = None;
             return false;
         };
         match vk {
@@ -325,7 +327,7 @@ impl App {
 
     /// A typed character while a note is being written.
     pub(in crate::app) fn note_char(&mut self, c: char) -> bool {
-        let Some(index) = self.desk_note else {
+        let Some(index) = self.desk.note else {
             return false;
         };
         if c.is_control() {

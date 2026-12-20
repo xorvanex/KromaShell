@@ -47,8 +47,11 @@ impl App {
     /// A right-click on the desktop: the menu of the widget or item under
     /// the pointer, or the desktop's own.
     pub(super) fn desk_menu(&mut self, i: usize, lx: f32, ly: f32, x: i32, y: i32) {
-        let at = (self.desks[i].rect.left + x, self.desks[i].rect.top + y);
-        let widget = self.desks[i]
+        let at = (
+            self.desk.desks[i].rect.left + x,
+            self.desk.desks[i].rect.top + y,
+        );
+        let widget = self.desk.desks[i]
             .placed
             .iter()
             .rev()
@@ -57,19 +60,19 @@ impl App {
         if let Some(widget) = widget {
             return self.widget_menu(i, widget, at);
         }
-        let icon = self.desks[i]
+        let icon = self.desk.desks[i]
             .icons
             .iter()
             .find(|(_, r)| r.contains(lx, ly))
             .map(|(id, _)| id.clone());
         if let Some(id) = icon {
-            if !self.desk_selected.contains(&id) {
-                self.desk_selected = vec![id];
+            if !self.desk.selected.contains(&id) {
+                self.desk.selected = vec![id];
                 self.mark_desks_dirty();
             }
             return self.icon_menu(i, at);
         }
-        let fence = self.desks[i]
+        let fence = self.desk.desks[i]
             .fences
             .iter()
             .find(|(_, r)| r.contains(lx, ly))
@@ -81,7 +84,13 @@ impl App {
     }
 
     fn show_menu(&self, i: usize, at: (i32, i32), entries: &[Entry]) -> Option<u32> {
-        crate::menu::show_entries(self.menu_ctx(), self.desks[i].hwnd, at.0, at.1, entries)
+        crate::menu::show_entries(
+            self.menu_ctx(),
+            self.desk.desks[i].hwnd,
+            at.0,
+            at.1,
+            entries,
+        )
     }
 
     /// A widget's menu: its style, the pieces it shows, its colour,
@@ -243,7 +252,7 @@ impl App {
         entries.push(Entry::Separator);
         entries.push(Entry::Icon(
             1,
-            (if self.desk_editing {
+            (if self.desk.editing {
                 s.desk_done
             } else {
                 s.desk_edit
@@ -263,7 +272,7 @@ impl App {
             return;
         };
         match chosen {
-            1 => self.perform(Action::Desk(Desk::Edit(!self.desk_editing))),
+            1 => self.perform(Action::Desk(Desk::Edit(!self.desk.editing))),
             2 => self.perform(Action::Desk(Desk::Remove(index))),
             3 => self.perform(Action::CleanDrip(widget.screen)),
             4 => self.perform(Action::Desk(Desk::NotesFolder)),
@@ -368,7 +377,7 @@ impl App {
             ),
             Entry::Icon(
                 1,
-                (if self.desk_editing {
+                (if self.desk.editing {
                     s.desk_done
                 } else {
                     s.desk_edit
@@ -436,7 +445,7 @@ impl App {
         }
         let choice = crate::menu::show_shell(
             self.menu_ctx(),
-            self.desks[i].hwnd,
+            self.desk.desks[i].hwnd,
             at.0,
             at.1,
             &crate::menu::ShellTarget::Background,
@@ -456,7 +465,7 @@ impl App {
                 let kind = widgets::KINDS[(n - 600) as usize].to_string();
                 self.perform(Action::Desk(Desk::Add(kind, number)));
             }
-            1 => self.perform(Action::Desk(Desk::Edit(!self.desk_editing))),
+            1 => self.perform(Action::Desk(Desk::Edit(!self.desk.editing))),
             3 => {
                 self.request_desk_items();
                 self.wallpaper_changed(true);
@@ -479,7 +488,7 @@ impl App {
             14 => self.perform(Action::ToggleLiquidGlass),
             // An animated wallpaper: a GIF or a video, behind everything.
             12 => {
-                self.pick_live_wallpaper(self.desks[i].hwnd);
+                self.pick_live_wallpaper(self.desk.desks[i].hwnd);
             }
             13 => self.stop_live_wallpaper(),
             _ => {}

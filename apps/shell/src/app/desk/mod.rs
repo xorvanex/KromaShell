@@ -38,9 +38,9 @@ impl App {
     pub(in crate::app) fn sync_desks(&mut self) {
         if !self.config.desktop.enabled {
             crate::desktop::hide_windows_icons(false);
-            self.desks.clear();
-            self.desk_editing = false;
-            self.desk_note = None;
+            self.desk.desks.clear();
+            self.desk.editing = false;
+            self.desk.note = None;
             return;
         }
         let screens: Vec<(isize, windows::Win32::Foundation::RECT, f32)> = self
@@ -48,10 +48,11 @@ impl App {
             .iter()
             .map(|s| (s.monitor, s.rect, s.scale))
             .collect();
-        self.desks
+        self.desk
+            .desks
             .retain(|d| screens.iter().any(|(m, _, _)| *m == d.monitor));
         for (monitor, rect, scale) in screens {
-            if let Some(desk) = self.desks.iter_mut().find(|d| d.monitor == monitor) {
+            if let Some(desk) = self.desk.desks.iter_mut().find(|d| d.monitor == monitor) {
                 if (desk.rect != rect || (desk.scale - scale).abs() > f32::EPSILON)
                     && let Err(error) = desk.relocate(&self.gpu, rect, scale)
                 {
@@ -59,7 +60,7 @@ impl App {
                 }
             } else {
                 match DesktopLayer::new(&self.gpu, monitor, rect, scale) {
-                    Ok(desk) => self.desks.push(desk),
+                    Ok(desk) => self.desk.desks.push(desk),
                     Err(error) => {
                         kromashell_shell::log::line(&format!("desktop: {error:#}"));
                     }
@@ -68,22 +69,24 @@ impl App {
         }
         self.keep_desks_low();
         self.follow_screen_layout();
-        for desk in &mut self.desks {
+        for desk in &mut self.desk.desks {
             desk.check_covered();
             desk.dirty = true;
         }
         if self.state.wallpaper.is_none() {
-            self.load_backdrop(self.wallpaper_generation);
+            self.load_backdrop(self.wall.generation);
         }
         // KromaShell's icons in place of Windows' ones, never both.
-        crate::desktop::hide_windows_icons(!self.desks.is_empty() && self.config.desktop.icons);
+        crate::desktop::hide_windows_icons(
+            !self.desk.desks.is_empty() && self.config.desktop.icons,
+        );
         self.request_desk_items();
     }
 
     /// The logical sizes of the desktop's screens, main first.
     pub(super) fn screen_sizes(&self) -> Vec<(f32, f32)> {
-        let mut sizes: Vec<(u32, (f32, f32))> = (0..self.desks.len())
-            .map(|i| (self.desk_number(i), self.desks[i].logical_size()))
+        let mut sizes: Vec<(u32, (f32, f32))> = (0..self.desk.desks.len())
+            .map(|i| (self.desk_number(i), self.desk.desks[i].logical_size()))
             .collect();
         sizes.sort_by_key(|(number, _)| *number);
         sizes.into_iter().map(|(_, size)| size).collect()
@@ -118,7 +121,7 @@ impl App {
             let from = widgets::key_sizes(&old);
             widgets::fit_layout(&current, &from, &sizes)
         };
-        self.desk_focus = None;
+        self.desk.focus = None;
         self.save_config(move |c| {
             if !old.is_empty() {
                 c.desktop.layouts.insert(old, current);
@@ -155,11 +158,11 @@ impl App {
     /// Lists the Desktop folder off the UI thread (and, the first time,
     /// where Windows' desktop shows each item).
     pub(in crate::app) fn request_desk_items(&mut self) {
-        if self.desks.is_empty() || !self.config.desktop.icons {
+        if self.desk.desks.is_empty() || !self.config.desktop.icons {
             return;
         }
-        self.desk_items_stamp = desktop_items::stamp();
-        let tx = self.work_tx.clone();
+        self.desk.items_stamp = desktop_items::stamp();
+        let tx = self.workers.work_tx.clone();
         let control = self.control.0 as isize;
         let first = self.config.desktop.icon_cells.is_empty();
         let _ = thread::Builder::new()
@@ -194,10 +197,10 @@ impl App {
     ) {
         if !layout.is_empty()
             && self.config.desktop.icon_cells.is_empty()
-            && let Some(main) = (0..self.desks.len()).find(|&i| self.desk_number(i) == 0)
+            && let Some(main) = (0..self.desk.desks.len()).find(|&i| self.desk_number(i) == 0)
         {
             {
-                let desk = &self.desks[main];
+                let desk = &self.desk.desks[main];
                 let work = desk.work_area();
                 let s = desk.scale;
                 let cell = widgets::icon_cell(self.config.desktop.icon_size_px());
@@ -218,7 +221,7 @@ impl App {
         for item in &items {
             let _ = self.state.icons.get(&item.id);
         }
-        self.desk_items = items;
+        self.desk.items = items;
         self.mark_desks_dirty();
     }
 
@@ -277,12 +280,12 @@ impl App {
     /// last time) and sends the totals back.
     pub(in crate::app) fn request_claude(&self) {
         use std::sync::atomic::Ordering;
-        if self.claude_busy.swap(true, Ordering::AcqRel) {
+        if self.desk.claude_busy.swap(true, Ordering::AcqRel) {
             return;
         }
-        let tracker = Arc::clone(&self.claude);
-        let busy = Arc::clone(&self.claude_busy);
-        let tx = self.work_tx.clone();
+        let tracker = Arc::clone(&self.desk.claude);
+        let busy = Arc::clone(&self.desk.claude_busy);
+        let tx = self.workers.work_tx.clone();
         let control = self.control.0 as isize;
         let spawned = thread::Builder::new()
             .name("claude-usage".into())
@@ -300,7 +303,7 @@ impl App {
                 }
             });
         if spawned.is_err() {
-            self.claude_busy.store(false, Ordering::Release);
+            self.desk.claude_busy.store(false, Ordering::Release);
         }
     }
 
@@ -323,13 +326,13 @@ impl App {
     }
 
     pub(super) fn desk_ids(&self) -> Vec<isize> {
-        self.desks.iter().map(DesktopLayer::id).collect()
+        self.desk.desks.iter().map(DesktopLayer::id).collect()
     }
 
     /// Puts each layer back right in front of Windows' desktop.
     pub(in crate::app) fn keep_desks_low(&self) {
         let ids = self.desk_ids();
-        for desk in &self.desks {
+        for desk in &self.desk.desks {
             desk.keep_low(&ids);
         }
     }
@@ -340,23 +343,23 @@ impl App {
         let main = |d: &DesktopLayer| {
             d.rect.left <= 0 && d.rect.top <= 0 && d.rect.right > 0 && d.rect.bottom > 0
         };
-        let mut order: Vec<usize> = (0..self.desks.len()).collect();
+        let mut order: Vec<usize> = (0..self.desk.desks.len()).collect();
         order.sort_by_key(|&i| {
             (
-                !main(&self.desks[i]),
-                self.desks[i].rect.left,
-                self.desks[i].rect.top,
+                !main(&self.desk.desks[i]),
+                self.desk.desks[i].rect.left,
+                self.desk.desks[i].rect.top,
             )
         });
         order.iter().position(|&i| i == index).unwrap_or(0) as u32
     }
 
     pub(in crate::app) fn desk_index(&self, hwnd: isize) -> Option<usize> {
-        self.desks.iter().position(|d| d.id() == hwnd)
+        self.desk.desks.iter().position(|d| d.id() == hwnd)
     }
 
     pub(in crate::app) fn mark_desks_dirty(&mut self) {
-        for desk in &mut self.desks {
+        for desk in &mut self.desk.desks {
             desk.dirty = true;
         }
     }
@@ -364,7 +367,7 @@ impl App {
     /// Whether a layer has something to draw now.
     /// Tells each layer where panels of clear glass are over it.
     pub(in crate::app) fn follow_panels(&mut self) {
-        for desk in &mut self.desks {
+        for desk in &mut self.desk.desks {
             let under = self
                 .screens
                 .iter()
@@ -379,7 +382,8 @@ impl App {
     }
 
     pub(in crate::app) fn desk_wants_frame(&self) -> bool {
-        self.desks
+        self.desk
+            .desks
             .iter()
             .any(|d| (d.dirty || d.tick) && (!d.covered || d.raised()))
     }
@@ -406,13 +410,13 @@ impl App {
         let Some((number, image)) = self.state.wallpaper.clone() else {
             return;
         };
-        if self.subject_wanted.is_some()
+        if self.wall.subject_wanted.is_some()
             || self.state.subject.as_ref().map(|(n, _)| *n) == Some(number)
         {
             return;
         }
-        self.subject_wanted = Some(number);
-        let tx = self.work_tx.clone();
+        self.wall.subject_wanted = Some(number);
+        let tx = self.workers.work_tx.clone();
         let control = self.control.0 as isize;
         let started = std::thread::Builder::new()
             .name("wallpaper-subject".into())
@@ -433,19 +437,19 @@ impl App {
                 super::wake(control);
             });
         if started.is_err() {
-            self.subject_wanted = None;
+            self.wall.subject_wanted = None;
         }
     }
 
     /// Once a second: what changes with time redraws, the load is sampled
     /// for a system widget, and layers learn whether windows cover them.
     pub(in crate::app) fn desk_second(&mut self, clock_minute_changed: bool) {
-        if self.desks.is_empty() {
+        if self.desk.desks.is_empty() {
             return;
         }
         // Explorer, restarted, shows its icons again.
         crate::desktop::hide_windows_icons(self.config.desktop.icons);
-        for desk in &mut self.desks {
+        for desk in &mut self.desk.desks {
             desk.check_covered();
         }
         // Covered, the fade had no frames to end in.
@@ -459,7 +463,7 @@ impl App {
         }
         self.sync_live();
         self.keep_subject();
-        if self.config.desktop.icons && desktop_items::stamp() != self.desk_items_stamp {
+        if self.config.desktop.icons && desktop_items::stamp() != self.desk.items_stamp {
             self.request_desk_items();
         }
         // Claude Code's tokens: every half minute while a widget shows them.
@@ -469,16 +473,18 @@ impl App {
             .widgets
             .iter()
             .any(|w| w.kind == "claude")
-            && self.desks.iter().any(|d| !d.covered || d.raised());
+            && self.desk.desks.iter().any(|d| !d.covered || d.raised());
         if claude_shown
             && (self.state.claude.is_none() || self.state.clock.second.is_multiple_of(30))
         {
             self.request_claude();
         }
         let playing = self.state.media.as_ref().is_some_and(|t| t.playing);
-        let numbers: Vec<u32> = (0..self.desks.len()).map(|i| self.desk_number(i)).collect();
+        let numbers: Vec<u32> = (0..self.desk.desks.len())
+            .map(|i| self.desk_number(i))
+            .collect();
         let mut sample = false;
-        for (i, desk) in self.desks.iter_mut().enumerate() {
+        for (i, desk) in self.desk.desks.iter_mut().enumerate() {
             if desk.covered && !desk.raised() {
                 continue;
             }
@@ -504,7 +510,7 @@ impl App {
             desk.dirty |= needs;
         }
         if sample {
-            self.state.usage = self.sampler.sample();
+            self.state.usage = self.win.sampler.sample();
         }
     }
 

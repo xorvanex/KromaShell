@@ -87,7 +87,7 @@ impl App {
         if wanted.is_empty() {
             return;
         }
-        let tx = self.work_tx.clone();
+        let tx = self.workers.work_tx.clone();
         let control = self.control.0 as isize;
         let _ = thread::Builder::new()
             .name("wallpaper-thumbs".into())
@@ -105,7 +105,7 @@ impl App {
     /// The file the colours and the glass are made from: the picture being
     /// set, else what is seen.
     pub(super) fn wallpaper_files(&self) -> impl FnOnce() -> Vec<PathBuf> + Send + 'static {
-        let setting = self.wall_setting.clone();
+        let setting = self.wall.setting.clone();
         let live = self.live_path().to_string();
         move || setting.map_or_else(|| wallpaper::visible(&live), |path| vec![path])
     }
@@ -115,7 +115,7 @@ impl App {
     pub(super) fn samples_screen(&self) -> bool {
         self.config.desktop.sample_screen
             && !self.config.desktop.wallpaper
-            && self.wall_setting.is_none()
+            && self.wall.setting.is_none()
             && self.live_path().is_empty()
     }
 
@@ -152,9 +152,9 @@ impl App {
             .set_status(Status::Working(word("wall_applying").into()));
         // Windows takes its time: the new picture is already being read for
         // the desktop meanwhile.
-        self.wall_setting = Some(path.clone());
+        self.wall.setting = Some(path.clone());
         self.read_wallpaper();
-        let tx = self.work_tx.clone();
+        let tx = self.workers.work_tx.clone();
         let control = self.control.0 as isize;
         let _ = thread::Builder::new()
             .name("set-wallpaper".into())
@@ -173,16 +173,16 @@ impl App {
     /// Windows answered: the picture is set, and an animated wallpaper
     /// makes way for it.
     pub(super) fn wallpaper_set(&mut self, path: &Path, ok: bool) {
-        if self.wall_setting.as_deref() != Some(path) {
+        if self.wall.setting.as_deref() != Some(path) {
             // Another one was chosen since.
             return;
         }
-        self.wall_setting = None;
+        self.wall.setting = None;
         if !ok {
             self.read_wallpaper();
             return self.tell(Kind::Failed, word("wall_failed"), "");
         }
-        self.wallpaper_stamp = super::wallpaper_stamp();
+        self.wall.stamp = super::wallpaper_stamp();
         if let Some(gallery) = &mut self.launcher.gallery {
             gallery.applied(path);
         }
@@ -200,7 +200,7 @@ impl App {
     /// Plays a GIF or a video as the wallpaper.
     fn play_wallpaper(&mut self, path: &Path) {
         // A picture on its way to Windows loses to what was chosen last.
-        self.wall_setting = None;
+        self.wall.setting = None;
         let first = self.config.desktop.live_wallpaper.is_empty();
         self.save_live(path.to_string_lossy().into_owned());
         if let Some(gallery) = &mut self.launcher.gallery {
@@ -236,7 +236,7 @@ impl App {
     /// The animated wallpaper cannot go on: says why, and Windows' comes
     /// back.
     fn live_failed(&mut self, why: &str) {
-        self.live = None;
+        self.wall.live = None;
         self.state.live = false;
         self.save_live(String::new());
         self.read_wallpaper();
@@ -273,7 +273,7 @@ impl App {
             .path()
             .map(wallpaper::list)
             .unwrap_or_default();
-        let now = self.wall_setting.clone().or_else(|| {
+        let now = self.wall.setting.clone().or_else(|| {
             if self.config.desktop.live_wallpaper.is_empty() {
                 wallpaper::current()
             } else {
@@ -298,33 +298,33 @@ impl App {
                 .wall_reading
                 .is_some_and(|since| since.elapsed() < HANDOVER)
                 && self.config.desktop.wallpaper;
-            if !waits && self.live.take().is_some() {
+            if !waits && self.wall.live.take().is_some() {
                 self.state.live = false;
                 self.mark_desks_dirty();
             }
             return;
         }
-        let want = !self.state.engine && !self.desks.is_empty();
+        let want = !self.state.engine && !self.desk.desks.is_empty();
         let same = self
             .live
             .as_ref()
             .is_some_and(|l| l.path() == Path::new(&path));
-        if (!want || !same) && self.live.take().is_some() {
+        if (!want || !same) && self.wall.live.take().is_some() {
             self.state.live = false;
             self.mark_desks_dirty();
         }
         if !want {
             return;
         }
-        if self.live.is_none() {
+        if self.wall.live.is_none() {
             let side = self
                 .desks
                 .iter()
                 .map(|d| (d.rect.right - d.rect.left).max(d.rect.bottom - d.rect.top))
                 .max()
                 .unwrap_or(0);
-            self.live = Live::open(&path, side.max(0) as u32, &self.gpu);
-            if self.live.is_none() {
+            self.wall.live = Live::open(&path, side.max(0) as u32, &self.gpu);
+            if self.wall.live.is_none() {
                 let gone = !Path::new(&path).is_file();
                 return self.live_failed(if gone {
                     "wall_live_gone_body"
@@ -333,11 +333,11 @@ impl App {
                 });
             }
         }
-        if self.live.as_ref().is_some_and(Live::failed) {
+        if self.wall.live.as_ref().is_some_and(Live::failed) {
             return self.live_failed("wall_live_failed_body");
         }
-        let covered = self.desks.iter().all(|d| d.covered && !d.raised());
-        if let Some(live) = self.live.as_mut() {
+        let covered = self.desk.desks.iter().all(|d| d.covered && !d.raised());
+        if let Some(live) = self.wall.live.as_mut() {
             live.set_paused(covered);
         }
     }
@@ -345,7 +345,7 @@ impl App {
     /// The animated wallpaper's newest frame, once for every layer. Whether
     /// the picture changed.
     pub(super) fn advance_live(&mut self, now: Instant) -> bool {
-        let Some(live) = self.live.as_mut() else {
+        let Some(live) = self.wall.live.as_mut() else {
             return false;
         };
         let changed = live.advance(&self.gpu, now);

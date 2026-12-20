@@ -14,7 +14,7 @@ impl App {
     /// Whether something on a shown layer moves on its own now: a music
     /// widget while a song plays, or a hover or drop effect fading.
     pub(super) fn desk_moving(&self, now: Instant) -> bool {
-        let shown = self.desks.iter().any(|d| !d.covered || d.raised());
+        let shown = self.desk.desks.iter().any(|d| !d.covered || d.raised());
         if !shown {
             return false;
         }
@@ -23,7 +23,8 @@ impl App {
 
     /// Whether something on the desktop moves besides its music widgets.
     fn desk_moving_else(&self, now: Instant) -> bool {
-        self.live
+        self.wall
+            .live
             .as_ref()
             .is_some_and(crate::live_wallpaper::Live::moving)
             || self.desk_effects(now)
@@ -55,8 +56,8 @@ impl App {
                 .desk_hover_left
                 .as_ref()
                 .is_some_and(|(_, since)| now.duration_since(*since) < widgets::HOVER_TIME);
-        let dragging = self.desk_icon_drag.as_ref().is_some_and(|d| d.moved)
-            || self.desk_fence_drag.as_ref().is_some_and(|d| d.moved);
+        let dragging = self.desk.icon_drag.as_ref().is_some_and(|d| d.moved)
+            || self.desk.fence_drag.as_ref().is_some_and(|d| d.moved);
         let draining = !self.state.drip.draining.is_empty();
         // A flip clock turning its cards.
         let flipping = self
@@ -77,10 +78,10 @@ impl App {
     /// after a restart.
     pub(in crate::app) fn drip_tick(&mut self, now: Instant) {
         use crate::modules::drip;
-        let dt = self.drip_last.map_or(0.0, |last| {
+        let dt = self.desk.drip_last.map_or(0.0, |last| {
             now.saturating_duration_since(last).as_secs_f32()
         });
-        self.drip_last = Some(now);
+        self.desk.drip_last = Some(now);
         let playing = self.state.media.as_ref().is_some_and(|t| t.playing);
         let mut changed = false;
         if playing {
@@ -122,8 +123,13 @@ impl App {
             drip::save(&self.state.drip.levels);
             self.mark_desks_dirty();
         }
-        if changed && now.saturating_duration_since(self.drip_saved).as_secs() >= 20 {
-            self.drip_saved = now;
+        if changed
+            && now
+                .saturating_duration_since(self.desk.drip_saved)
+                .as_secs()
+                >= 20
+        {
+            self.desk.drip_saved = now;
             drip::save(&self.state.drip.levels);
         }
     }
@@ -155,11 +161,11 @@ impl App {
         };
         // Fewer frames while the shell uses too much.
         let every = crate::pace::frame(every);
-        if want == self.desk_anim && (!want || every == self.desk_anim_ms) {
+        if want == self.desk.anim && (!want || every == self.desk.anim_ms) {
             return;
         }
-        self.desk_anim = want;
-        self.desk_anim_ms = every;
+        self.desk.anim = want;
+        self.desk.anim_ms = every;
         // SAFETY: Starts, retimes or stops a timer on our own window.
         unsafe {
             if want {
@@ -191,10 +197,11 @@ impl App {
         }
         // The timer runs faster than a video or a GIF has frames: without a
         // new one, and with nothing else moving, there is nothing to draw.
-        if self.live.is_some() && !self.advance_live(now) && !self.desk_moves_besides_live(now) {
+        if self.wall.live.is_some() && !self.advance_live(now) && !self.desk_moves_besides_live(now)
+        {
             return;
         }
-        for desk in &mut self.desks {
+        for desk in &mut self.desk.desks {
             if !desk.covered || desk.raised() {
                 desk.tick = true;
             }
@@ -203,7 +210,7 @@ impl App {
 
     /// Whether a widget on the desktop shows what is playing.
     pub(in crate::app) fn desk_shows_media(&self) -> bool {
-        !self.desks.is_empty()
+        !self.desk.desks.is_empty()
             && self
                 .config
                 .desktop
@@ -214,7 +221,7 @@ impl App {
 
     /// Whether a widget on the desktop shows lyrics.
     pub(in crate::app) fn desk_wants_lyrics(&self) -> bool {
-        !self.desks.is_empty()
+        !self.desk.desks.is_empty()
             && self
                 .config
                 .desktop
@@ -226,16 +233,18 @@ impl App {
     /// Draws the layers that changed and show.
     pub(in crate::app) fn draw_desks(&mut self, now: Instant) {
         let view = DeskView {
-            editing: self.desk_editing,
-            note: self.desk_note,
+            editing: self.desk.editing,
+            note: self.desk.note,
             screen: 0,
             caret: true,
-            focus: self.desk_focus,
-            panel_scroll: self.desk_panel_scroll,
-            list: self.desk_list,
-            list_scroll: self.desk_list_scroll,
+            focus: self.desk.focus,
+            panel_scroll: self.desk.panel_scroll,
+            list: self.desk.list,
+            list_scroll: self.desk.list_scroll,
         };
-        let numbers: Vec<u32> = (0..self.desks.len()).map(|i| self.desk_number(i)).collect();
+        let numbers: Vec<u32> = (0..self.desk.desks.len())
+            .map(|i| self.desk_number(i))
+            .collect();
         let palette = self.theme.palette;
         let other = self.theme_other.palette;
         let dark = self.theme.dark;
@@ -251,10 +260,10 @@ impl App {
         }
         // Where only widgets that follow the music move, only they are
         // drawn again.
-        let alone = !self.desk_editing
-            && self.live.is_none()
-            && self.desk_note.is_none()
-            && self.desk_band.is_none()
+        let alone = !self.desk.editing
+            && self.wall.live.is_none()
+            && self.desk.note.is_none()
+            && self.desk.band.is_none()
             && !self.desk_moving_else(now);
         let mut drawn = drawn;
         for (i, whole) in drawn.iter_mut().enumerate() {
@@ -275,10 +284,10 @@ impl App {
                 }
             })
             .collect();
-        let bands: Vec<Option<Rect>> = (0..self.desks.len())
+        let bands: Vec<Option<Rect>> = (0..self.desk.desks.len())
             .map(|i| if drawn[i] { self.band_on(i) } else { None })
             .collect();
-        let places: Vec<_> = (0..self.desks.len())
+        let places: Vec<_> = (0..self.desk.desks.len())
             .map(|i| {
                 if drawn[i] {
                     self.drop_places(i)
@@ -299,9 +308,9 @@ impl App {
             .desk_hover_left
             .as_ref()
             .map(|(id, since)| (id.clone(), 1.0 - fade(since)));
-        let dragged_icon = self.desk_icon_drag.clone().filter(|d| d.moved);
-        let live = self.live.as_ref();
-        for (i, desk) in self.desks.iter_mut().enumerate() {
+        let dragged_icon = self.desk.icon_drag.clone().filter(|d| d.moved);
+        let live = self.wall.live.as_ref();
+        for (i, desk) in self.desk.desks.iter_mut().enumerate() {
             if !drawn[i] {
                 continue;
             }
@@ -423,7 +432,7 @@ impl App {
             self.theme_other.palette,
             self.theme.dark,
         );
-        let desk = &mut self.desks[i];
+        let desk = &mut self.desk.desks[i];
         let bounds = desk.bounds();
         let scale = desk.scale;
         let moving = if alone && desk.drag.is_none() && desk.under_glass.is_empty() {
@@ -486,7 +495,7 @@ impl App {
     /// Follows the pointer over the layers: whether they take the mouse,
     /// and hover feedback.
     pub(in crate::app) fn desk_poll(&mut self) {
-        if self.desks.is_empty() {
+        if self.desk.desks.is_empty() {
             return;
         }
         let mut point = POINT::default();
@@ -494,7 +503,7 @@ impl App {
         if unsafe { GetCursorPos(&mut point) }.is_err() {
             return;
         }
-        for desk in &mut self.desks {
+        for desk in &mut self.desk.desks {
             let r = desk.rect;
             let inside =
                 point.x >= r.left && point.x < r.right && point.y >= r.top && point.y < r.bottom;
@@ -535,10 +544,10 @@ impl App {
             desk.update_transparency(logical, point);
         }
         // Which item the pointer rests on, for the hover effect.
-        let dragging = self.desk_icon_drag.is_some() || self.desk_band.is_some();
+        let dragging = self.desk.icon_drag.is_some() || self.desk.band.is_some();
         let under = (!dragging)
             .then(|| {
-                self.desks.iter().find_map(|desk| {
+                self.desk.desks.iter().find_map(|desk| {
                     let (x, y) = desk.pointer?;
                     if desk.placed.iter().any(|(_, r)| r.contains(x, y)) {
                         return None;
@@ -550,10 +559,10 @@ impl App {
                 })
             })
             .flatten();
-        if under.as_deref() != self.desk_hover.as_ref().map(|(id, _)| id.as_str()) {
+        if under.as_deref() != self.desk.hover.as_ref().map(|(id, _)| id.as_str()) {
             let now = Instant::now();
-            self.desk_hover_left = self.desk_hover.take().map(|(id, _)| (id, now));
-            self.desk_hover = under.map(|id| (id, now));
+            self.desk.hover_left = self.desk.hover.take().map(|(id, _)| (id, now));
+            self.desk.hover = under.map(|id| (id, now));
             self.mark_desks_dirty();
         }
     }

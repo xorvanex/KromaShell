@@ -1066,89 +1066,63 @@ fn copy_to_clipboard(owner: HWND, text: &str) {
     }
 }
 
-pub struct App {
-    gpu: Gpu,
-    control: HWND,
-    screens: Vec<Screen>,
+struct DeskState {
     /// KromaShell's desktop, one layer per screen (see `desk`).
     desks: Vec<crate::desktop::DesktopLayer>,
     /// The desktop is being edited.
-    desk_editing: bool,
+    editing: bool,
     /// How far each box is scrolled, by category key (not saved).
     fence_scroll: std::collections::BTreeMap<String, f32>,
     /// The notes widget being written in.
-    desk_note: Option<usize>,
+    note: Option<usize>,
     /// The widget the editor's inspector shows.
-    desk_focus: Option<usize>,
+    focus: Option<usize>,
     /// The inspector: how far it is scrolled, its open list and how far
     /// that is.
-    desk_panel_scroll: f32,
-    desk_list: Option<crate::actions::DeskList>,
-    desk_list_scroll: f32,
-    /// The other mode's palette (light when the theme is dark, and the
-    /// reverse), for widgets whose text sits right on the wallpaper.
-    theme_other: Theme,
+    panel_scroll: f32,
+    list: Option<crate::actions::DeskList>,
+    list_scroll: f32,
     /// What the Desktop folder holds, and when its folders last changed.
-    desk_items: Vec<kromashell_shell::desktop_items::DesktopItem>,
-    desk_items_stamp: Vec<Option<SystemTime>>,
+    items: Vec<kromashell_shell::desktop_items::DesktopItem>,
+    items_stamp: Vec<Option<SystemTime>>,
     /// The selected desktop item, the last click on one (for double
     /// clicks) and an item being dragged.
-    desk_selected: Vec<String>,
+    selected: Vec<String>,
     /// A selection rectangle being drawn: its layer, corners, and what was
     /// selected before it.
-    desk_band: Option<desk_icons::Band>,
-    desk_click: Option<(Instant, String)>,
-    desk_icon_drag: Option<desk_icons::IconDrag>,
-    desk_fence_drag: Option<desk_icons::FenceDrag>,
+    band: Option<desk_icons::Band>,
+    click: Option<(Instant, String)>,
+    icon_drag: Option<desk_icons::IconDrag>,
+    fence_drag: Option<desk_icons::FenceDrag>,
     /// The item under the pointer and since when, and the one it left
     /// (for the hover effect to fade in and out).
-    desk_hover: Option<(String, Instant)>,
-    desk_hover_left: Option<(String, Instant)>,
+    hover: Option<(String, Instant)>,
+    hover_left: Option<(String, Instant)>,
     /// The desktop's animation timer runs, and how often.
-    desk_anim: bool,
-    desk_anim_ms: u32,
+    anim: bool,
+    anim_ms: u32,
     /// When the drip liquid last moved on, and when it was last saved.
     drip_last: Option<Instant>,
     drip_saved: Instant,
     /// Follows Claude Code's logs between refreshes, on a worker.
     claude: Arc<std::sync::Mutex<kromashell_shell::claude_usage::Tracker>>,
     claude_busy: Arc<std::sync::atomic::AtomicBool>,
-    config: Config,
-    config_path: PathBuf,
-    config_stamp: Option<SystemTime>,
-    tokens: Tokens,
-    theme: Theme,
-    wallpaper_source: Option<u32>,
+}
+
+struct WallpaperState {
+    source: Option<u32>,
     /// Rejects wallpaper results from an older file change.
-    wallpaper_generation: u64,
+    generation: u64,
     /// The wallpaper whose subject is being looked for.
     subject_wanted: Option<u32>,
-    /// Files to drag out of the shelf, once this event is handled.
-    pub drag_out: Option<Vec<PathBuf>>,
-    state: SystemState,
-    launcher: LauncherState,
-    session: SessionState,
-    audio: Option<AudioWatch>,
-    _network: Option<NetworkWatch>,
-    bluetooth: Option<bluetooth::Monitor>,
-    media: Option<media::Watch>,
-    lyrics: Option<crate::lyrics::Fetcher>,
-    /// Numbers the window pictures, for their image cache keys.
-    preview_counter: u64,
-    /// Whether the wave timer runs (an island shows a playing song).
-    wave_running: bool,
-    /// Timing corrections the user made per song this session, in ms.
-    lyrics_offsets: std::collections::HashMap<crate::lyrics::Song, i32>,
-    /// The app Win+number last started and when: while it has no window
-    /// yet, pressing again must not start it once more.
-    app_key_launch: Option<(String, Instant)>,
-    desktops_watch: Option<RegistryWatch>,
+    /// The next wallpaper read must not be skipped as unchanged.
+    forced: bool,
+    /// The wallpaper the colours and the glass were last made from: its
+    /// path and when the file was written.
+    stamp: Option<(PathBuf, Option<std::time::SystemTime>)>,
     /// `Control Panel\Desktop`, where Windows records the wallpaper however
     /// it is changed (Settings, slideshow, Spotlight, another app).
-    wallpaper_watch: Option<RegistryWatch>,
-    /// Start Menu folders, `AppModel\Repository\Packages`, and `shell:AppsFolder`
-    /// notifications: reloads the launcher's apps when one is installed or removed.
-    apps_watch: Option<kromashell_shell::apps::AppsWatch>,
+    watch: Option<RegistryWatch>,
     /// Wallpaper Engine's folder, while it runs: its wallpaper decides the
     /// colours, and it changes without Windows' wallpaper changing.
     engine_watch: Option<FileWatch>,
@@ -1157,61 +1131,50 @@ pub struct App {
     engine_wallpaper: Option<PathBuf>,
     /// When Wallpaper Engine's running was last looked at.
     engine_checked: Instant,
-    captured_at: Instant,
+    /// The animated wallpaper playing behind the desktop, if any.
+    live: Option<crate::live_wallpaper::Live>,
+    /// The picture being set in Windows now: shown before it answers.
+    setting: Option<PathBuf>,
+    /// Since when the wallpaper's picture is being read.
+    reading: Option<Instant>,
+}
+
+struct PlaybackState {
+    audio: Option<AudioWatch>,
+    _network: Option<NetworkWatch>,
+    bluetooth: Option<bluetooth::Monitor>,
+    media: Option<media::Watch>,
+    lyrics: Option<crate::lyrics::Fetcher>,
+    /// Timing corrections the user made per song this session, in ms.
+    lyrics_offsets: std::collections::HashMap<crate::lyrics::Song, i32>,
+    /// Whether the wave timer runs (an island shows a playing song).
+    wave_running: bool,
     /// The sound's analysis, while a song plays and something shows it.
     spectrum: Option<kromashell_shell::spectrum::Spectrum>,
-    /// When the open dashboard was last redrawn for what moves in it.
-    dashboard_tick: Instant,
-    /// When the mouse last moved, when the pointer was last looked at, and
-    /// whether a look is due shortly.
-    pointer_seen: Instant,
-    pointer_polled: Option<Instant>,
-    pointer_timer: bool,
-    /// Whether the pointer poll and the avatar's beat run now.
-    poll_running: bool,
-    avatar_running: bool,
-    /// Its timer waits for the next heartbeat.
-    avatar_rests: bool,
-    /// When to give back the memory that opening things took: a while after
-    /// the last of them closed.
-    rest_at: Option<Instant>,
-    /// The next wallpaper read must not be skipped as unchanged.
-    wallpaper_forced: bool,
-    /// The wallpaper the colours and the glass were last made from: its
-    /// path and when the file was written.
-    wallpaper_stamp: Option<(PathBuf, Option<std::time::SystemTime>)>,
-    window_desktops: Option<WindowDesktops>,
-    tracker: WindowTracker,
-    sampler: Sampler,
-    hooks: Hooks,
-    win_hooks: Vec<HWINEVENTHOOK>,
-    work_tx: Sender<Work>,
-    work_rx: Receiver<Work>,
-    brightness_tx: Option<Sender<(isize, Option<f32>)>>,
-    /// When Settings last looked for a newer version in the background,
-    /// and the version whose bubble the user closed.
-    update_check: UpdateCheck,
-    /// When the "updated" bubble came out.
-    update_done: Option<Instant>,
-    /// When a lost work-area reservation was last put back (at most every
-    /// few seconds, so Windows and the shell never fight over it).
-    reservation_repaired: Option<Instant>,
-    /// When the reservation was put back lately, and until when putting it
-    /// back is paused after a fight.
-    reservation_repairs: Vec<Instant>,
-    reservation_paused: Option<Instant>,
-    /// Receives the notification area's icons while the shell replaces the
-    /// taskbar, so the background apps bubble can press them.
-    tray_host: Option<crate::tray_host::TrayHost>,
-    /// The screen whose window has the keyboard (launcher/session open).
-    keyboard: Option<isize>,
     /// Whether media timeline updates are subscribed (only while a
     /// dashboard shows the progress arc).
-    media_progress: bool,
-    /// Windows to bring forward once the switch to their desktop lands.
-    pending_activation: Option<(usize, Vec<isize>)>,
-    /// Apps pinned to Windows' taskbar: always in the bar, first.
-    pins: Vec<kromashell_shell::pins::Pin>,
+    progress: bool,
+    /// When the mixer's apps were last asked for, and whether the answer
+    /// is still on its way.
+    mixer_asked: Option<Instant>,
+    mixer_pending: bool,
+    /// Asks the mixer's worker to look again, or to change an app's level.
+    mixer_tx: Option<Sender<MixerJob>>,
+    /// The mixer's microphone test, while it runs.
+    mic_test: Option<kromashell_shell::audio_devices::MicTest>,
+    /// When the Wi-Fi panel last asked for a scan.
+    wifi_scanned: Option<Instant>,
+    /// The weather error most recently written to the shell log.
+    weather_error_logged: Option<String>,
+    /// When the Bluetooth panel last looked.
+    bluetooth_looked: Option<Instant>,
+    /// When the music last redrew the frame and the bar.
+    music_tick: Instant,
+}
+
+struct InputState {
+    /// The screen whose window has the keyboard (launcher/session open).
+    keyboard: Option<isize>,
     /// The window in front before the launcher took the keyboard, for
     /// tools (clipboard history, emoji) that act on it.
     previous_front: isize,
@@ -1223,27 +1186,97 @@ pub struct App {
     start_replaced: Option<Instant>,
     /// The keyboard language just asked for, and the window it was asked of.
     language_asked: Option<(kromashell_shell::keyboard::Context, isize)>,
+    /// When the mouse last moved, when the pointer was last looked at, and
+    /// whether a look is due shortly.
+    pointer_seen: Instant,
+    pointer_polled: Option<Instant>,
+    pointer_timer: bool,
+    /// Whether the pointer poll and the avatar's beat run now.
+    poll_running: bool,
+    avatar_running: bool,
+    /// Its timer waits for the next heartbeat.
+    avatar_rests: bool,
+    /// When the open dashboard was last redrawn for what moves in it.
+    dashboard_tick: Instant,
+    /// When to give back the memory that opening things took: a while after
+    /// the last of them closed.
+    rest_at: Option<Instant>,
+    /// The launcher commands with a shortcut (id, keys), in the order they
+    /// were registered, and the shortcuts Windows refused.
+    shortcuts: Vec<(String, String)>,
+    shortcuts_taken: Vec<String>,
+    /// The app Win+number last started and when: while it has no window
+    /// yet, pressing again must not start it once more.
+    app_key_launch: Option<(String, Instant)>,
+    /// Windows to bring forward once the switch to their desktop lands.
+    pending_activation: Option<(usize, Vec<isize>)>,
+    /// The app folder the launcher's `>folder` renames, when asked from
+    /// its menu; a new folder otherwise.
+    renaming_folder: Option<usize>,
+    /// The session action waiting for the Game Over to end.
+    after_overlay: Option<shell_session::Action>,
+}
+
+struct WindowingState {
+    desktops_watch: Option<RegistryWatch>,
+    /// Start Menu folders, `AppModel\Repository\Packages`, and `shell:AppsFolder`
+    /// notifications: reloads the launcher's apps when one is installed or removed.
+    apps_watch: Option<kromashell_shell::apps::AppsWatch>,
+    window_desktops: Option<WindowDesktops>,
+    tracker: WindowTracker,
+    sampler: Sampler,
+    hooks: Hooks,
+    win_hooks: Vec<HWINEVENTHOOK>,
+    /// Receives the notification area's icons while the shell replaces the
+    /// taskbar, so the background apps bubble can press them.
+    tray_host: Option<crate::tray_host::TrayHost>,
+    /// Apps pinned to Windows' taskbar: always in the bar, first.
+    pins: Vec<kromashell_shell::pins::Pin>,
     /// When each app and window was first seen, so the bar keeps them in
     /// opening order instead of Windows' most-recently-used order.
     first_seen: std::collections::HashMap<String, u64>,
     window_seen: std::collections::HashMap<isize, u64>,
     seen_counter: u64,
-    /// When the mixer's apps were last asked for, and whether the answer
-    /// is still on its way.
-    mixer_asked: Option<Instant>,
-    mixer_pending: bool,
-    /// Asks the mixer's worker to look again, or to change an app's level.
-    mixer_tx: Option<Sender<MixerJob>>,
-    /// The mixer's microphone test, while it runs.
-    mic_test: Option<kromashell_shell::audio_devices::MicTest>,
-    /// The session action waiting for the Game Over to end.
-    after_overlay: Option<shell_session::Action>,
-    /// When the Wi-Fi panel last asked for a scan.
-    wifi_scanned: Option<Instant>,
-    /// The weather error most recently written to the shell log.
-    weather_error_logged: Option<String>,
-    /// When the Bluetooth panel last looked.
-    bluetooth_looked: Option<Instant>,
+    /// Numbers the window pictures, for their image cache keys.
+    preview_counter: u64,
+    captured_at: Instant,
+    /// When a lost work-area reservation was last put back (at most every
+    /// few seconds, so Windows and the shell never fight over it).
+    reservation_repaired: Option<Instant>,
+    /// When the reservation was put back lately, and until when putting it
+    /// back is paused after a fight.
+    reservation_repairs: Vec<Instant>,
+    reservation_paused: Option<Instant>,
+}
+
+struct WorkerState {
+    work_tx: Sender<Work>,
+    work_rx: Receiver<Work>,
+    brightness_tx: Option<Sender<(isize, Option<f32>)>>,
+    /// When Settings last looked for a newer version in the background,
+    /// and the version whose bubble the user closed.
+    update_check: UpdateCheck,
+    /// When the "updated" bubble came out.
+    update_done: Option<Instant>,
+}
+
+pub struct App {
+    gpu: Gpu,
+    control: HWND,
+    screens: Vec<Screen>,
+    config: Config,
+    config_path: PathBuf,
+    config_stamp: Option<SystemTime>,
+    tokens: Tokens,
+    theme: Theme,
+    /// The other mode's palette (light when the theme is dark, and the
+    /// reverse), for widgets whose text sits right on the wallpaper.
+    theme_other: Theme,
+    state: SystemState,
+    launcher: LauncherState,
+    session: SessionState,
+    /// Files to drag out of the shelf, once this event is handled.
+    pub drag_out: Option<Vec<PathBuf>>,
     pub quit: bool,
     /// Quitting because the graphics card went away: the guard brings the
     /// shell back.
@@ -1251,23 +1284,14 @@ pub struct App {
     /// Quitting to go back to Windows: the taskbar is given back and File
     /// Explorer restarted on the way out.
     return_to_windows: bool,
-    /// The app folder the launcher's `>folder` renames, when asked from
-    /// its menu; a new folder otherwise.
-    renaming_folder: Option<usize>,
-    /// The animated wallpaper playing behind the desktop, if any.
-    live: Option<crate::live_wallpaper::Live>,
-    /// The launcher commands with a shortcut (id, keys), in the order they
-    /// were registered, and the shortcuts Windows refused.
-    shortcuts: Vec<(String, String)>,
-    shortcuts_taken: Vec<String>,
-    /// The picture being set in Windows now: shown before it answers.
-    wall_setting: Option<PathBuf>,
-    /// Since when the wallpaper's picture is being read.
-    wall_reading: Option<Instant>,
     /// Whether liquid glass was on when the colours were last worked out.
     liquid: bool,
-    /// When the music last redrew the frame and the bar.
-    music_tick: Instant,
+    desk: DeskState,
+    wall: WallpaperState,
+    playback: PlaybackState,
+    input: InputState,
+    win: WindowingState,
+    workers: WorkerState,
 }
 
 impl App {
@@ -1326,133 +1350,145 @@ impl App {
             gpu,
             control,
             screens: Vec::new(),
-            desks: Vec::new(),
-            desk_editing: false,
-            fence_scroll: std::collections::BTreeMap::new(),
-            desk_note: None,
-            desk_focus: None,
-            desk_panel_scroll: 0.0,
-            desk_list: None,
-            desk_list_scroll: 0.0,
-            theme_other: Theme::default(),
-            desk_items: Vec::new(),
-            desk_items_stamp: Vec::new(),
-            desk_selected: Vec::new(),
-            desk_band: None,
-            desk_click: None,
-            desk_icon_drag: None,
-            desk_fence_drag: None,
-            desk_hover: None,
-            desk_hover_left: None,
-            desk_anim: false,
-            desk_anim_ms: 0,
-            drip_last: None,
-            drip_saved: Instant::now(),
-            claude: Arc::default(),
-            claude_busy: Arc::default(),
+            config,
+            config_path,
+            config_stamp: std::fs::metadata(&config_path)
+                .and_then(|m| m.modified())
+                .ok(),
             tokens,
             theme: Theme::default(),
-            wallpaper_source: None,
-            wallpaper_generation: 0,
-            subject_wanted: None,
-            drag_out: None,
+            theme_other: Theme::default(),
             state: SystemState {
                 shelf: crate::shelf::Shelf::load(),
                 ..Default::default()
             },
             launcher: LauncherState::default(),
             session: SessionState::default(),
-            audio: AudioWatch::new(control.0 as isize, WM_AUDIO),
-            _network: NetworkWatch::new(control.0 as isize, WM_NETWORK),
-            bluetooth: bluetooth::Monitor::new(control.0 as isize, WM_BLUETOOTH).ok(),
-            media: media::Watch::start(control, WM_MEDIA),
-            lyrics: crate::lyrics::Fetcher::start(control, WM_LYRICS),
-            lyrics_offsets: std::collections::HashMap::new(),
-            app_key_launch: None,
-            preview_counter: 0,
-            wave_running: false,
-            desktops_watch: RegistryWatch::new(
-                desktops::WATCH_KEY,
-                true,
-                control.0 as isize,
-                WM_DESKTOPS,
-            ),
-            wallpaper_watch: RegistryWatch::new(
-                w!(r"Control Panel\Desktop"),
-                false,
-                control.0 as isize,
-                WM_WALLPAPER,
-            ),
-            apps_watch: kromashell_shell::apps::AppsWatch::new(
-                control.0 as isize,
-                WM_APPS,
-                WM_APPS_SHELL,
-            ),
-            engine_watch: None,
-            engine_wallpaper: None,
-            engine_checked: Instant::now(),
-            captured_at: Instant::now(),
-            spectrum: None,
-            dashboard_tick: Instant::now(),
-            pointer_seen: Instant::now(),
-            pointer_polled: None,
-            pointer_timer: false,
-            poll_running: false,
-            avatar_running: false,
-            avatar_rests: false,
-            rest_at: Some(Instant::now() + REST_AFTER),
-            wallpaper_forced: false,
-            wallpaper_stamp: wallpaper_stamp(),
-            window_desktops: WindowDesktops::new(),
-            tracker: WindowTracker::default(),
-            sampler: Sampler::default(),
-            hooks: Hooks::new(control),
-            win_hooks: Vec::new(),
-            work_tx,
-            work_rx,
-            brightness_tx: None,
-            update_check: UpdateCheck::load(&update_check_path(&config_path)),
-            update_done: None,
-            reservation_repaired: None,
-            reservation_repairs: Vec::new(),
-            reservation_paused: None,
-            tray_host: None,
-            keyboard: None,
-            media_progress: false,
-            pending_activation: None,
-            pins: Vec::new(),
-            previous_front: 0,
-            start_checks: 0,
-            last_app: 0,
-            start_replaced: None,
-            language_asked: None,
-            first_seen: std::collections::HashMap::new(),
-            window_seen: std::collections::HashMap::new(),
-            seen_counter: 0,
-            mixer_asked: None,
-            mixer_pending: false,
-            mixer_tx: None,
-            mic_test: None,
-            after_overlay: None,
-            wifi_scanned: None,
-            weather_error_logged: None,
-            bluetooth_looked: None,
+            drag_out: None,
             quit: false,
             gpu_lost: false,
             return_to_windows: false,
-            renaming_folder: None,
-            live: None,
-            shortcuts: Vec::new(),
-            shortcuts_taken: Vec::new(),
-            wall_setting: None,
-            wall_reading: None,
             liquid: false,
-            music_tick: Instant::now(),
-            config_stamp: std::fs::metadata(&config_path)
-                .and_then(|m| m.modified())
-                .ok(),
-            config_path,
-            config,
+            desk: DeskState {
+                desks: Vec::new(),
+                editing: false,
+                fence_scroll: std::collections::BTreeMap::new(),
+                note: None,
+                focus: None,
+                panel_scroll: 0.0,
+                list: None,
+                list_scroll: 0.0,
+                items: Vec::new(),
+                items_stamp: Vec::new(),
+                selected: Vec::new(),
+                band: None,
+                click: None,
+                icon_drag: None,
+                fence_drag: None,
+                hover: None,
+                hover_left: None,
+                anim: false,
+                anim_ms: 0,
+                drip_last: None,
+                drip_saved: Instant::now(),
+                claude: Arc::default(),
+                claude_busy: Arc::default(),
+            },
+            wall: WallpaperState {
+                source: None,
+                generation: 0,
+                subject_wanted: None,
+                forced: false,
+                stamp: wallpaper_stamp(),
+                watch: RegistryWatch::new(
+                    w!(r"Control Panel\Desktop"),
+                    false,
+                    control.0 as isize,
+                    WM_WALLPAPER,
+                ),
+                engine_watch: None,
+                engine_wallpaper: None,
+                engine_checked: Instant::now(),
+                live: None,
+                setting: None,
+                reading: None,
+            },
+            playback: PlaybackState {
+                audio: AudioWatch::new(control.0 as isize, WM_AUDIO),
+                _network: NetworkWatch::new(control.0 as isize, WM_NETWORK),
+                bluetooth: bluetooth::Monitor::new(control.0 as isize, WM_BLUETOOTH).ok(),
+                media: media::Watch::start(control, WM_MEDIA),
+                lyrics: crate::lyrics::Fetcher::start(control, WM_LYRICS),
+                lyrics_offsets: std::collections::HashMap::new(),
+                wave_running: false,
+                spectrum: None,
+                progress: false,
+                mixer_asked: None,
+                mixer_pending: false,
+                mixer_tx: None,
+                mic_test: None,
+                wifi_scanned: None,
+                weather_error_logged: None,
+                bluetooth_looked: None,
+                music_tick: Instant::now(),
+            },
+            input: InputState {
+                keyboard: None,
+                previous_front: 0,
+                start_checks: 0,
+                last_app: 0,
+                start_replaced: None,
+                language_asked: None,
+                pointer_seen: Instant::now(),
+                pointer_polled: None,
+                pointer_timer: false,
+                poll_running: false,
+                avatar_running: false,
+                avatar_rests: false,
+                dashboard_tick: Instant::now(),
+                rest_at: Some(Instant::now() + REST_AFTER),
+                shortcuts: Vec::new(),
+                shortcuts_taken: Vec::new(),
+                app_key_launch: None,
+                pending_activation: None,
+                renaming_folder: None,
+                after_overlay: None,
+            },
+            win: WindowingState {
+                desktops_watch: RegistryWatch::new(
+                    desktops::WATCH_KEY,
+                    true,
+                    control.0 as isize,
+                    WM_DESKTOPS,
+                ),
+                apps_watch: kromashell_shell::apps::AppsWatch::new(
+                    control.0 as isize,
+                    WM_APPS,
+                    WM_APPS_SHELL,
+                ),
+                window_desktops: WindowDesktops::new(),
+                tracker: WindowTracker::default(),
+                sampler: Sampler::default(),
+                hooks: Hooks::new(control),
+                win_hooks: Vec::new(),
+                tray_host: None,
+                pins: Vec::new(),
+                first_seen: std::collections::HashMap::new(),
+                window_seen: std::collections::HashMap::new(),
+                seen_counter: 0,
+                preview_counter: 0,
+                captured_at: Instant::now(),
+                reservation_repaired: None,
+                reservation_repairs: Vec::new(),
+                reservation_paused: None,
+            },
+            workers: WorkerState {
+                work_tx,
+                work_rx,
+                brightness_tx: None,
+                update_check: UpdateCheck::load(&update_check_path(&config_path)),
+                update_done: None,
+            },
         };
         app.state.started = Some(Instant::now());
         app.state.user_name = kromashell_shell::user::display_name();
@@ -1460,11 +1496,11 @@ impl App {
         app.install_win_events();
         app.configure_hotkeys();
         crate::flyouts::set_enabled(app.config.osd.enabled);
-        hotkeys::set_volume_keys(app.config.osd.enabled && app.audio.is_some());
+        hotkeys::set_volume_keys(app.config.osd.enabled && app.playback.audio.is_some());
         app.update_language_key();
         if app.config.general.replace_taskbar {
             taskbar::take_over();
-            app.tray_host = crate::tray_host::TrayHost::start();
+            app.win.tray_host = crate::tray_host::TrayHost::start();
         }
         app.sync_screens()?;
         app.sync_desks();
@@ -1521,7 +1557,7 @@ impl App {
                 )
             };
             if !hook.is_invalid() {
-                self.win_hooks.push(hook);
+                self.win.win_hooks.push(hook);
             }
         }
     }
@@ -1540,9 +1576,9 @@ impl App {
                 );
             }
         };
-        self.load_backdrop(self.wallpaper_generation);
+        self.load_backdrop(self.wall.generation);
         // Apps, the account picture and the logo, once.
-        let tx = self.work_tx.clone();
+        let tx = self.workers.work_tx.clone();
         let logo_path = self.config.bar.logo.clone();
         let own_pins = self.config.bar.pins.clone();
         let _ = thread::Builder::new()
@@ -1571,7 +1607,7 @@ impl App {
             });
         // Brightness over DDC/CI is slow: one worker owns it.
         let (btx, brx) = mpsc::channel::<(isize, Option<f32>)>();
-        let tx = self.work_tx.clone();
+        let tx = self.workers.work_tx.clone();
         let monitors: Vec<isize> = self.screens.iter().map(|s| s.monitor).collect();
         let spawned = thread::Builder::new()
             .name("brightness".into())
@@ -1609,12 +1645,12 @@ impl App {
                 }
             });
         if spawned.is_ok() {
-            self.brightness_tx = Some(btx);
+            self.workers.brightness_tx = Some(btx);
         }
         // The volume mixer: one worker owns its audio sessions, so a drag
         // never waits on COM in the UI thread nor starts a thread per look.
         let (mtx, mrx) = mpsc::channel::<MixerJob>();
-        let tx = self.work_tx.clone();
+        let tx = self.workers.work_tx.clone();
         let control = self.control.0 as isize;
         let spawned = thread::Builder::new().name("mixer".into()).spawn(move || {
             // SAFETY: COM for this worker thread only.
@@ -1666,7 +1702,7 @@ impl App {
             }
         });
         if spawned.is_ok() {
-            self.mixer_tx = Some(mtx);
+            self.playback.mixer_tx = Some(mtx);
         }
     }
 
@@ -1675,7 +1711,7 @@ impl App {
     /// when the wallpaper file is the same as last time.
     fn wallpaper_changed(&mut self, force: bool) {
         // The picture being set is already on its way.
-        if self.wall_setting.is_some() {
+        if self.wall.setting.is_some() {
             return;
         }
         let stamp = wallpaper_stamp();
@@ -1686,28 +1722,28 @@ impl App {
         } else {
             None
         };
-        let engine_same = engine == self.engine_wallpaper;
-        if stamp == self.wallpaper_stamp && engine_same && !force {
+        let engine_same = engine == self.wall.engine_wallpaper;
+        if stamp == self.wall.stamp && engine_same && !force {
             return;
         }
-        self.engine_wallpaper = engine;
-        self.wallpaper_stamp = stamp;
+        self.wall.engine_wallpaper = engine;
+        self.wall.stamp = stamp;
         self.read_wallpaper();
     }
 
     /// Reads the wallpaper again. The picture and the colours shown stay
     /// until the new ones are ready.
     fn read_wallpaper(&mut self) {
-        self.wallpaper_generation = self.wallpaper_generation.wrapping_add(1);
-        self.wall_reading = Some(Instant::now());
-        self.load_backdrop(self.wallpaper_generation);
+        self.wall.generation = self.wall.generation.wrapping_add(1);
+        self.wall.reading = Some(Instant::now());
+        self.load_backdrop(self.wall.generation);
     }
 
     /// Reads the wallpaper once, off the UI thread, for all that needs it:
     /// the desktop and the lens (sharp), the frosted glass (blurred) and the
     /// theme (its colours).
     fn load_backdrop(&self, generation: u64) {
-        let tx = self.work_tx.clone();
+        let tx = self.workers.work_tx.clone();
         let control = self.control.0 as isize;
         // The desktop shows the wallpaper itself, at the largest screen's
         // size - and the liquid glass lens needs it sharp even when a
@@ -1734,7 +1770,11 @@ impl App {
         // Our own layers, out of the way while the screen is captured.
         let files = self.wallpaper_files();
         let layers: Vec<isize> = if from_screen {
-            self.desks.iter().map(|desk| desk.hwnd.0 as isize).collect()
+            self.desk
+                .desks
+                .iter()
+                .map(|desk| desk.hwnd.0 as isize)
+                .collect()
         } else {
             Vec::new()
         };
@@ -1800,7 +1840,7 @@ impl App {
             .unwrap_or_default();
         let source = match self.config.theme.source {
             // Read with the wallpaper's picture, whatever the source is.
-            SchemeSource::Wallpaper => self.wallpaper_source,
+            SchemeSource::Wallpaper => self.wall.source,
             SchemeSource::Accent => system::accent_color()
                 .map(|[r, g, b]| (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b)),
             SchemeSource::Custom => kromashell_config::parse_hex(&self.config.theme.source_color),
@@ -1817,7 +1857,7 @@ impl App {
         if self.config.theme.liquid_glass != self.liquid {
             self.liquid = self.config.theme.liquid_glass;
             if self.liquid && self.state.wallpaper.is_none() {
-                self.load_backdrop(self.wallpaper_generation);
+                self.load_backdrop(self.wall.generation);
             }
         }
         self.mark_all_dirty();
@@ -1909,7 +1949,7 @@ impl App {
             || self
                 .reservation_repaired
                 .is_some_and(|at| at.elapsed() < Duration::from_secs(1))
-            || self.reservation_paused.is_some_and(|until| now < until)
+            || self.win.reservation_paused.is_some_and(|until| now < until)
         {
             return;
         }
@@ -1923,20 +1963,21 @@ impl App {
             "Windows dropped the space reserved for the bar on {} screen(s); reserving it again",
             lost.len()
         ));
-        self.reservation_repaired = Some(now);
-        self.reservation_repairs
+        self.win.reservation_repaired = Some(now);
+        self.win
+            .reservation_repairs
             .retain(|at| now.duration_since(*at) < Duration::from_secs(30));
-        self.reservation_repairs.push(now);
-        if self.reservation_repairs.len() > 6 {
+        self.win.reservation_repairs.push(now);
+        if self.win.reservation_repairs.len() > 6 {
             kromashell_shell::log::line(
                 "another program keeps resetting the work area; leaving it for a minute",
             );
-            self.reservation_repairs.clear();
-            self.reservation_paused = Some(now + Duration::from_secs(60));
+            self.win.reservation_repairs.clear();
+            self.win.reservation_paused = Some(now + Duration::from_secs(60));
             return;
         }
         self.reserve_space_with(true);
-        for desk in &mut self.desks {
+        for desk in &mut self.desk.desks {
             desk.dirty = true;
         }
     }
@@ -1945,9 +1986,17 @@ impl App {
         self.state.clock = Clock::now();
         self.state.battery = system::battery();
         self.state.network = Some(kromashell_shell::status::network());
-        self.state.bluetooth = self.bluetooth.as_ref().map(bluetooth::Monitor::is_on);
-        self.state.volume = self.audio.as_mut().and_then(AudioWatch::volume);
-        self.state.media = self.media.as_ref().and_then(media::Watch::snapshot);
+        self.state.bluetooth = self
+            .playback
+            .bluetooth
+            .as_ref()
+            .map(bluetooth::Monitor::is_on);
+        self.state.volume = self.playback.audio.as_mut().and_then(AudioWatch::volume);
+        self.state.media = self
+            .playback
+            .media
+            .as_ref()
+            .and_then(media::Watch::snapshot);
         self.update_ambient();
         self.refresh_keyboard();
         self.refresh_lock_keys();
@@ -1967,7 +2016,7 @@ impl App {
         self.state.desktops = desktops::read();
         let count = self.state.desktops.list.len();
         let mut apps: Vec<Vec<DesktopApp>> = vec![Vec::new(); count];
-        for window in self.tracker.list_with_workspaces(true) {
+        for window in self.win.tracker.list_with_workspaces(true) {
             let index = self
                 .window_desktops
                 .as_ref()
@@ -1994,35 +2043,39 @@ impl App {
                 alive_apps.insert(app.app_id.clone());
                 for &hwnd in &app.windows {
                     alive_windows.insert(hwnd);
-                    if !self.window_seen.contains_key(&hwnd) {
-                        self.seen_counter += 1;
-                        self.window_seen.insert(hwnd, self.seen_counter);
+                    if !self.win.window_seen.contains_key(&hwnd) {
+                        self.win.seen_counter += 1;
+                        self.win.window_seen.insert(hwnd, self.win.seen_counter);
                     }
                 }
-                if !self.first_seen.contains_key(&app.app_id) {
-                    self.seen_counter += 1;
-                    self.first_seen
-                        .insert(app.app_id.clone(), self.seen_counter);
+                if !self.win.first_seen.contains_key(&app.app_id) {
+                    self.win.seen_counter += 1;
+                    self.win
+                        .first_seen
+                        .insert(app.app_id.clone(), self.win.seen_counter);
                 }
-                app.windows
-                    .sort_by_key(|hwnd| self.window_seen.get(hwnd).copied().unwrap_or(u64::MAX));
+                app.windows.sort_by_key(|hwnd| {
+                    self.win.window_seen.get(hwnd).copied().unwrap_or(u64::MAX)
+                });
             }
             list.sort_by_key(|app| {
-                self.first_seen
+                self.win
+                    .first_seen
                     .get(&app.app_id)
                     .copied()
                     .unwrap_or(u64::MAX)
             });
         }
         // Forget what closed, so an app reopened later goes to the end.
-        self.first_seen.retain(|id, _| alive_apps.contains(id));
-        self.window_seen
+        self.win.first_seen.retain(|id, _| alive_apps.contains(id));
+        self.win
+            .window_seen
             .retain(|hwnd, _| alive_windows.contains(hwnd));
         // The taskbar's pins lead the current desktop, open or not, as on
         // Windows' taskbar; the other open apps follow.
         if let Some(list) = apps.get_mut(self.state.desktops.current) {
             let mut front: Vec<DesktopApp> = Vec::new();
-            for pin in &self.pins {
+            for pin in &self.win.pins {
                 match list.iter().position(|app| pin.owns(&app.app_id)) {
                     Some(i) => front.push(list.remove(i)),
                     None => front.push(DesktopApp {
@@ -2039,11 +2092,11 @@ impl App {
                 let _ = self.state.icons.get(&app.app_id);
             }
         }
-        if let Some((desktop, windows)) = self.pending_activation.take() {
+        if let Some((desktop, windows)) = self.input.pending_activation.take() {
             if self.state.desktops.current == desktop {
                 shell_launcher::activate(&windows);
             } else {
-                self.pending_activation = Some((desktop, windows));
+                self.input.pending_activation = Some((desktop, windows));
             }
         }
         self.state.desktop_apps = apps;
@@ -2099,7 +2152,7 @@ impl App {
 
     /// Finds the apps running in the background, off the UI thread.
     fn request_tray(&self) {
-        let tx = self.work_tx.clone();
+        let tx = self.workers.work_tx.clone();
         let control = self.control.0 as isize;
         let _ = thread::Builder::new().name("tray".into()).spawn(move || {
             // SAFETY: COM for this worker thread only (icons decode with WIC).
@@ -2121,7 +2174,8 @@ impl App {
     /// mixer is open, every two and a half while its slider shows, and every
     /// six seconds otherwise (so the list is ready when it opens).
     fn mixer_tick(&mut self) {
-        if !self.config.osd.enabled || !self.config.osd.enable_mixer || self.mixer_pending {
+        if !self.config.osd.enabled || !self.config.osd.enable_mixer || self.playback.mixer_pending
+        {
             return;
         }
         let now = Instant::now();
@@ -2149,18 +2203,18 @@ impl App {
         if !self.config.osd.enabled || !self.config.osd.enable_mixer {
             return;
         }
-        let Some(tx) = &self.mixer_tx else {
+        let Some(tx) = &self.playback.mixer_tx else {
             return;
         };
-        self.mixer_asked = Some(now);
-        self.mixer_pending = true;
+        self.playback.mixer_asked = Some(now);
+        self.playback.mixer_pending = true;
         let _ = tx.send(MixerJob::Refresh);
     }
 
     /// Sends an app's level or mute change to the mixer's worker, without
     /// waiting for COM in the UI thread.
     fn mixer_job(&self, job: MixerJob) {
-        if let Some(tx) = &self.mixer_tx {
+        if let Some(tx) = &self.playback.mixer_tx {
             let _ = tx.send(job);
         }
     }
@@ -2177,7 +2231,7 @@ impl App {
 
     /// Takes pictures of `windows` for the windows panel, off the UI thread.
     fn request_previews(&self, windows: Vec<isize>) {
-        let tx = self.work_tx.clone();
+        let tx = self.workers.work_tx.clone();
         let control = self.control.0 as isize;
         let _ = thread::Builder::new()
             .name("previews".into())
@@ -2215,7 +2269,7 @@ impl App {
             GetWindowLongW(HWND(foreground as *mut _), GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0
         };
         if !tool && !windows_panel_in_front() && !tracker::title(foreground).is_empty() {
-            self.last_app = foreground;
+            self.input.last_app = foreground;
         }
         let tracked = self
             .tracker
@@ -2291,7 +2345,7 @@ impl App {
         if holes.is_empty() || full_screen_app() {
             return;
         }
-        let tx = self.work_tx.clone();
+        let tx = self.workers.work_tx.clone();
         let control = self.control.0 as isize;
         let _ = thread::Builder::new()
             .name("corners".into())
@@ -2331,7 +2385,7 @@ impl App {
         }
         let theme_changed = config.theme != self.config.theme;
         if config.bar.logo != self.config.bar.logo {
-            let tx = self.work_tx.clone();
+            let tx = self.workers.work_tx.clone();
             let control = self.control.0 as isize;
             let path = config.bar.logo.clone();
             let _ = thread::Builder::new().name("logo".into()).spawn(move || {
@@ -2368,7 +2422,7 @@ impl App {
         let wallpaper_changed = wallpaper(&config) != wallpaper(&self.config);
         self.config = config;
         if desktop_changed {
-            self.desk_note = None;
+            self.desk.note = None;
             self.sync_desks();
         }
         if wallpaper_changed {
@@ -2387,15 +2441,15 @@ impl App {
         });
         self.configure_hotkeys();
         crate::flyouts::set_enabled(self.config.osd.enabled);
-        hotkeys::set_volume_keys(self.config.osd.enabled && self.audio.is_some());
+        hotkeys::set_volume_keys(self.config.osd.enabled && self.playback.audio.is_some());
         self.update_language_key();
         if self.config.general.replace_taskbar {
             taskbar::take_over();
-            if self.tray_host.is_none() {
-                self.tray_host = crate::tray_host::TrayHost::start();
+            if self.win.tray_host.is_none() {
+                self.win.tray_host = crate::tray_host::TrayHost::start();
             }
         } else {
-            self.tray_host = None;
+            self.win.tray_host = None;
             taskbar::give_back();
         }
         if theme_changed {
@@ -2410,32 +2464,37 @@ impl App {
     fn configure_hotkeys(&mut self) {
         let launcher = &self.config.launcher;
         // Only those of commands there are: the place among them is the id.
-        self.shortcuts = launcher
+        self.input.shortcuts = launcher
             .shortcuts
             .iter()
             .filter(|(id, _)| crate::modules::launcher::by_id(id, &self.config).is_some())
             .map(|(id, keys)| (id.clone(), keys.clone()))
             .collect();
-        let keys: Vec<&str> = self.shortcuts.iter().map(|(_, k)| k.as_str()).collect();
+        let keys: Vec<&str> = self
+            .input
+            .shortcuts
+            .iter()
+            .map(|(_, k)| k.as_str())
+            .collect();
         let taken = self
             .hooks
             .configure(&launcher.hotkey, &self.config.session.hotkey, &keys);
         // Once for each: saving other settings must not repeat it.
-        if !taken.is_empty() && taken != self.shortcuts_taken {
+        if !taken.is_empty() && taken != self.input.shortcuts_taken {
             self.tell(
                 crate::modules::notice::Kind::Failed,
                 strings::word("shortcut_taken"),
                 &strings::word("shortcut_taken_body").replace("{}", &taken.join(", ")),
             );
         }
-        self.shortcuts_taken = taken;
+        self.input.shortcuts_taken = taken;
     }
 
     /// A command's shortcut: it runs, or the launcher opens on it when it
     /// asks for something more.
     fn run_shortcut(&mut self, place: usize) {
         use crate::modules::launcher::{Kind, by_id};
-        let Some((id, _)) = self.shortcuts.get(place).cloned() else {
+        let Some((id, _)) = self.input.shortcuts.get(place).cloned() else {
             return;
         };
         // Straight to the next language, as Win+Space does.
@@ -2462,7 +2521,7 @@ impl App {
 
     /// Lists the apps again (a plugin was installed or removed).
     fn reload_apps(&self) {
-        let tx = self.work_tx.clone();
+        let tx = self.workers.work_tx.clone();
         let control = self.control.0 as isize;
         let own_pins = self.config.bar.pins.clone();
         let _ = thread::Builder::new().name("apps".into()).spawn(move || {
@@ -2574,7 +2633,7 @@ impl App {
     /// Uses `pins` as the bar's pins: they lead the bar and the launcher.
     fn set_pins(&mut self, pins: Vec<kromashell_shell::pins::Pin>) {
         self.launcher.taskbar = pins.iter().map(|p| p.id.clone()).collect();
-        self.pins = pins;
+        self.win.pins = pins;
         self.refresh_desktops();
         self.launcher.refresh(&self.state.apps, &self.config);
         self.mark_all_dirty();
@@ -2610,11 +2669,11 @@ impl App {
                     lx >= tile.x && lx <= tile.right()
                 }
             })
-            .and_then(|(_, app)| self.pins.iter().position(|p| p.owns(&app.app_id)));
+            .and_then(|(_, app)| self.win.pins.iter().position(|p| p.owns(&app.app_id)));
         let moved = match target {
-            Some(to) if to != drag.index && drag.index < self.pins.len() => {
-                let pin = self.pins.remove(drag.index);
-                self.pins.insert(to, pin);
+            Some(to) if to != drag.index && drag.index < self.win.pins.len() => {
+                let pin = self.win.pins.remove(drag.index);
+                self.win.pins.insert(to, pin);
                 drag.index = to;
                 true
             }
@@ -2622,7 +2681,7 @@ impl App {
         };
         self.screens[i].pin_drag = Some(drag);
         if moved {
-            self.launcher.taskbar = self.pins.iter().map(|p| p.id.clone()).collect();
+            self.launcher.taskbar = self.win.pins.iter().map(|p| p.id.clone()).collect();
             self.refresh_desktops();
             self.mark_all_dirty();
         }
@@ -2637,7 +2696,7 @@ impl App {
     /// Rebuilds the pins for `bar.pins` off the UI thread (they resolve
     /// shortcuts).
     fn rebuild_pins(&self, ids: Option<Vec<String>>) {
-        let tx = self.work_tx.clone();
+        let tx = self.workers.work_tx.clone();
         let apps = Arc::clone(&self.state.apps);
         let control = self.control.0 as isize;
         let _ = thread::Builder::new().name("pins".into()).spawn(move || {
@@ -2661,13 +2720,13 @@ impl App {
             .iter()
             .position(|p| p.id.eq_ignore_ascii_case(app_id) || p.owns(app_id))
         {
-            let mut pins = self.pins.clone();
+            let mut pins = self.win.pins.clone();
             pins.remove(i);
             self.store_pins(&pins);
             self.set_pins(pins);
             return;
         }
-        let tx = self.work_tx.clone();
+        let tx = self.workers.work_tx.clone();
         let apps = Arc::clone(&self.state.apps);
         let app_id = app_id.to_string();
         let control = self.control.0 as isize;
@@ -2698,7 +2757,7 @@ impl App {
             .and_then(|k| self.config.bar.folders.get(k))
             .map(|f| f.name.clone())
             .unwrap_or_default();
-        self.renaming_folder = rename;
+        self.input.renaming_folder = rename;
         self.open_launcher_at(&format!("folder {name}"));
     }
 
@@ -2876,7 +2935,7 @@ impl App {
         if wanted.is_empty() {
             return;
         }
-        let tx = self.work_tx.clone();
+        let tx = self.workers.work_tx.clone();
         let control = self.control.0 as isize;
         let _ = thread::Builder::new()
             .name("shelf-thumbs".into())
@@ -2911,7 +2970,7 @@ impl App {
         {
             return;
         }
-        let tx = self.work_tx.clone();
+        let tx = self.workers.work_tx.clone();
         let path = path.to_string();
         let control = self.control.0 as isize;
         let _ = thread::Builder::new().name("pin".into()).spawn(move || {
@@ -3209,7 +3268,7 @@ impl App {
     fn lyrics_entries(&self, song: &crate::lyrics::Song) -> Option<Vec<crate::menu::Entry>> {
         use crate::menu::Entry;
         let word = crate::strings::word;
-        let fetcher = self.lyrics.as_ref()?;
+        let fetcher = self.playback.lyrics.as_ref()?;
         let (versions, auto) = fetcher.versions(song)?;
         // A chosen service that has nothing now leaves the automatic one.
         let chosen = fetcher
@@ -3250,7 +3309,7 @@ impl App {
 
     /// Does what was picked in the menu of [`Self::lyrics_entries`].
     fn lyrics_chosen(&mut self, song: &crate::lyrics::Song, id: u32) {
-        let Some(fetcher) = &mut self.lyrics else {
+        let Some(fetcher) = &mut self.playback.lyrics else {
             return;
         };
         if id == LYRICS_AGAIN {
@@ -3260,7 +3319,7 @@ impl App {
             if fetcher.chosen(song) != source {
                 fetcher.choose(song, source);
                 // It corrected the other version's timing.
-                self.lyrics_offsets.remove(song);
+                self.playback.lyrics_offsets.remove(song);
             }
         }
         self.sync_lyrics();
@@ -3335,13 +3394,13 @@ impl App {
         let song = track.and_then(song_of);
         // `None` while not known yet (looking, or the last look failed);
         // `Some(None)` when the song has no synced lyrics.
-        let looked = match (&mut self.lyrics, track, &song) {
+        let looked = match (&mut self.playback.lyrics, track, &song) {
             (Some(fetcher), Some(track), Some(song)) => {
                 fetcher.get(song, track.timeline.map(|timeline| timeline.duration))
             }
             _ => None,
         };
-        let waiting = track.is_some() && self.lyrics.is_some() && looked.is_none();
+        let waiting = track.is_some() && self.playback.lyrics.is_some() && looked.is_none();
         let lines = looked.flatten();
         let timeline = track.and_then(|track| track.timeline);
         let (Some(lines), Some(song)) = (lines, song) else {
@@ -3361,7 +3420,12 @@ impl App {
             }
             return;
         };
-        let offset_ms = self.lyrics_offsets.get(&song).copied().unwrap_or(0);
+        let offset_ms = self
+            .playback
+            .lyrics_offsets
+            .get(&song)
+            .copied()
+            .unwrap_or(0);
         let position = timeline.map(|timeline| {
             let at = timeline.position_at(now) + LYRICS_LEAD;
             if offset_ms >= 0 {
@@ -3527,9 +3591,9 @@ impl App {
         let id = screen.id();
         let front = tracker::foreground_window();
         if !self.screens.iter().any(|s| s.id() == front) {
-            self.previous_front = front;
+            self.input.previous_front = front;
         }
-        self.keyboard = Some(id);
+        self.input.keyboard = Some(id);
         take_focus(hwnd);
     }
 
@@ -3556,7 +3620,7 @@ impl App {
             screen.set_activatable(false);
             screen.dirty = true;
         }
-        self.keyboard = None;
+        self.input.keyboard = None;
     }
 
     fn close_battery(&mut self) {
@@ -3569,7 +3633,7 @@ impl App {
                 screen.dirty = true;
             }
         }
-        self.keyboard = None;
+        self.input.keyboard = None;
     }
 
     /// Opens the Wi-Fi panel on the pointer's screen (it takes the keyboard,
@@ -3594,9 +3658,9 @@ impl App {
         let (hwnd, id) = (screen.hwnd, screen.id());
         let front = tracker::foreground_window();
         if !self.screens.iter().any(|s| s.id() == front) {
-            self.previous_front = front;
+            self.input.previous_front = front;
         }
-        self.keyboard = Some(id);
+        self.input.keyboard = Some(id);
         take_focus(hwnd);
         self.wifi_work(|| None);
     }
@@ -3604,11 +3668,11 @@ impl App {
     /// Gives the keyboard back to the app a panel of the shell took it from.
     fn return_focus(&mut self) {
         let front = tracker::foreground_window();
-        let app = HWND(self.previous_front as *mut _);
+        let app = HWND(self.input.previous_front as *mut _);
         // SAFETY: A read-only query; a window that is gone reads as false.
         let minimized = unsafe { windows::Win32::UI::WindowsAndMessaging::IsIconic(app) }.as_bool();
         if !minimized && !app.is_invalid() && self.screens.iter().any(|s| s.id() == front) {
-            shell_launcher::activate(&[self.previous_front]);
+            shell_launcher::activate(&[self.input.previous_front]);
         }
     }
 
@@ -3630,7 +3694,7 @@ impl App {
         }
         // One just asked for shows at once; the app takes it a moment later.
         // Console windows do not tell theirs (zero).
-        if self.language_asked.is_none()
+        if self.input.language_asked.is_none()
             && let Some(layout) = keyboard::Context::current().map(|c| c.layout)
             && layout != 0
             && let layout = self.state.keyboard.installed(layout)
@@ -3715,7 +3779,7 @@ impl App {
         };
         // Programs running as administrator refuse: the timer sees it.
         let _ = context.request(layout);
-        self.language_asked = Some((context, layout));
+        self.input.language_asked = Some((context, layout));
         self.state.keyboard.current = layout;
         self.mark_all_dirty();
         // SAFETY: One-shot timer on our window.
@@ -3727,7 +3791,7 @@ impl App {
     /// A moment after asking: a window that did not change language gets it
     /// through the session, from the shell's own window, and the focus back.
     fn check_language(&mut self) {
-        let Some((context, layout)) = self.language_asked.take() else {
+        let Some((context, layout)) = self.input.language_asked.take() else {
             return;
         };
         let now = context.layout_now();
@@ -3757,36 +3821,36 @@ impl App {
         unsafe {
             let _ = KillTimer(Some(self.control), TIMER_START);
         }
-        if self.start_replaced.is_some() {
+        if self.input.start_replaced.is_some() {
             self.hold_launcher_focus();
             return;
         }
-        if self.start_checks == 0 || !windows_panel_in_front() {
-            self.start_checks = 0;
+        if self.input.start_checks == 0 || !windows_panel_in_front() {
+            self.input.start_checks = 0;
             return;
         }
         if !start_menu_open() {
-            self.start_checks -= 1;
+            self.input.start_checks -= 1;
             // SAFETY: As above.
             unsafe {
                 SetTimer(Some(self.control), TIMER_START, 40, None);
             }
             return;
         }
-        self.start_checks = 0;
+        self.input.start_checks = 0;
         let Some(i) = self.pointer_screen() else {
             return;
         };
         shell_launcher::claim_input();
-        self.start_replaced = Some(Instant::now());
+        self.input.start_replaced = Some(Instant::now());
         self.open_keyboard_drawer(i, true);
-        self.previous_front = self.last_app;
+        self.input.previous_front = self.input.last_app;
         self.hold_launcher_focus();
     }
 
     /// Keeps the keyboard in the launcher while Start closes.
     fn hold_launcher_focus(&mut self) {
-        let Some(at) = self.start_replaced else {
+        let Some(at) = self.input.start_replaced else {
             return;
         };
         let launcher = self.screens.iter().find(|s| s.launcher.wanted);
@@ -3794,7 +3858,7 @@ impl App {
             .map(|s| s.hwnd)
             .filter(|_| at.elapsed() < START_GRACE)
         else {
-            self.start_replaced = None;
+            self.input.start_replaced = None;
             return;
         };
         if tracker::foreground_window() != hwnd.0 as isize {
@@ -3835,9 +3899,9 @@ impl App {
         let (hwnd, id) = (screen.hwnd, screen.id());
         let front = tracker::foreground_window();
         if !self.screens.iter().any(|s| s.id() == front) {
-            self.previous_front = front;
+            self.input.previous_front = front;
         }
-        self.keyboard = Some(id);
+        self.input.keyboard = Some(id);
         take_focus(hwnd);
     }
 
@@ -3861,9 +3925,9 @@ impl App {
         let (hwnd, id) = (screen.hwnd, screen.id());
         let front = tracker::foreground_window();
         if !self.screens.iter().any(|s| s.id() == front) {
-            self.previous_front = front;
+            self.input.previous_front = front;
         }
-        self.keyboard = Some(id);
+        self.input.keyboard = Some(id);
         take_focus(hwnd);
         self.bluetooth_work(|| None, true);
     }
@@ -3875,11 +3939,11 @@ impl App {
         job: impl FnOnce() -> Option<Work> + Send + 'static,
         search: bool,
     ) {
-        self.bluetooth_looked = Some(Instant::now());
+        self.playback.bluetooth_looked = Some(Instant::now());
         if search {
             self.state.bt_panel.searching = true;
         }
-        let tx = self.work_tx.clone();
+        let tx = self.workers.work_tx.clone();
         let control = self.control.0 as isize;
         let _ = thread::Builder::new()
             .name("bluetooth".into())
@@ -3919,8 +3983,8 @@ impl App {
     /// Runs `job` (a Wi-Fi change) and then a scan, off the UI thread.
     fn wifi_work(&mut self, job: impl FnOnce() -> Option<Work> + Send + 'static) {
         self.state.wifi.scanning = true;
-        self.wifi_scanned = Some(Instant::now());
-        let tx = self.work_tx.clone();
+        self.playback.wifi_scanned = Some(Instant::now());
+        let tx = self.workers.work_tx.clone();
         let control = self.control.0 as isize;
         let _ = thread::Builder::new().name("wifi".into()).spawn(move || {
             // SAFETY: COM for this worker thread only.
@@ -3952,7 +4016,7 @@ impl App {
         }
         self.state.weather.loading = true;
         self.state.weather.error = None;
-        let tx = self.work_tx.clone();
+        let tx = self.workers.work_tx.clone();
         let control = self.control.0 as isize;
         let location = self.config.services.weather_location.clone();
         let _ = thread::Builder::new()
@@ -4127,7 +4191,7 @@ impl App {
         screen.dirty = true;
         if open {
             if screen.dash_state.page == crate::modules::dashboard::Page::Dashboard {
-                self.state.usage = self.sampler.sample();
+                self.state.usage = self.win.sampler.sample();
             }
             // Never both: asking for the dashboard puts the launcher away.
             if launcher_open {
@@ -4217,10 +4281,11 @@ impl App {
         if !self.config.general.check_updates || !newer(version, env!("CARGO_PKG_VERSION")) {
             return;
         }
-        if self.update_check.pending.as_deref() != Some(version) {
-            self.update_check.pending = Some(version.to_string());
-            self.update_check.snoozed = None;
-            self.update_check
+        if self.workers.update_check.pending.as_deref() != Some(version) {
+            self.workers.update_check.pending = Some(version.to_string());
+            self.workers.update_check.snoozed = None;
+            self.workers
+                .update_check
                 .save(&update_check_path(&self.config_path));
         }
         self.remind_update();
@@ -4233,12 +4298,12 @@ impl App {
     /// KromaShell's wallpaper comes back.
     fn engine_changed(&mut self, folder: Option<PathBuf>) {
         self.state.engine = folder.is_some();
-        self.engine_wallpaper = None;
-        self.wallpaper_stamp = None;
-        self.engine_watch = folder.and_then(|folder| {
+        self.wall.engine_wallpaper = None;
+        self.wall.stamp = None;
+        self.wall.engine_watch = folder.and_then(|folder| {
             FileWatch::new(&folder, self.control.0 as isize, WM_ENGINE_WALLPAPER)
         });
-        self.wallpaper_forced = true;
+        self.wall.forced = true;
         // SAFETY: One-shot timer on our window: the colours are read again.
         unsafe {
             SetTimer(Some(self.control), TIMER_WALLPAPER, 400, None);
@@ -4251,17 +4316,18 @@ impl App {
     /// installed, and the bubble says so; one still waiting comes back.
     fn resume_update(&mut self) {
         let current = env!("CARGO_PKG_VERSION");
-        if let Some(pending) = self.update_check.pending.clone()
+        if let Some(pending) = self.workers.update_check.pending.clone()
             && !newer(&pending, current)
         {
-            self.update_check.pending = None;
-            self.update_check.snoozed = None;
-            self.update_check
+            self.workers.update_check.pending = None;
+            self.workers.update_check.snoozed = None;
+            self.workers
+                .update_check
                 .save(&update_check_path(&self.config_path));
             if pending == current {
                 self.state.update = Some(pending);
                 self.state.update_status = crate::modules::update::UpdateStatus::Done;
-                self.update_done = Some(Instant::now());
+                self.workers.update_done = Some(Instant::now());
             }
         }
         self.remind_update();
@@ -4272,7 +4338,7 @@ impl App {
         if self.state.update.is_some() || !self.config.general.check_updates {
             return;
         }
-        let Some(pending) = self.update_check.pending.clone() else {
+        let Some(pending) = self.workers.update_check.pending.clone() else {
             return;
         };
         if self
@@ -4295,7 +4361,7 @@ impl App {
     fn maybe_check_for_update(&mut self) {
         if !self.config.general.check_updates
             || self.state.update.is_some()
-            || !self.update_check.due(SystemTime::now())
+            || !self.workers.update_check.due(SystemTime::now())
             || idle_for() < UPDATE_IDLE
         {
             return;
@@ -4304,8 +4370,9 @@ impl App {
             return;
         };
         // Recorded first: a failing start is not retried every minute.
-        self.update_check.last = Some(SystemTime::now());
-        self.update_check
+        self.workers.update_check.last = Some(SystemTime::now());
+        self.workers
+            .update_check
             .save(&update_check_path(&self.config_path));
         if let Err(error) = std::process::Command::new(&settings)
             .arg("--update")
@@ -4356,7 +4423,7 @@ impl App {
                 let visible = self.screens[i].dashboard.wanted;
                 self.screens[i].dash_state.select(page, now);
                 if visible && matches!(page, crate::modules::dashboard::Page::Dashboard) {
-                    self.state.usage = self.sampler.sample();
+                    self.state.usage = self.win.sampler.sample();
                 }
                 self.screens[i].dirty = true;
                 if visible {
@@ -4446,7 +4513,7 @@ impl App {
                 self.close_keyboard_drawers();
                 // Give the keyboard back to the app in front, then open the
                 // panel for it.
-                let front = self.previous_front;
+                let front = self.input.previous_front;
                 if front != 0 {
                     shell_launcher::activate(&[front]);
                 }
@@ -4514,9 +4581,9 @@ impl App {
                 };
                 if let Some(farewell) = farewell
                     && self.config.appearance.shutdown_animation
-                    && self.after_overlay.is_none()
+                    && self.input.after_overlay.is_none()
                 {
-                    self.after_overlay = Some(action);
+                    self.input.after_overlay = Some(action);
                     self.state.overlay = Some(Overlay::Bye(Instant::now(), farewell));
                     self.mark_all_dirty();
                     return;
@@ -4554,7 +4621,7 @@ impl App {
             Action::ActivateApp { desktop, windows } => self.activate_app(desktop, &windows),
             Action::StepDesktop(delta) => desktops::step(delta),
             Action::Media(control) => {
-                if let (Some(watch), Some(track)) = (&self.media, &self.state.media) {
+                if let (Some(watch), Some(track)) = (&self.playback.media, &self.state.media) {
                     watch.send(track, control);
                 }
             }
@@ -4568,18 +4635,18 @@ impl App {
                     let Some(song) = song_of(track) else {
                         return;
                     };
-                    let offset = self.lyrics_offsets.entry(song).or_insert(0);
+                    let offset = self.playback.lyrics_offsets.entry(song).or_insert(0);
                     *offset = (*offset + step * 250).clamp(-10_000, 10_000);
                 }
                 self.sync_lyrics();
             }
             Action::ToggleMute => {
-                if let Some(audio) = &mut self.audio {
+                if let Some(audio) = &mut self.playback.audio {
                     let _ = audio.toggle_mute();
                 }
             }
             Action::VolumeStep(delta) => {
-                if let Some(audio) = &mut self.audio
+                if let Some(audio) = &mut self.playback.audio
                     && let Some(volume) = self.state.volume
                 {
                     let step = (self.config.services.audio_increment * 100.0).round() as i32;
@@ -4646,7 +4713,7 @@ impl App {
                 // the app has closed.
                 self.state.tray.retain(|app| app.path != path);
                 self.mark_all_dirty();
-                let tx = self.work_tx.clone();
+                let tx = self.workers.work_tx.clone();
                 let control = self.control.0 as isize;
                 let _ = thread::Builder::new()
                     .name("tray-quit".into())
@@ -4734,22 +4801,23 @@ impl App {
                         device.default = device.id == id;
                     }
                     // A new microphone: the test listens to it instead.
-                    if !is_output && self.mic_test.is_some() {
-                        self.mic_test = Some(kromashell_shell::audio_devices::MicTest::start());
+                    if !is_output && self.playback.mic_test.is_some() {
+                        self.playback.mic_test =
+                            Some(kromashell_shell::audio_devices::MicTest::start());
                     }
                 }
                 // Fresh lists and levels for the new device.
-                self.mixer_asked = None;
+                self.playback.mixer_asked = None;
                 self.request_mixer_refresh(Instant::now());
                 self.show_osd();
                 self.mark_mixer_dirty();
             }
             Action::ToggleMicTest => {
-                self.mic_test = match self.mic_test.take() {
+                self.playback.mic_test = match self.playback.mic_test.take() {
                     Some(_) => None,
                     None => Some(kromashell_shell::audio_devices::MicTest::start()),
                 };
-                self.state.mic_level = self.mic_test.as_ref().map(|_| 0.0);
+                self.state.mic_level = self.playback.mic_test.as_ref().map(|_| 0.0);
                 self.show_osd();
                 self.mark_mixer_dirty();
             }
@@ -4946,7 +5014,7 @@ impl App {
                 }
                 // Fresh levels as it opens; its worker rebuilds the session
                 // cache when the default sound device has changed.
-                self.mixer_asked = None;
+                self.playback.mixer_asked = None;
                 if opened {
                     self.request_mixer_refresh(Instant::now());
                 }
@@ -5042,12 +5110,13 @@ impl App {
                 // "Later": the bubble goes, the update stays pending.
                 let done = self.state.update_status == crate::modules::update::UpdateStatus::Done;
                 if self.state.update.take().is_some() && !done {
-                    self.update_check.snoozed = Some(SystemTime::now() + UPDATE_SNOOZE);
-                    self.update_check
+                    self.workers.update_check.snoozed = Some(SystemTime::now() + UPDATE_SNOOZE);
+                    self.workers
+                        .update_check
                         .save(&update_check_path(&self.config_path));
                 }
                 self.state.update_status = crate::modules::update::UpdateStatus::Offered;
-                self.update_done = None;
+                self.workers.update_done = None;
                 self.mark_all_dirty();
             }
             Action::FocusWindow(hwnd) => shell_launcher::activate(&[hwnd]),
@@ -5064,7 +5133,7 @@ impl App {
                 }
             }
             Action::CreateFolder(name) => {
-                let renaming = self.renaming_folder.take();
+                let renaming = self.input.renaming_folder.take();
                 self.save_config(|c| match renaming.and_then(|k| c.bar.folders.get_mut(k)) {
                     Some(folder) => folder.name = name,
                     None => c.bar.folders.push(kromashell_config::BarFolder {
@@ -5179,7 +5248,7 @@ impl App {
                 if desktop == self.state.desktops.current {
                     shell_launcher::activate(&windows);
                 } else {
-                    self.pending_activation = Some((desktop, windows));
+                    self.input.pending_activation = Some((desktop, windows));
                     desktops::go_to(desktop);
                 }
             }
@@ -5217,8 +5286,8 @@ impl App {
             self.perform(Action::Launch(app.app_id));
         } else if app.windows.is_empty() {
             let now = Instant::now();
-            if !starting(self.app_key_launch.as_ref(), &app.app_id, now) {
-                self.app_key_launch = Some((app.app_id.clone(), now));
+            if !starting(self.input.app_key_launch.as_ref(), &app.app_id, now) {
+                self.input.app_key_launch = Some((app.app_id.clone(), now));
                 self.perform(Action::Launch(app.app_id));
             }
         } else {
@@ -5242,7 +5311,7 @@ impl App {
         if desktop != self.state.desktops.current {
             // Activating a window on another desktop does not always switch
             // there: switch first, then activate when the switch lands.
-            self.pending_activation = Some((desktop, windows.to_vec()));
+            self.input.pending_activation = Some((desktop, windows.to_vec()));
             desktops::go_to(desktop);
             return;
         }
@@ -5265,7 +5334,7 @@ impl App {
     fn set_brightness(&mut self, monitor: isize, value: f32) {
         let value = value.clamp(0.0, 1.0);
         self.state.brightness.insert(monitor, value);
-        if let Some(tx) = &self.brightness_tx {
+        if let Some(tx) = &self.workers.brightness_tx {
             let _ = tx.send((monitor, Some(value)));
         }
         self.mark_all_dirty();
@@ -5280,14 +5349,14 @@ impl App {
         .clamp(0.0, 1.0);
         match drag.slider {
             Slider::Volume => {
-                if let Some(audio) = &mut self.audio {
+                if let Some(audio) = &mut self.playback.audio {
                     let max = self.config.services.max_volume;
                     let _ = audio.set_percent((value * max * 100.0).round() as u8);
                 }
             }
             Slider::Brightness(monitor) => self.set_brightness(monitor, value),
             Slider::MediaSeek => {
-                if let (Some(watch), Some(track)) = (&self.media, &self.state.media) {
+                if let (Some(watch), Some(track)) = (&self.playback.media, &self.state.media) {
                     watch.seek(track, value);
                 }
             }
@@ -5462,7 +5531,7 @@ impl App {
                     .app_tiles
                     .iter()
                     .find(|(tile, _)| tile.contains(lx, ly))
-                    .and_then(|(_, app)| self.pins.iter().position(|p| p.owns(&app.app_id)))
+                    .and_then(|(_, app)| self.win.pins.iter().position(|p| p.owns(&app.app_id)))
                     .map(|index| crate::screen::PinDrag {
                         index,
                         from: (lx, ly),
@@ -5547,8 +5616,8 @@ impl App {
                     }
                     return;
                 }
-                if self.desk_icon_drag.as_ref().is_some_and(|d| d.moved) {
-                    let drag = self.desk_icon_drag.take();
+                if self.desk.icon_drag.as_ref().is_some_and(|d| d.moved) {
+                    let drag = self.desk.icon_drag.take();
                     if let (Some(drop), Some(drag)) = (drop, drag) {
                         self.drop_on_bar(drop, &drag.ids);
                     }
@@ -5558,7 +5627,7 @@ impl App {
                 let screen = &mut self.screens[i];
                 // A pinned app dropped in its new place: the order is kept.
                 if screen.pin_drag.take().is_some_and(|d| d.moving) {
-                    let pins = self.pins.clone();
+                    let pins = self.win.pins.clone();
                     self.store_pins(&pins);
                     return;
                 }
@@ -5657,7 +5726,7 @@ impl App {
                 }
             }
             Event::Deactivated { hwnd } => {
-                if self.keyboard == Some(hwnd) && self.start_replaced.is_none() {
+                if self.input.keyboard == Some(hwnd) && self.input.start_replaced.is_none() {
                     self.close_keyboard_drawers();
                 }
             }
@@ -5671,7 +5740,7 @@ impl App {
                 // SPI_SETWORKAREA: desktop icons follow the free space, and
                 // a reservation Windows dropped is put back.
                 if action == 0x002F {
-                    for desk in &mut self.desks {
+                    for desk in &mut self.desk.desks {
                         desk.dirty = true;
                     }
                     self.repair_reservation();
@@ -5704,15 +5773,15 @@ impl App {
             Event::PointerMoved => {
                 POINTER_PENDING.store(false, Ordering::Release);
                 let now = Instant::now();
-                self.pointer_seen = now;
+                self.input.pointer_seen = now;
                 if self
                     .pointer_polled
                     .is_some_and(|at| now.duration_since(at) < POINTER_EVERY)
                 {
                     // Looked a moment ago: once more shortly, for where it
                     // ends up.
-                    if !self.pointer_timer {
-                        self.pointer_timer = true;
+                    if !self.input.pointer_timer {
+                        self.input.pointer_timer = true;
                         // SAFETY: One-shot timer on our window.
                         unsafe {
                             SetTimer(
@@ -5724,7 +5793,7 @@ impl App {
                         }
                     }
                 } else {
-                    self.pointer_polled = Some(now);
+                    self.input.pointer_polled = Some(now);
                     self.poll_pointer();
                     self.desk_poll();
                 }
@@ -5741,8 +5810,8 @@ impl App {
                 unsafe {
                     let _ = KillTimer(Some(self.control), TIMER_POINTER);
                 }
-                self.pointer_timer = false;
-                self.pointer_polled = Some(Instant::now());
+                self.input.pointer_timer = false;
+                self.input.pointer_polled = Some(Instant::now());
                 self.poll_pointer();
                 self.desk_poll();
             }
@@ -5754,9 +5823,9 @@ impl App {
                         && screen.dash_state.page == crate::modules::dashboard::Page::Dashboard
                 });
                 if dashboard_visible
-                    && now.duration_since(self.dashboard_tick) >= Duration::from_millis(100)
+                    && now.duration_since(self.input.dashboard_tick) >= Duration::from_millis(100)
                 {
-                    self.dashboard_tick = now;
+                    self.input.dashboard_tick = now;
                     for screen in &mut self.screens {
                         if screen.dashboard.wanted
                             && !screen.is_fullscreen
@@ -5768,7 +5837,7 @@ impl App {
                 }
                 // The sound, for the visualizers and the neon frame (the
                 // desktop's widgets redraw on their own while music plays).
-                if let Some(spectrum) = &self.spectrum {
+                if let Some(spectrum) = &self.playback.spectrum {
                     self.state.spectrum = spectrum.frame();
                     // Not behind a full-screen app, where it doesn't show.
                     let dashboard_music = self.screens.iter().any(|screen| {
@@ -5790,9 +5859,10 @@ impl App {
                     });
                     let every = Duration::from_millis(every.into());
                     let centre = self.screens.iter().any(|s| s.session.wanted);
-                    let due = dashboard_music || now.duration_since(self.music_tick) >= every;
+                    let due =
+                        dashboard_music || now.duration_since(self.playback.music_tick) >= every;
                     if due && (neon || bar_music || dashboard_music || centre) {
-                        self.music_tick = now;
+                        self.playback.music_tick = now;
                         for screen in &mut self.screens {
                             let music_page = screen.dashboard.wanted
                                 && matches!(
@@ -5859,8 +5929,8 @@ impl App {
                 self.look_at_corners();
                 // Wallpaper Engine starting or closing, while KromaShell runs:
                 // a look at the process list every few seconds (cheap).
-                if self.engine_checked.elapsed() >= ENGINE_CHECK {
-                    self.engine_checked = Instant::now();
+                if self.wall.engine_checked.elapsed() >= ENGINE_CHECK {
+                    self.wall.engine_checked = Instant::now();
                     let folder = kromashell_shell::wallpaper::engine_showing();
                     if folder.is_some() != self.state.engine {
                         // Nothing is played over it: the user is told.
@@ -5879,10 +5949,10 @@ impl App {
                 // something full-screen is in front.
                 if self.config.desktop.sample_screen
                     && !self.config.desktop.wallpaper
-                    && self.captured_at.elapsed() >= CAPTURE_REFRESH
+                    && self.win.captured_at.elapsed() >= CAPTURE_REFRESH
                     && !full_screen_app()
                 {
-                    self.captured_at = Instant::now();
+                    self.win.captured_at = Instant::now();
                     self.wallpaper_changed(true);
                 }
             }
@@ -5894,7 +5964,7 @@ impl App {
                 self.refresh_desktops();
                 self.see_maximized();
                 self.keep_desks_low();
-                for desk in &mut self.desks {
+                for desk in &mut self.desk.desks {
                     desk.check_covered();
                 }
             }
@@ -5903,7 +5973,7 @@ impl App {
                 unsafe {
                     let _ = KillTimer(Some(self.control), TIMER_WALLPAPER);
                 }
-                let force = std::mem::take(&mut self.wallpaper_forced);
+                let force = std::mem::take(&mut self.wall.forced);
                 self.wallpaper_changed(force);
             }
             Event::Timer(TIMER_APPS) => {
@@ -5921,8 +5991,8 @@ impl App {
                 // and nothing wakes the shell.
                 let phase = avatar_time() % HEARTBEAT;
                 let rests = phase >= HEARTBEAT_STILL;
-                if rests != self.avatar_rests {
-                    self.avatar_rests = rests;
+                if rests != self.input.avatar_rests {
+                    self.input.avatar_rests = rests;
                     let next = if rests {
                         ((HEARTBEAT - phase) * 1000.0) as u32 + 1
                     } else {
@@ -5932,8 +6002,8 @@ impl App {
                     unsafe { SetTimer(Some(self.control), TIMER_AVATAR, next, None) };
                 }
                 // The music draws the bar again anyway.
-                let follows =
-                    self.spectrum.is_some() && (self.config.appearance.neon() || self.bar_music());
+                let follows = self.playback.spectrum.is_some()
+                    && (self.config.appearance.neon() || self.bar_music());
                 if !rests && !follows {
                     for screen in &mut self.screens {
                         if screen.is_fullscreen || screen.bar_state.power.is_none() {
@@ -6017,16 +6087,16 @@ impl App {
                 if hotkeys::super_opens_launcher()
                     && self.config.launcher.enabled
                     && self.config.general.replace_taskbar
-                    && self.start_replaced.is_none()
+                    && self.input.start_replaced.is_none()
                     && windows_panel_in_front()
                 {
-                    self.start_checks = START_CHECKS;
+                    self.input.start_checks = START_CHECKS;
                     self.replace_start_menu();
                 }
                 self.refresh_keyboard();
                 self.refresh_active();
                 self.keep_desks_low();
-                for desk in &mut self.desks {
+                for desk in &mut self.desk.desks {
                     desk.check_covered();
                 }
             }
@@ -6050,7 +6120,7 @@ impl App {
                 self.reserve_space_with(true);
                 // Apps showed their icons to the new Explorer: ahead of it
                 // again, the shell asks them once more.
-                if let Some(host) = &self.tray_host {
+                if let Some(host) = &self.win.tray_host {
                     host.keep_first();
                     host.announce();
                 }
@@ -6161,7 +6231,7 @@ impl App {
         match message {
             WM_AUDIO => {
                 let before = self.state.volume;
-                self.state.volume = self.audio.as_mut().and_then(AudioWatch::volume);
+                self.state.volume = self.playback.audio.as_mut().and_then(AudioWatch::volume);
                 let dragging = self.screens.iter().any(|s| s.drag.is_some());
                 if before.is_some() && before != self.state.volume && !dragging {
                     self.show_osd();
@@ -6169,27 +6239,35 @@ impl App {
             }
             WM_NETWORK => self.state.network = Some(kromashell_shell::status::network()),
             WM_BLUETOOTH => {
-                self.state.bluetooth = self.bluetooth.as_ref().map(bluetooth::Monitor::is_on)
+                self.state.bluetooth = self
+                    .playback
+                    .bluetooth
+                    .as_ref()
+                    .map(bluetooth::Monitor::is_on)
             }
             WM_MEDIA => {
-                self.state.media = self.media.as_ref().and_then(media::Watch::snapshot);
+                self.state.media = self
+                    .playback
+                    .media
+                    .as_ref()
+                    .and_then(media::Watch::snapshot);
                 self.update_ambient();
                 self.sync_lyrics();
             }
             WM_LYRICS => {
-                if let Some(fetcher) = &mut self.lyrics {
+                if let Some(fetcher) = &mut self.playback.lyrics {
                     fetcher.collect();
                 }
                 self.sync_lyrics();
             }
             WM_DESKTOPS => {
-                if let Some(watch) = &mut self.desktops_watch {
+                if let Some(watch) = &mut self.win.desktops_watch {
                     watch.arm();
                 }
                 self.refresh_desktops();
             }
             WM_WALLPAPER => {
-                if let Some(watch) = &mut self.wallpaper_watch {
+                if let Some(watch) = &mut self.wall.watch {
                     watch.arm();
                 }
                 // SAFETY: One-shot timer on our window, restarted by each change.
@@ -6198,19 +6276,19 @@ impl App {
                 }
             }
             WM_ENGINE_WALLPAPER => {
-                if let Some(watch) = &mut self.engine_watch {
+                if let Some(watch) = &mut self.wall.engine_watch {
                     watch.arm();
                 }
                 // Wallpaper Engine's file changed, not Windows' wallpaper:
                 // its stamp would drop the change, so force the re-read.
-                self.wallpaper_forced = true;
+                self.wall.forced = true;
                 // SAFETY: One-shot timer on our window, restarted by each change.
                 unsafe {
                     SetTimer(Some(self.control), TIMER_WALLPAPER, 400, None);
                 }
             }
             WM_APPS => {
-                if let Some(watch) = &mut self.apps_watch {
+                if let Some(watch) = &mut self.win.apps_watch {
                     watch.arm();
                 }
                 // SAFETY: One-shot timer on our window, restarted by each change
@@ -6237,7 +6315,7 @@ impl App {
             WM_SYSTEM_OSD => {
                 // The brightness keys change it behind the shell's back:
                 // read it again (the volume has its own notification).
-                if let Some(tx) = &self.brightness_tx {
+                if let Some(tx) = &self.workers.brightness_tx {
                     for screen in &self.screens {
                         let _ = tx.send((screen.monitor, None));
                     }
@@ -6269,13 +6347,13 @@ impl App {
 
     fn receive_work(&mut self) {
         let now = Instant::now();
-        while let Ok(work) = self.work_rx.try_recv() {
+        while let Ok(work) = self.workers.work_rx.try_recv() {
             match work {
                 Work::Theme(generation, source) => {
-                    if !wallpaper_result_is_current(self.wallpaper_generation, generation) {
+                    if !wallpaper_result_is_current(self.wall.generation, generation) {
                         continue;
                     }
-                    self.wallpaper_source = Some(source);
+                    self.wall.source = Some(source);
                     self.recompute_theme();
                 }
                 Work::Apps(apps, pins, used) => {
@@ -6288,7 +6366,7 @@ impl App {
                 }
                 Work::Pins(pins) => self.set_pins(pins),
                 Work::Wallpaper(generation, image) => {
-                    if !wallpaper_result_is_current(self.wallpaper_generation, generation) {
+                    if !wallpaper_result_is_current(self.wall.generation, generation) {
                         continue;
                     }
                     let next = self.state.wallpaper.as_ref().map_or(0, |(n, _)| n + 1);
@@ -6301,9 +6379,9 @@ impl App {
                         self.drop_old_wallpaper();
                     }
                     self.state.wallpaper = Some((next, Arc::new(image)));
-                    self.rest_at = Some(now + REST_AFTER);
+                    self.input.rest_at = Some(now + REST_AFTER);
                     // The animated one it replaces can go now.
-                    self.wall_reading = None;
+                    self.wall.reading = None;
                     self.sync_live();
                     self.mark_desks_dirty();
                     if self.config.theme.liquid_glass {
@@ -6311,12 +6389,12 @@ impl App {
                     }
                 }
                 Work::Subject(number, image) => {
-                    self.subject_wanted = None;
+                    self.wall.subject_wanted = None;
                     if self.state.wallpaper.as_ref().map(|(n, _)| *n) == Some(number) {
                         self.forget_subject();
                         self.state.subject = Some((number, image.map(Arc::new)));
                         // Looking for it took a lot of memory.
-                        self.rest_at = Some(now + REST_AFTER);
+                        self.input.rest_at = Some(now + REST_AFTER);
                         self.mark_desks_dirty();
                     }
                 }
@@ -6345,8 +6423,13 @@ impl App {
                     }
                 }
                 Work::Pinned(pin) => {
-                    if !self.pins.iter().any(|p| p.id.eq_ignore_ascii_case(&pin.id)) {
-                        let mut pins = self.pins.clone();
+                    if !self
+                        .win
+                        .pins
+                        .iter()
+                        .any(|p| p.id.eq_ignore_ascii_case(&pin.id))
+                    {
+                        let mut pins = self.win.pins.clone();
                         pins.push(pin);
                         self.store_pins(&pins);
                         self.set_pins(pins);
@@ -6371,7 +6454,7 @@ impl App {
                     }
                 }
                 Work::Backdrop(generation, image) => {
-                    if !wallpaper_result_is_current(self.wallpaper_generation, generation) {
+                    if !wallpaper_result_is_current(self.wall.generation, generation) {
                         continue;
                     }
                     let next = self.state.backdrop.as_ref().map_or(0, |(n, _)| n + 1);
@@ -6384,10 +6467,10 @@ impl App {
                 Work::Previews(pictures) => {
                     for (hwnd, picture) in pictures {
                         let Some(picture) = picture else { continue };
-                        self.preview_counter += 1;
+                        self.win.preview_counter += 1;
                         let key = crate::state::image_key(&format!(
                             "preview:{hwnd}:{}",
-                            self.preview_counter
+                            self.win.preview_counter
                         ));
                         if let Some((old, _)) =
                             self.state.previews.insert(hwnd, (key, Arc::new(picture)))
@@ -6481,7 +6564,7 @@ impl App {
                     self.mark_all_dirty();
                 }
                 Work::Mixer(apps) => {
-                    self.mixer_pending = false;
+                    self.playback.mixer_pending = false;
                     let entries: Vec<crate::state::MixerEntry> = apps
                         .into_iter()
                         .map(|app| crate::state::MixerEntry {
@@ -6542,16 +6625,17 @@ impl App {
                     self.state.weather.fetched = Some(Instant::now());
                     match result {
                         Ok(report) => {
-                            self.weather_error_logged = None;
+                            self.playback.weather_error_logged = None;
                             self.state.weather.report = Some(report);
                             self.state.weather.error = None;
                         }
                         Err(error) => {
-                            if self.weather_error_logged.as_deref() != Some(error.as_str()) {
+                            if self.playback.weather_error_logged.as_deref() != Some(error.as_str())
+                            {
                                 kromashell_shell::log::line(&format!(
                                     "weather lookup failed: {error}"
                                 ));
-                                self.weather_error_logged = Some(error.clone());
+                                self.playback.weather_error_logged = Some(error.clone());
                             }
                             self.state.weather.error = Some(error);
                         }
@@ -6594,10 +6678,10 @@ impl App {
                 .iter()
                 .any(|w| w.kind == "visualizer");
         let wanted = playing && shown;
-        if wanted == self.spectrum.is_some() {
+        if wanted == self.playback.spectrum.is_some() {
             return;
         }
-        self.spectrum = wanted.then(kromashell_shell::spectrum::Spectrum::start);
+        self.playback.spectrum = wanted.then(kromashell_shell::spectrum::Spectrum::start);
         if !wanted {
             self.state.spectrum = kromashell_shell::spectrum::Frame::default();
             for screen in &mut self.screens {
@@ -6617,11 +6701,11 @@ impl App {
                 s.launcher.wanted || s.dashboard.wanted || s.session.wanted || s.animating(now)
             });
         if open {
-            self.rest_at = Some(now + REST_AFTER);
-        } else if self.rest_at.is_some_and(|at| now >= at) {
-            self.rest_at = None;
+            self.input.rest_at = Some(now + REST_AFTER);
+        } else if self.input.rest_at.is_some_and(|at| now >= at) {
+            self.input.rest_at = None;
             // A video needs what it has.
-            if self.live.is_none() {
+            if self.wall.live.is_none() {
                 self.gpu.rest();
             }
             kromashell_shell::power::release_heap();
@@ -6736,7 +6820,7 @@ impl App {
                 )
         });
         if resources_visible {
-            let usage = self.sampler.sample();
+            let usage = self.win.sampler.sample();
             if usage != self.state.usage {
                 self.state.usage = usage;
                 for screen in &mut self.screens {
@@ -6767,7 +6851,7 @@ impl App {
         if self.config.general.replace_taskbar && taskbar::needs_visibility_repair() {
             taskbar::take_over();
         }
-        if let Some(host) = &self.tray_host {
+        if let Some(host) = &self.win.tray_host {
             host.keep_first();
         }
         if clock.second == 0 {
@@ -6841,7 +6925,7 @@ impl App {
         let mut wanted_keyboard = false;
         // While something is carried over the bar only the folders open, to
         // take it.
-        let carrying = self.desk_icon_drag.as_ref().is_some_and(|d| d.moved);
+        let carrying = self.desk.icon_drag.as_ref().is_some_and(|d| d.moved);
         for screen in &mut self.screens {
             let t = Tokens::for_scale(config, screen.scale);
             let full_bar = bar::width(t.bar_inner, config.border.thickness, t.padding.small);
@@ -7259,9 +7343,9 @@ impl App {
         let progress = media_dashboard_visible
             || lyrics_on
             || (self.state.media.is_some() && (self.desk_shows_media() || self.lyrics_wanted()));
-        if progress != self.media_progress {
-            self.media_progress = progress;
-            if let Some(media) = &self.media {
+        if progress != self.playback.progress {
+            self.playback.progress = progress;
+            if let Some(media) = &self.playback.media {
                 media.show_progress(progress);
             }
         }
@@ -7329,8 +7413,8 @@ impl App {
         animating |= line_moving && island;
         // The wave moves at its own low rate, only while a song plays.
         let wave = island && self.state.media.as_ref().is_some_and(|t| t.playing);
-        if wave != self.wave_running {
-            self.wave_running = wave;
+        if wave != self.playback.wave_running {
+            self.playback.wave_running = wave;
             // SAFETY: Starts or stops a timer on our own window.
             unsafe {
                 if wave {
@@ -7359,7 +7443,7 @@ impl App {
         // ends; then the session action it was waiting for.
         if let Some(overlay) = self.state.overlay {
             if overlay.done(now) {
-                match self.after_overlay.take() {
+                match self.input.after_overlay.take() {
                     Some(action) => {
                         if let Err(error) = shell_session::run_with_window(action, self.control) {
                             kromashell_shell::log::line(&format!("session action failed: {error}"));
@@ -7399,11 +7483,11 @@ impl App {
             }
         }
         // The microphone test: only while the mixer shows it.
-        if self.mic_test.is_some() && !self.screens.iter().any(|s| s.mixer.wanted) {
-            self.mic_test = None;
+        if self.playback.mic_test.is_some() && !self.screens.iter().any(|s| s.mixer.wanted) {
+            self.playback.mic_test = None;
             self.state.mic_level = None;
         }
-        if let Some(test) = &self.mic_test {
+        if let Some(test) = &self.playback.mic_test {
             self.state.mic_level = Some(test.level());
             for screen in &mut self.screens {
                 if screen.mixer.wanted {
@@ -7423,8 +7507,8 @@ impl App {
         let now = Instant::now();
         let launcher = self.screens.iter().any(|s| s.launcher.wanted);
         let poll = NO_RAW_MOUSE.load(Ordering::Relaxed)
-            || now.duration_since(self.pointer_seen) < POINTER_LINGER
-            || self.spectrum.is_some()
+            || now.duration_since(self.input.pointer_seen) < POINTER_LINGER
+            || self.playback.spectrum.is_some()
             || self.screens.iter().any(|screen| {
                 screen.dashboard.wanted
                     && !screen.is_fullscreen
@@ -7449,19 +7533,24 @@ impl App {
                 .screens
                 .iter()
                 .any(|s| s.drag.is_some() || s.pressed.is_some())
-            || self.desks.iter().any(|d| d.drag.is_some());
+            || self.desk.desks.iter().any(|d| d.drag.is_some());
         let avatar =
             self.state.avatar.is_some() && self.screens.iter().any(|s| s.bar_state.power.is_some());
         for (timer, want, running, every) in [
-            (TIMER_POLL, poll, &mut self.poll_running, 33),
-            (TIMER_AVATAR, avatar, &mut self.avatar_running, AVATAR_EVERY),
+            (TIMER_POLL, poll, &mut self.input.poll_running, 33),
+            (
+                TIMER_AVATAR,
+                avatar,
+                &mut self.input.avatar_running,
+                AVATAR_EVERY,
+            ),
         ] {
             if want == *running {
                 continue;
             }
             *running = want;
             if timer == TIMER_AVATAR {
-                self.avatar_rests = false;
+                self.input.avatar_rests = false;
             }
             // SAFETY: Starts or stops a timer on our own window.
             unsafe {
@@ -7489,7 +7578,7 @@ fn is_windows_arrow(vk: u16, win: bool) -> bool {
 
 impl Drop for App {
     fn drop(&mut self) {
-        for hook in self.win_hooks.drain(..) {
+        for hook in self.win.win_hooks.drain(..) {
             // SAFETY: Removes hooks installed in `install_win_events`.
             unsafe {
                 let _ = UnhookWinEvent(hook);
