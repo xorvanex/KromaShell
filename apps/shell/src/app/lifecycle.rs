@@ -489,6 +489,7 @@ impl App {
         };
         let (work_tx, work_rx) = mpsc::channel();
         let tokens = Tokens::new(&config);
+        let update_check = UpdateCheck::load(&update_check_path(&config_path));
         let mut app = Self {
             gpu,
             control,
@@ -629,7 +630,7 @@ impl App {
                 work_tx,
                 work_rx,
                 brightness_tx: None,
-                update_check: UpdateCheck::load(&update_check_path(&config_path)),
+                update_check,
                 update_done: None,
             },
         };
