@@ -80,22 +80,22 @@ pub(in crate::app) fn settings_dev_server_available() -> bool {
 /// `shell.json` as two lines (Unix seconds, version).
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(in crate::app) struct UpdateCheck {
-    last: Option<SystemTime>,
-    dismissed: Option<String>,
+    pub(in crate::app) last: Option<SystemTime>,
+    pub(in crate::app) dismissed: Option<String>,
     /// A newer version known to be out and not installed yet.
-    pending: Option<String>,
+    pub(in crate::app) pending: Option<String>,
     /// Until when the user put its bubble off ("Later").
-    snoozed: Option<SystemTime>,
+    pub(in crate::app) snoozed: Option<SystemTime>,
 }
 
 impl UpdateCheck {
-    fn load(path: &Path) -> Self {
+    pub(in crate::app) fn load(path: &Path) -> Self {
         std::fs::read_to_string(path)
             .map(|text| Self::parse(&text))
             .unwrap_or_default()
     }
 
-    fn parse(text: &str) -> Self {
+    pub(in crate::app) fn parse(text: &str) -> Self {
         let mut lines = text.lines().map(str::trim);
         let last = lines
             .next()
@@ -120,7 +120,7 @@ impl UpdateCheck {
         }
     }
 
-    fn text(&self) -> String {
+    pub(in crate::app) fn text(&self) -> String {
         let secs = |at: Option<SystemTime>| {
             at.and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok())
                 .map_or(0, |since| since.as_secs())
@@ -134,14 +134,14 @@ impl UpdateCheck {
         )
     }
 
-    fn save(&self, path: &Path) {
+    pub(in crate::app) fn save(&self, path: &Path) {
         if let Err(error) = std::fs::write(path, self.text()) {
             kromashell_shell::log::line(&format!("could not save the update check: {error}"));
         }
     }
 
     /// Whether it is time to look again. A clock set back counts as due.
-    fn due(&self, now: SystemTime) -> bool {
+    pub(in crate::app) fn due(&self, now: SystemTime) -> bool {
         self.last.is_none_or(|last| match now.duration_since(last) {
             Ok(since) => since >= UPDATE_EVERY,
             Err(_) => true,
@@ -273,6 +273,7 @@ impl App {
             return;
         };
         if self
+            .workers
             .update_check
             .snoozed
             .is_some_and(|until| SystemTime::now() < until)

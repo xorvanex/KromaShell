@@ -7,8 +7,6 @@ use crate::app::TIMER_LYRICS;
 use crate::app::handlers::windowing::belongs_to_an_app;
 use crate::app::handlers::windowing::click_at;
 use crate::media;
-use crate::modules::bar;
-use crate::screen;
 use crate::state::LyricsView;
 use kromashell_config::Mode;
 use kromashell_config::Side;
@@ -32,7 +30,6 @@ use windows::Win32::System::Memory::GlobalUnlock;
 use windows::Win32::System::Ole::CF_UNICODETEXT;
 use windows::Win32::UI::WindowsAndMessaging::KillTimer;
 use windows::Win32::UI::WindowsAndMessaging::SetTimer;
-use windows::core::w;
 
 /// What identifies a song for its lyrics; `None` until the player has
 /// reported its length.

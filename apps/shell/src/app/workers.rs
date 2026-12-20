@@ -2,13 +2,10 @@ use crate::app::App;
 use crate::app::REST_AFTER;
 use crate::app::WM_WORKER;
 use crate::app::lifecycle::load_logo;
-use crate::app::lifecycle::monitors;
 use crate::app::lifecycle::wallpaper_result_is_current;
 use crate::render::paint;
-use crate::screen;
 use anyhow::Result;
 use kromashell_shell::icons::IconImage;
-use kromashell_theme::Theme;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -22,7 +19,6 @@ use windows::Win32::Foundation::WPARAM;
 use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
 use windows::Win32::System::Com::COINIT_MULTITHREADED;
 use windows::Win32::System::Com::CoInitializeEx;
-use windows::core::w;
 
 /// Results from background workers.
 pub(in crate::app) enum Work {
@@ -291,6 +287,7 @@ impl App {
             6000
         });
         if self
+            .playback
             .mixer_asked
             .is_some_and(|asked| now.duration_since(asked) < every)
         {

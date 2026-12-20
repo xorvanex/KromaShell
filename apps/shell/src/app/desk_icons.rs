@@ -85,7 +85,8 @@ impl App {
         let rows = (work.h / cell_size.1).floor().max(1.0) as u32;
         let blocked = self.widget_cells(desk, work, cols, rows);
         let saved: Vec<Option<(u32, u32)>> = self
-            .desk_items
+            .desk
+            .items
             .iter()
             .map(|item| {
                 self.config
@@ -97,7 +98,8 @@ impl App {
             .collect();
         let cells = widgets::place_icons(cols, rows, &blocked, &saved);
         let icons = self
-            .desk_items
+            .desk
+            .items
             .iter()
             .zip(cells)
             .filter_map(|(item, cell)| {
@@ -152,7 +154,8 @@ impl App {
             .into_iter()
             .filter_map(|group| {
                 let members: Vec<_> = self
-                    .desk_items
+                    .desk
+                    .items
                     .iter()
                     .filter(|item| desk_group(item, &self.config.desktop.icon_categories) == group)
                     .collect();
@@ -270,6 +273,7 @@ impl App {
                 );
                 let content = g.members.len().div_ceil(g.cols as usize) as f32 * cell.1;
                 let offset = self
+                    .desk
                     .fence_scroll
                     .get(g.group.key())
                     .copied()
@@ -440,7 +444,8 @@ impl App {
     /// under the pointer when grouped.
     pub(super) fn drop_places(&self, i: usize) -> (Vec<Rect>, Vec<Rect>, Option<String>, f32) {
         let Some(drag) = self
-            .desk_icon_drag
+            .desk
+            .icon_drag
             .as_ref()
             .filter(|d| d.moved && d.layer == i)
         else {
@@ -686,7 +691,8 @@ impl App {
         // SAFETY: Reads a system setting.
         let window = std::time::Duration::from_millis(u64::from(unsafe { GetDoubleClickTime() }));
         let double = self
-            .desk_click
+            .desk
+            .click
             .as_ref()
             .is_some_and(|(at, last)| last == id && now.duration_since(*at) <= window);
         if double {
@@ -828,7 +834,8 @@ impl App {
         for id in ids {
             let lower = id.to_lowercase();
             let guessed = self
-                .desk_items
+                .desk
+                .items
                 .iter()
                 .find(|item| item.id == *id)
                 .map(|item| desk_group(item, &std::collections::BTreeMap::new()).key());

@@ -49,11 +49,13 @@ impl App {
     /// Hovers and drops fading, items dragged, a wallpaper fading in.
     fn desk_effects(&self, now: Instant) -> bool {
         let fading = self
-            .desk_hover
+            .desk
+            .hover
             .as_ref()
             .is_some_and(|(_, since)| now.duration_since(*since) < widgets::HOVER_TIME)
             || self
-                .desk_hover_left
+                .desk
+                .hover_left
                 .as_ref()
                 .is_some_and(|(_, since)| now.duration_since(*since) < widgets::HOVER_TIME);
         let dragging = self.desk.icon_drag.as_ref().is_some_and(|d| d.moved)
@@ -151,6 +153,7 @@ impl App {
                 .any(|w| w.kind == "lyrics" && w.style == "beautiful");
         // A video wallpaper plays as smoothly as the screen allows.
         let video = self
+            .wall
             .live
             .as_ref()
             .is_some_and(|l| matches!(l, crate::live_wallpaper::Live::Video(_)) && l.moving());
@@ -251,6 +254,7 @@ impl App {
         // Only the layers drawn now need their items laid out (this runs on
         // every frame of anything, the bar's included).
         let drawn: Vec<bool> = self
+            .desk
             .desks
             .iter()
             .map(|desk| (desk.dirty || desk.tick) && (!desk.covered || desk.raised()))
@@ -273,6 +277,7 @@ impl App {
             return;
         }
         let icon_sets: Vec<(Vec<DeskIcon>, Vec<widgets::Fence>)> = self
+            .desk
             .desks
             .iter()
             .enumerate()
@@ -301,11 +306,13 @@ impl App {
                 .clamp(0.0, 1.0)
         };
         let hover = self
-            .desk_hover
+            .desk
+            .hover
             .as_ref()
             .map(|(id, since)| (id.clone(), fade(since)));
         let hover_left = self
-            .desk_hover_left
+            .desk
+            .hover_left
             .as_ref()
             .map(|(id, since)| (id.clone(), 1.0 - fade(since)));
         let dragged_icon = self.desk.icon_drag.clone().filter(|d| d.moved);

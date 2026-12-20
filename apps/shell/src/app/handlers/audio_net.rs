@@ -9,7 +9,6 @@ use crate::app::handlers::windowing::take_focus;
 use crate::app::workers::MixerJob;
 use crate::app::workers::Work;
 use crate::app::workers::wake;
-use crate::screen;
 use crate::screen::Drag;
 use crate::ui::Slider;
 use kromashell_shell::tracker;

@@ -12,7 +12,6 @@ use crate::app::ipc::update_check_path;
 use crate::app::lifecycle::confirm;
 use crate::app::workers::MixerJob;
 use crate::app::workers::Work;
-use crate::screen;
 use crate::strings;
 use kromashell_config::Mode;
 use kromashell_shell::desktops;

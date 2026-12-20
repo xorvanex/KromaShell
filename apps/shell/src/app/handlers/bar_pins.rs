@@ -5,7 +5,6 @@ use crate::app::handlers::launcher::can_run_as_admin;
 use crate::app::lifecycle::confirm;
 use crate::app::workers::Work;
 use crate::app::workers::wake;
-use crate::screen;
 use crate::screen::BarDrop;
 use crate::strings;
 use crate::ui::HitKind;
@@ -123,6 +122,7 @@ impl App {
     /// it showed, which were the Windows taskbar's.
     pub(in crate::app) fn toggle_pin(&mut self, app_id: &str) {
         if let Some(i) = self
+            .win
             .pins
             .iter()
             .position(|p| p.id.eq_ignore_ascii_case(app_id) || p.owns(app_id))
@@ -149,6 +149,7 @@ impl App {
     /// Pins an app by its id (a launcher entry), unless it already is.
     pub(in crate::app) fn pin_app(&mut self, app_id: &str) {
         let pinned = self
+            .win
             .pins
             .iter()
             .any(|p| p.id.eq_ignore_ascii_case(app_id) || p.owns(app_id));
@@ -267,7 +268,8 @@ impl App {
     pub(in crate::app) fn drag_to_bar(&mut self, i: usize, lx: f32, ly: f32) {
         let side = self.config.bar.side;
         let desk_ids = self
-            .desk_icon_drag
+            .desk
+            .icon_drag
             .as_ref()
             .filter(|d| d.moved)
             .map(|d| d.ids.clone());
@@ -344,6 +346,7 @@ impl App {
     /// unless it already is.
     pub(in crate::app) fn pin_path(&mut self, path: &str) {
         if self
+            .win
             .pins
             .iter()
             .any(|p| p.id.eq_ignore_ascii_case(path) || p.owns(path))
@@ -473,6 +476,7 @@ impl App {
             }
         };
         let pinned = self
+            .win
             .pins
             .iter()
             .any(|p| p.id.eq_ignore_ascii_case(&app_id) || p.owns(&app_id));

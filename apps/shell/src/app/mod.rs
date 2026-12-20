@@ -14,7 +14,6 @@ pub(in crate::app) use handlers::bar_pins::lands;
 pub(crate) use handlers::media::plays_from;
 pub(in crate::app) use handlers::media::{clipboard_text, song_of};
 pub(crate) use handlers::windowing::take_focus;
-pub use ipc::is_known_command;
 pub(in crate::app) use lifecycle::wallpaper_stamp;
 pub(in crate::app) use workers::{Work, wake};
 
@@ -35,7 +34,6 @@ use kromashell_shell::session as shell_session;
 use kromashell_shell::status::AudioWatch;
 use kromashell_shell::status::NetworkWatch;
 use kromashell_shell::sysinfo::Sampler;
-use kromashell_shell::tracker;
 use kromashell_shell::tracker::WindowTracker;
 use kromashell_shell::watch::FileWatch;
 use kromashell_shell::watch::RegistryWatch;
@@ -447,13 +445,14 @@ pub struct App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::actions::Action;
     use crate::app::{
         handlers::{
             audio_net::battery_click_outside,
             events::is_windows_arrow,
             launcher::{can_run_as_admin, starting},
         },
-        ipc::{UpdateCheck, newer},
+        ipc::{UpdateCheck, is_known_command, newer},
         lifecycle::wallpaper_result_is_current,
     };
 

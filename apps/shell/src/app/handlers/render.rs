@@ -15,10 +15,8 @@ use crate::app::handlers::launcher::BarSpot;
 use crate::app::handlers::windowing::mouse_button_held;
 use crate::app::ipc::bubble_reached;
 use crate::hotkeys;
-use crate::media;
 use crate::modules::Edge;
 use crate::modules::bar;
-use crate::screen;
 use crate::state::Clock;
 use crate::tokens::Tokens;
 use kromashell_config::Side;
@@ -34,7 +32,6 @@ use windows::Win32::Foundation::POINT;
 use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 use windows::Win32::UI::WindowsAndMessaging::KillTimer;
 use windows::Win32::UI::WindowsAndMessaging::SetTimer;
-use windows::core::w;
 
 /// The desktop layers, hidden for a capture and shown again when this goes
 /// out of scope - even if the capture panics midway.
@@ -43,7 +40,7 @@ pub(in crate::app) struct HiddenLayers {
 }
 
 impl HiddenLayers {
-    fn hide(layers: Vec<isize>) -> Self {
+    pub(in crate::app) fn hide(layers: Vec<isize>) -> Self {
         use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, ShowWindow};
         for &layer in &layers {
             // SAFETY: Hides our own windows only.
@@ -118,6 +115,7 @@ impl App {
             && !self.state.wifi.scanning
             && self.state.wifi.joining.is_none()
             && self
+                .playback
                 .wifi_scanned
                 .is_none_or(|at| at.elapsed() > Duration::from_secs(15))
         {
@@ -129,6 +127,7 @@ impl App {
             && !self.state.bt_panel.searching
             && self.state.bt_panel.busy.is_none()
             && self
+                .playback
                 .bluetooth_looked
                 .is_none_or(|at| at.elapsed() > Duration::from_secs(20))
         {
@@ -215,6 +214,7 @@ impl App {
             self.maybe_check_for_update();
         }
         if self
+            .workers
             .update_done
             .is_some_and(|since| since.elapsed() >= UPDATE_DONE_SHOWN)
         {
@@ -698,6 +698,7 @@ impl App {
             .is_some_and(|view| crate::modules::lyrics::moving(view, anim_scale, now));
         for screen in &mut self.screens {
             let desk_uncovered = self
+                .desk
                 .desks
                 .iter()
                 .find(|d| d.monitor == screen.monitor)

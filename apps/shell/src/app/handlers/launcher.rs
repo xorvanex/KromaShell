@@ -11,7 +11,6 @@ use crate::app::handlers::windowing::take_focus;
 use crate::app::handlers::windowing::windows_panel_in_front;
 use crate::events::Event;
 use crate::hotkeys;
-use crate::screen;
 use crate::strings;
 use kromashell_shell::desktops;
 use kromashell_shell::launcher as shell_launcher;
@@ -21,7 +20,6 @@ use std::time::Instant;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::KillTimer;
 use windows::Win32::UI::WindowsAndMessaging::SetTimer;
-use windows::core::w;
 
 /// Whether `app_id` was started by Win+number a moment ago and may still be
 /// on its way: `last` is the last one started and when.
@@ -396,6 +394,7 @@ impl App {
         if !self.state.wifi.scanning
             && self.state.wifi.joining.is_none()
             && self
+                .playback
                 .wifi_scanned
                 .is_none_or(|at| at.elapsed() > Duration::from_secs(30))
         {

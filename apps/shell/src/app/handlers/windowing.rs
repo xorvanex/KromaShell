@@ -1,11 +1,9 @@
 use crate::app::App;
-use crate::app::lifecycle::monitors;
 use crate::app::workers::Work;
 use crate::app::workers::wake;
 use crate::bluetooth;
 use crate::media;
 use crate::render::paint;
-use crate::screen;
 use crate::state::ActiveWindow;
 use crate::state::Clock;
 use crate::state::DesktopApp;
@@ -18,9 +16,6 @@ use std::thread;
 use std::time::Instant;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Foundation::POINT;
-use windows::Win32::Foundation::RECT;
-use windows::Win32::Graphics::Gdi::GetMonitorInfoW;
-use windows::Win32::Graphics::Gdi::MONITORINFO;
 use windows::Win32::System::Threading::AttachThreadInput;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
@@ -31,8 +26,6 @@ use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
 use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
-use windows::Win32::UI::WindowsAndMessaging::WS_EX_TOOLWINDOW;
-use windows::core::w;
 
 /// Whether a mouse button is down (its real state).
 pub(in crate::app) fn mouse_button_held() -> bool {
@@ -244,6 +237,7 @@ impl App {
         let mut apps: Vec<Vec<DesktopApp>> = vec![Vec::new(); count];
         for window in self.win.tracker.list_with_workspaces(true) {
             let index = self
+                .win
                 .window_desktops
                 .as_ref()
                 .and_then(|d| d.desktop_of(window.hwnd))
@@ -395,6 +389,7 @@ impl App {
             self.input.last_app = foreground;
         }
         let tracked = self
+            .win
             .tracker
             .list()
             .into_iter()
@@ -423,6 +418,7 @@ impl App {
             UI::WindowsAndMessaging::IsZoomed,
         };
         let monitors: Vec<isize> = self
+            .win
             .tracker
             .list()
             .into_iter()

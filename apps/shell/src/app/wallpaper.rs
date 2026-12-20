@@ -295,7 +295,8 @@ impl App {
         if path.is_empty() {
             // Until the picture that replaces it is read, it stays.
             let waits = self
-                .wall_reading
+                .wall
+                .reading
                 .is_some_and(|since| since.elapsed() < HANDOVER)
                 && self.config.desktop.wallpaper;
             if !waits && self.wall.live.take().is_some() {
@@ -306,6 +307,7 @@ impl App {
         }
         let want = !self.state.engine && !self.desk.desks.is_empty();
         let same = self
+            .wall
             .live
             .as_ref()
             .is_some_and(|l| l.path() == Path::new(&path));
@@ -318,6 +320,7 @@ impl App {
         }
         if self.wall.live.is_none() {
             let side = self
+                .desk
                 .desks
                 .iter()
                 .map(|d| (d.rect.right - d.rect.left).max(d.rect.bottom - d.rect.top))

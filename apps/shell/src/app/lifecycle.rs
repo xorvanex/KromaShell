@@ -48,7 +48,7 @@ use crate::screen::Screen;
 use crate::state::SystemState;
 use crate::strings;
 use crate::tokens::Tokens;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use kromashell_config::Config;
 use kromashell_config::SchemeSource;
 use kromashell_config::Side;
@@ -61,7 +61,6 @@ use kromashell_shell::status::NetworkWatch;
 use kromashell_shell::sysinfo::Sampler;
 use kromashell_shell::system;
 use kromashell_shell::taskbar;
-use kromashell_shell::tracker;
 use kromashell_shell::tracker::WindowTracker;
 use kromashell_shell::watch::RegistryWatch;
 use kromashell_shell::workarea;
@@ -948,6 +947,7 @@ impl App {
         let now = Instant::now();
         if !self.config.general.reserve_space
             || self
+                .win
                 .reservation_repaired
                 .is_some_and(|at| at.elapsed() < Duration::from_secs(1))
             || self.win.reservation_paused.is_some_and(|until| now < until)
@@ -1083,6 +1083,7 @@ impl App {
             .map(|(_, k)| k.as_str())
             .collect();
         let taken = self
+            .win
             .hooks
             .configure(&launcher.hotkey, &self.config.session.hotkey, &keys);
         // Once for each: saving other settings must not repeat it.

@@ -45,7 +45,6 @@ use crate::bluetooth;
 use crate::events::Event;
 use crate::hotkeys;
 use crate::media;
-use crate::screen;
 use crate::screen::BarDrop;
 use crate::screen::Drag;
 use crate::strings;
@@ -390,6 +389,7 @@ impl App {
                 let now = Instant::now();
                 self.input.pointer_seen = now;
                 if self
+                    .input
                     .pointer_polled
                     .is_some_and(|at| now.duration_since(at) < POINTER_EVERY)
                 {
