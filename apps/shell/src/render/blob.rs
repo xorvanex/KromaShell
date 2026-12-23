@@ -263,21 +263,29 @@ pub fn compile(source: &str, entry: PCSTR, target: PCSTR) -> Result<Vec<u8>> {
         let message = errors.map_or_else(String::new, |blob| {
             // SAFETY: The error blob holds an ANSI string of its size.
             unsafe {
-                let bytes = std::slice::from_raw_parts(
-                    blob.GetBufferPointer() as *const u8,
-                    blob.GetBufferSize(),
-                );
-                String::from_utf8_lossy(bytes).into_owned()
+                let ptr = blob.GetBufferPointer() as *const u8;
+                let len = blob.GetBufferSize();
+                if ptr.is_null() || len == 0 {
+                    String::new()
+                } else {
+                    let bytes = std::slice::from_raw_parts(ptr, len);
+                    String::from_utf8_lossy(bytes).into_owned()
+                }
             }
         });
         bail!("shader did not compile: {error} {message}");
     }
     let code = code.context("shader compiler returned nothing")?;
     // SAFETY: The blob holds bytecode of its size.
-    Ok(unsafe {
-        std::slice::from_raw_parts(code.GetBufferPointer() as *const u8, code.GetBufferSize())
-            .to_vec()
-    })
+    let bytes = unsafe {
+        let ptr = code.GetBufferPointer() as *const u8;
+        let len = code.GetBufferSize();
+        if ptr.is_null() || len == 0 {
+            bail!("shader compiler returned an empty buffer");
+        }
+        std::slice::from_raw_parts(ptr, len).to_vec()
+    };
+    Ok(bytes)
 }
 
 impl Pipeline {

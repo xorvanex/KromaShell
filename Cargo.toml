@@ -10,6 +10,7 @@ license = "MIT"
 [workspace.dependencies]
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 thiserror = "2"
 windows = "0.62"
 windows-core = "0.62"
@@ -28,5 +29,5 @@ expect_used = "warn"
 lto = true
 codegen-units = 1
 strip = true
-# Un fallo cierra el proceso sin mÃ¡s: el guardiÃ¡n devuelve la barra de tareas.
+# Abort immediately on panic: the watchdog restores the taskbar and work area.
 panic = "abort"

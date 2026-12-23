@@ -136,6 +136,14 @@ fn halve(t: &Tensor) -> Tensor {
 
 /// `by` times larger, smoothly between the points.
 fn enlarge(t: &Tensor, by: usize) -> Tensor {
+    if by == 0 || t.h == 0 || t.w == 0 {
+        return Tensor {
+            h: t.h,
+            w: t.w,
+            planes: t.planes,
+            data: t.data.clone(),
+        };
+    }
     let (h, w) = (t.h * by, t.w * by);
     let place = |v: usize, size: usize| {
         let p = ((v as f32 + 0.5) / by as f32 - 0.5).clamp(0.0, size as f32 - 1.0);
@@ -162,7 +170,11 @@ fn enlarge(t: &Tensor, by: usize) -> Tensor {
 /// apart) at all of `t`'s, on half of the processor's threads.
 fn convolve(t: &Tensor, kernel: &[f32], bias: &[f32], size: usize, gap: usize) -> Option<Tensor> {
     let planes = bias.len();
-    if !matches!(size, 1 | 3) || kernel.len() != planes * t.planes * size * size {
+    if t.h == 0
+        || t.w == 0
+        || !matches!(size, 1 | 3)
+        || kernel.len() != planes * t.planes * size * size
+    {
         return None;
     }
     // With room for the look to reach past the edges.

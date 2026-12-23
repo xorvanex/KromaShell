@@ -54,11 +54,14 @@
 !macro NSIS_HOOK_POSTUNINSTALL
   ${If} $UpdateMode <> 1
     SetShellVarContext current
-    ; The icon cache is always disposable.
-    RmDir /r "$LOCALAPPDATA\KromaShell"
+    ; Icon cache and logs are disposable; keep user-installed plugins and fonts
+    ; unless the user chooses to remove application data.
+    RmDir /r "$LOCALAPPDATA\KromaShell\icons"
+    Delete "$LOCALAPPDATA\KromaShell\*.log"
     ; Where KromaShell remembers that it starts with Windows.
     DeleteRegKey HKCU "Software\KromaShell"
     ${If} $DeleteAppDataCheckboxState = 1
+      RmDir /r "$LOCALAPPDATA\KromaShell"
       RmDir /r "$APPDATA\KromaShell"
     ${EndIf}
   ${EndIf}

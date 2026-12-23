@@ -92,12 +92,13 @@ pub(in crate::app) fn clipboard_text(owner: HWND) -> Option<String> {
             .ok()
             .and_then(|data| {
                 let block = windows::Win32::Foundation::HGLOBAL(data.0);
+                let max_u16 = windows::Win32::System::Memory::GlobalSize(block) / 2;
                 let source = GlobalLock(block).cast::<u16>();
                 if source.is_null() {
                     return None;
                 }
                 let mut len = 0;
-                while *source.add(len) != 0 {
+                while len < max_u16 && *source.add(len) != 0 {
                     len += 1;
                 }
                 let text = String::from_utf16_lossy(std::slice::from_raw_parts(source, len));
@@ -123,7 +124,11 @@ pub(in crate::app) fn copy_to_clipboard(owner: HWND, text: &str) {
             if !target.is_null() {
                 std::ptr::copy_nonoverlapping(wide.as_ptr(), target, wide.len());
                 let _ = GlobalUnlock(block);
-                let _ = SetClipboardData(u32::from(CF_UNICODETEXT.0), Some(HANDLE(block.0)));
+                if SetClipboardData(u32::from(CF_UNICODETEXT.0), Some(HANDLE(block.0))).is_err() {
+                    let _ = windows::Win32::Foundation::GlobalFree(Some(block));
+                }
+            } else {
+                let _ = windows::Win32::Foundation::GlobalFree(Some(block));
             }
         }
         let _ = CloseClipboard();

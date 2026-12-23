@@ -3,7 +3,7 @@ const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?
   <assemblyIdentity
     type="win32"
     name="KromaShell"
-    version="1.0.0.0"
+    version="@VERSION@"
     processorArchitecture="*"
   />
   <dependency>
@@ -52,7 +52,8 @@ fn main() {
     // Ensure Microsoft.Windows.Common-Controls 6.0.0.0 is declared so shell
     // extensions (like utshellext.dll) find modern exports like LoadIconWithScaleDown
     // (ordinal 381) instead of failing on comctl32 v5 (issue #23).
-    resources.set_manifest(MANIFEST);
+    let version = format!("{}.0", env!("CARGO_PKG_VERSION"));
+    resources.set_manifest(&MANIFEST.replace("@VERSION@", &version));
     if let Err(error) = resources.compile() {
         // The icon and manifest are cosmetic during non-Windows builds or missing rc:
         // a missing resource compiler must not block the build.

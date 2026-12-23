@@ -13,6 +13,7 @@
       "binaries/kromashell"
     ],
     "windows": {
+      "allowDowngrades": false,
       "nsis": {
         "template": "installer/installer.nsi",
         "installerHooks": "installer/hooks.nsh",

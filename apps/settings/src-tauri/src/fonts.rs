@@ -14,13 +14,20 @@ use kromashell_shell::google_fonts::{self, Family};
 static CATALOGUE: Mutex<Option<Vec<Family>>> = Mutex::new(None);
 
 fn with_catalogue<R>(f: impl FnOnce(&[Family]) -> R) -> Result<R, String> {
+    {
+        let cached = CATALOGUE
+            .lock()
+            .map_err(|_| "catalogue unavailable".to_string())?;
+        if let Some(families) = cached.as_deref() {
+            return Ok(f(families));
+        }
+    }
+    let loaded = google_fonts::catalogue()?;
     let mut cached = CATALOGUE
         .lock()
         .map_err(|_| "catalogue unavailable".to_string())?;
-    if cached.is_none() {
-        *cached = Some(google_fonts::catalogue()?);
-    }
-    Ok(f(cached.as_deref().unwrap_or_default()))
+    let families = cached.get_or_insert(loaded);
+    Ok(f(families))
 }
 
 /// Google Fonts families whose name holds `query` (the most used first, at

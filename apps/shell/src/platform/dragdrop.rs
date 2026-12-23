@@ -94,6 +94,9 @@ impl Target_Impl {
     /// What letting go here would do. Never a move: the source would delete
     /// its file.
     fn answer(&self, at: &POINTL, effect: *mut DROPEFFECT) -> bool {
+        if effect.is_null() {
+            return false;
+        }
         let over = self.files.get() && in_zone(self.hwnd, at);
         // SAFETY: OLE hands a valid in-out effect.
         unsafe {

@@ -346,6 +346,9 @@ struct AppBarMsgData32 {
 /// Copies `size` bytes from `src` (in `src_pid`) into a fresh shared-memory
 /// block in `dst_pid`.
 fn clone_shared_into(src: HANDLE, src_pid: u32, size: u32, dst_pid: u32) -> Option<HANDLE> {
+    if src_pid == 0 || dst_pid == 0 || size == 0 {
+        return None;
+    }
     // SAFETY: `src` is a shared-memory handle valid in `src_pid`; unlocked before returning.
     unsafe {
         let ptr = SHLockShared(src, src_pid);
@@ -360,6 +363,9 @@ fn clone_shared_into(src: HANDLE, src_pid: u32, size: u32, dst_pid: u32) -> Opti
 
 /// Copies `size` bytes back from `src` (in `src_pid`) to `dst` (in `dst_pid`).
 fn copy_shared_back(src: HANDLE, src_pid: u32, dst: HANDLE, dst_pid: u32, size: u32) {
+    if src_pid == 0 || dst_pid == 0 || size == 0 {
+        return;
+    }
     // SAFETY: Both handles belong to their stated processes and hold at least `size` bytes.
     unsafe {
         let src_ptr = SHLockShared(src, src_pid);
@@ -534,10 +540,13 @@ unsafe extern "system" fn host_proc(
                     if copy.lpData.is_null() {
                         return None;
                     }
-                    // SAFETY: As above; `cbData` bytes at `lpData`.
-                    let bytes = unsafe {
-                        std::slice::from_raw_parts(copy.lpData.cast::<u8>(), copy.cbData as usize)
-                    };
+                    let len = copy.cbData as usize;
+                    if len == 0 || len > size_of::<TrayData>() {
+                        return None;
+                    }
+                    // SAFETY: As above; `cbData` is non-zero and capped to `size_of::<TrayData>()`.
+                    let bytes =
+                        unsafe { std::slice::from_raw_parts(copy.lpData.cast::<u8>(), len) };
                     parse(bytes).map(|data| apply(&data))
                 });
             let explorer = forward(msg, wparam, lparam);
