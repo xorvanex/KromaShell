@@ -34,36 +34,41 @@ the window underneath.
 ```text
 KromaShell/
 ├── Cargo.toml                 # Workspace manifest, shared deps & lints
+├── CLAUDE.md                  # Concise onboarding & conventions for agents
 ├── docs/
 │   ├── ARCHITECTURE.md        # This document
-│   └── CONVENTIONS.md         # Engineering rules & workflow
+│   ├── CONVENTIONS.md         # Engineering rules, SemVer & workflow
+│   ├── REQUIREMENTS.md        # Functional (RF) & non-functional (RNF) spec
+│   ├── ROADMAP.md             # Post-architecture milestones
+│   └── adr/                   # Architecture Decision Records (MADR)
 ├── crates/
 │   ├── kromashell-core/       # Pure logic (no Windows): motion/, geometry/, search/, content/
 │   ├── kromashell-theme/      # Material You colour schemes (material-colors)
 │   ├── kromashell-config/     # shell.json: schema/, defaults.rs, migrate.rs, store.rs
-│   └── kromashell-shell/      # Windows services grouped by domain (re-exported at root)
+│   └── kromashell-shell/      # Windows & network services (re-exported at root)
 │       ├── windowing/         # appbar, desktops, pins, taskbar, tracker, tray_apps, workarea
 │       ├── programs/          # apps, launcher, names, shell_link, userassist
-│       ├── hardware/          # audio_devices, bluetooth, brightness, keyboard, mixer, power, spectrum, wifi
+│       ├── hardware/          # audio_devices, bluetooth, bluetooth_watch, brightness, keyboard, mixer, power, spectrum, wifi
+│       ├── media/             # mod.rs (SMTC worker), lyrics.rs (HTTP fetcher & cache)
 │       ├── os/                # autostart, log, session, sound, status, sysinfo, system, updates, user, watch
 │       ├── desktop/           # desktop_items, icon_cache, icons, imagery, wallpaper, subject/
-│       └── integrations/      # claude_usage, google_fonts, plugins, user_fonts
+│       └── integrations/      # claude_usage, google_fonts, plugins, user_fonts, weather
 ├── apps/
-│   ├── shell/                 # kromashell.exe (shell runtime, renderer, UI)
+│   ├── shell/                 # kromashell.exe (runtime, D3D11/D2D renderer, UI)
 │   │   └── src/
-│   │       ├── main.rs        # CLI and message loop
-│   │       ├── app.rs + app/  # Central controller (desk, desk_icons, wallpaper)
+│   │       ├── main.rs        # CLI, singleton mutex & message loop
+│   │       ├── app/           # mod.rs, lifecycle, ipc, workers, wallpaper, desk_icons, desk/, handlers/
 │   │       ├── screen.rs + screen/ # Per-monitor layered window, perf, previews
 │   │       ├── runtime/       # actions, events, guard, hotkeys, pace, state
 │   │       ├── platform/      # backdrop, dragdrop, exclusive, flyouts, menu, picker, popup, previews, tray_host
-│   │       ├── services/      # bluetooth, live_wallpaper, lyrics, media, weather
-│   │       ├── data/          # desktop, notes, shelf
-│   │       ├── render/        # blob.rs/hlsl, gel.rs/hlsl, paint.rs, fonts.rs, outline.rs
+│   │       ├── services/      # live_wallpaper.rs (GPU-coupled video/GIF renderer)
+│   │       ├── data/          # desktop.rs (DesktopLayer Win32), notes.rs, shelf.rs
+│   │       ├── render/        # mod.rs, blob.rs/hlsl, gel.rs/hlsl, fonts, outline, paint/
 │   │       ├── ui/            # mod.rs, icons, layout, tokens, strings/{mod,en,es,fr,pt}.rs
-│   │       └── modules/       # bar/, drawers/, popouts/, desktop/, media/, editor/
+│   │       └── modules/       # bar/, drawers/ (incl. launcher/), popouts/, desktop/ (incl. widgets/), media/, editor/
 │   └── settings/              # kromashell-settings.exe (Tauri 2 + React 19 + TypeScript)
-│       ├── src/               # App.tsx, sections/, controls, plugins, wallpapers, i18n/
-│       └── src-tauri/         # Tauri commands (main, fonts, plugins, wallpapers) + NSIS installer
+│       ├── src/               # App.tsx, sections/ (12), components/ (9), lib/ (6), styles/ (8), i18n/ (8 locales)
+│       └── src-tauri/         # main.rs, fonts.rs, plugins.rs, wallpapers.rs, installer/ (NSIS)
 ├── assets/                    # brand/, fonts/, models/u2netp.onnx, screenshots/, media-fallback.png
 └── scripts/                   # Installer build, Defender verification, measurement & asset tools
 ```
@@ -74,7 +79,7 @@ KromaShell/
 flowchart TD
     shell["apps/shell (kromashell.exe)"]
     settings_tauri["apps/settings/src-tauri (kromashell-settings.exe)"]
-    settings_ui["apps/settings/src (React/TS)"]
+    settings_ui["apps/settings/src (React 19 + TS)"]
     ks_shell["crates/kromashell-shell"]
     ks_config["crates/kromashell-config"]
     ks_theme["crates/kromashell-theme"]
@@ -84,10 +89,52 @@ flowchart TD
     shell --> ks_theme
     shell --> ks_config
     shell --> ks_shell
+    ks_shell --> ks_core
     settings_tauri --> ks_config
     settings_tauri --> ks_theme
     settings_tauri --> ks_shell
     settings_ui -->|"Tauri IPC"| settings_tauri
+```
+
+`kromashell-core`, `kromashell-theme`, and `kromashell-config` remain
+Windows-free so unit tests run independently of Win32. `kromashell-shell`
+depends downward on `kromashell-core` (for `media/lyrics.rs` parsing and
+scoring), while keeping zero dependency on `kromashell-config`.
+
+## Runtime flows
+
+### Event-driven loop and rendering
+
+```mermaid
+flowchart LR
+    win32["Win32 wndproc / hooks / workers"] --> queue["Event queue (runtime/events.rs)"]
+    queue --> loop["Main loop (main.rs)"]
+    loop --> state["App handlers (app/handlers/*)"]
+    state --> dirty{"Dirty or animating?"}
+    dirty -->|"Yes"| render["D3D11 / D2D / HLSL (render/, screen.rs)"]
+    dirty -->|"No"| sleep["WaitMessage"]
+    render --> sleep
+```
+
+### Configuration & Settings IPC
+
+```mermaid
+flowchart LR
+    ui["Settings UI (React 19)"] -->|"Tauri invoke"| tauri["src-tauri commands"]
+    tauri -->|"atomic patch / save"| cfg["%APPDATA%/KromaShell/shell.json"]
+    cfg -->|"file watcher / WM_COPYDATA"| shell["kromashell.exe"]
+    shell -->|"live Material You roles"| ui
+```
+
+### Signed release & updater flow
+
+```mermaid
+flowchart LR
+    tag["git tag vX.Y.Z"] --> ci["ci.yml (fmt, clippy, test, settings)"]
+    ci --> build["build-installer.ps1 + minisign"]
+    build --> defender["Assert-ReleaseAntivirus.ps1"]
+    defender --> rel["GitHub Release + latest.json"]
+    rel --> updater["Tauri updater (pubkey verified)"]
 ```
 
 ## Key mechanisms in `apps/shell`
@@ -106,11 +153,46 @@ flowchart TD
   without periodic polling.
 - **Custom desktop (`data/desktop.rs`, `modules/desktop/`)** — GPU-rendered
   desktop layer with synced icons, category boxes, drag-and-drop into folders,
-  widgets (clock, music/drip, lyrics, calendar, notes, meters, Claude Code
-  usage), and an interactive inspector.
+  widgets (`widgets/`), Star Play/Game Over overlays (`editor/overlay.rs`), and
+  an interactive inspector.
 - **Live glass (`render/blob.hlsl`, `render/gel.hlsl`)** — Direct3D 11 +
   DirectComposition swap chain per screen with live background refraction and
   rounded clipping for maximized windows.
+
+## Caelestia module status
+
+| Module | Status | Notes |
+| --- | --- | --- |
+| Frame & vertical bar | Done | Left/right/top/bottom edges, workspaces, pins, tray bubble, clock, weather item, status |
+| Dashboard | Done | Clock, calendar, weather summary + full 7-day view, meters, media card |
+| Launcher | Done | Fuzzy app search, icons, `>` commands, inline calculator |
+| Session & OSD | Done | Power actions, Star Play/Game Over overlays, volume/brightness sliders (DDC/CI) |
+| Control centre & popouts | Done | Wi-Fi, Bluetooth, battery, keyboard layout, per-app mixer, update notice |
+| Material You & liquid glass | Done | Wallpaper/accent/custom seed, 9 variants, dark/light, live refraction shaders |
+| Custom desktop & widgets | Done | Synced icons, categories, folders with undo, clock/music/drip/lyrics/notes/meters/Claude |
+| Settings app | Done | Tauri 2 + React 19, `Ctrl+K` search, live colour preview, 8 locales, updater |
+| Lock screen / notifications center | Planned | Tracked in [ROADMAP.md](ROADMAP.md) |
+
+## IPC
+
+Send commands to a running shell via `kromashell shell <command>` (validated in
+`apps/shell/src/app/ipc.rs`):
+
+| Command | Effect |
+| --- | --- |
+| `drawers close` | Close all open drawers |
+| `drawers toggle\|open\|close <launcher\|session\|dashboard\|wifi\|bluetooth\|battery>` | Control a drawer or popout |
+| `launcher\|session\|dashboard\|wifi\|bluetooth\|battery toggle\|open\|close` | Shorthand for the same |
+| `workspace <id>` | Switch virtual desktop |
+| `osd show\|mixer` | Show volume/brightness OSD or mixer |
+| `mpris playPause\|next\|previous` | Control active media session |
+| `lyrics toggle` | Toggle the synced lyrics island |
+| `desktop edit on\|off` | Enter or exit desktop widget editor mode |
+| `wallpaper set <path>` | Change the wallpaper |
+| `scheme variant\|mode <value>` | Switch Material You variant or dark/light mode |
+| `apps reload` / `reload` | Reload app catalogue or configuration |
+| `quit` | Close the running shell cleanly |
+| `update available\|progress <value>` / `update installing\|failed` | Update banner state (sent by Settings) |
 
 ## Configuration
 
@@ -118,40 +200,9 @@ flowchart TD
 `KROMASHELL_CONFIG` environment variable to test safely without modifying your
 main configuration.
 
-```json
-{
-  "border": { "thickness": 10, "rounding": 25, "smoothing": 20 },
-  "theme": { "source": "wallpaper", "mode": "dark", "variant": "tonalSpot" },
-  "bar": { "persistent": true, "clock": { "showDate": true } },
-  "launcher": { "hotkey": "super", "shortcuts": { "wallpaper": "ctrl+shift+w", "next": "ctrl+alt+n" } },
-  "general": { "replaceTaskbar": true, "reserveSpace": true }
-}
-```
+## Recovery & rollback
 
-Local runtime state and logs live in `%LOCALAPPDATA%\KromaShell`
-(`kromashell.log`). Autostart and update state use `HKCU\Software\KromaShell`.
-
-## IPC
-
-```powershell
-kromashell shell drawers toggle launcher   # or dashboard, session
-kromashell shell drawers close
-kromashell shell scheme variant vibrant
-kromashell shell scheme mode light
-kromashell shell wallpaper set C:\path\to\image.jpg
-kromashell shell mpris playPause           # next, previous
-kromashell shell workspace 3
-kromashell shell reload
-kromashell --quit
-```
-
-## Updates & releases
-
-Tagging a commit with `v*` matching `Cargo.toml` triggers
-`.github/workflows/release.yml`, which runs CI, builds and signs the NSIS
-installer with Tauri minisign (`TAURI_SIGNING_PRIVATE_KEY`), scans the binaries
-with Microsoft Defender, and publishes `KromaShell_<ver>_x64-setup.exe`,
-`KromaShell-Setup.exe`, `.sig`, and `latest.json` to GitHub Releases. Installed
-copies poll `https://github.com/xorvanex/KromaShell/releases/latest/download/latest.json`
-and verify signatures against the embedded public key in
-`apps/settings/src-tauri/tauri.conf.json`.
+- **Taskbar or work area stuck after exit:** run `kromashell --restore` (reads saved originals from `%LOCALAPPDATA%\KromaShell`).
+- **Frozen shell process:** run `kromashell --recover` to replace it cleanly.
+- **Bad release update:** download the previous signed installer (`KromaShell_<ver>_x64-setup.exe`) from GitHub Releases and install over the current version; user settings in `%APPDATA%\KromaShell` are preserved.
+- **Safe test run:** launch with `KROMASHELL_CONFIG=$env:TEMP\shell.json` and `replaceTaskbar: false, reserveSpace: false`.

@@ -14,7 +14,7 @@ Rules that keep KromaShell readable, modular, and safe to change as it grows.
 | Settings UI (React/TS) & Tauri commands | `apps/settings` | Backend only |
 
 - Do not add `windows` dependencies to `kromashell-core`, `kromashell-theme`, or `kromashell-config`.
-- New OS/network services belong in `crates/kromashell-shell`, not in `apps/shell`.
+- New OS/network services belong in `crates/kromashell-shell`, not in `apps/shell` (exception: `apps/shell/src/services/live_wallpaper.rs`, which renders video/GIF frames directly onto the D3D11/D2D `Gpu` and `Painter`).
 
 ## 2. Module & file discipline
 
@@ -39,8 +39,8 @@ Rules:
 
 - Use short-lived branches (`refactor/...`, `feat/...`, `fix/...`) for multi-file changes or parallel work.
 - Atomic commits with Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:`, `chore:`, `style:`).
-- `.github/workflows/ci.yml` is **manual only** (`workflow_dispatch`). Run `cargo fmt --all --check` locally before committing, and trigger `gh workflow run ci.yml --ref <branch>` at the end of a refactor phase or before merging big changes.
-- `.github/workflows/release.yml` runs on version tags (`v*`) matching `Cargo.toml`. Update `apps/settings/package.json` and add a bilingual `## [x.y.z]` section in `CHANGELOG.md` before tagging.
+- `.github/workflows/ci.yml` is **manual only** (`workflow_dispatch`, plus `workflow_call` for `release.yml`). Run `cargo fmt --all --check` locally before committing, and trigger `gh workflow run ci.yml --ref <branch>` at the end of a refactor phase or before merging big changes.
+- `.github/workflows/release.yml` runs on version tags (`v*`) matching `Cargo.toml` (and supports manual `workflow_dispatch` test builds without publishing). Update `apps/settings/package.json`, `apps/shell/build.rs`, and add a bilingual `## [x.y.z]` section in `CHANGELOG.md` before tagging.
 - Follow **SemVer (`MAJOR.MINOR.PATCH`)** based on change size:
   - **Patch (`1.1.x`):** small fixes, minor tweaks, stability/internal improvements, or published refactors with no new user-facing features.
   - **Minor (`1.x.0`):** new features or medium improvements compatible with existing config/plugins.

@@ -60,9 +60,7 @@ than its code.
 - **Material You.** The whole shell is coloured from the wallpaper (or
   Windows' accent colour, or a colour you pick), in nine scheme variants,
   dark or light, and recolours when the wallpaper changes.
-- **Settings app** styled after Caelestia's Nexus, in eight languages, with a
-  live preview of the colours. Changes apply immediately; `shell.json` can
-  also be edited by hand.
+- **Settings app** styled after Caelestia's Nexus, in **8 languages** (the shell UI itself ships **4 languages**: English, Spanish, French, and Portuguese, falling back to English), with a live preview of the colours. Changes apply immediately; `shell.json` can also be edited by hand.
 - **Scriptable CLI:** `kromashell shell drawers toggle launcher`, `kromashell shell scheme
   variant vibrant`, `kromashell shell wallpaper set <file>`… (see
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#ipc)).
@@ -186,13 +184,14 @@ cd apps\settings; pnpm test; pnpm build
 | `crates/kromashell-shell` | Windows services |
 | `assets/fonts` | Rubik, a Material Symbols Rounded subset (`scripts/subset-icons.py`) and Faith Collapsing |
 | `assets/models` | U²-Net's light version, which finds the wallpaper's subject for the depth clock |
+| `docs` | [ARCHITECTURE.md](docs/ARCHITECTURE.md), [CONVENTIONS.md](docs/CONVENTIONS.md), [REQUIREMENTS.md](docs/REQUIREMENTS.md), [ROADMAP.md](docs/ROADMAP.md), and `adr/` |
 
 ---
 
 ## Privacy
 
-KromaShell collects no data and has no telemetry. It makes three optional
-network request paths:
+KromaShell collects no data and has no telemetry. Network requests are only
+made by optional, user-triggered features:
 
 - **Update check:** Settings asks GitHub Releases for a newer version when it
   opens (turn it off in Settings → General → *Check for updates*).
@@ -202,10 +201,14 @@ network request paths:
   [Unison](https://betterlyrics.org) and
   [Better Lyrics API](https://github.com/better-lyrics/api) to find its
   synced lyrics, word by word when one of them has them.
-- **Weather:** The weather panel makes an IP-based location request to `ipapi.co`
-  and asks Open-Meteo for the current conditions and forecast. It runs while
-  the dashboard (which shows the weather summary) or the bar's weather item
-  (off by default) is open.
+- **Weather:** When no location is configured, the weather lookup requests an
+  IP-based location from `ipapi.co` / `ipinfo.io` and asks Open-Meteo for the
+  current conditions and 7-day forecast. It runs while the dashboard (which
+  shows the weather summary) or the bar's weather item (off by default) is open.
+- **Google Fonts:** Searching or installing fonts in Settings queries
+  `fonts.googleapis.com` / Google Fonts assets and caches the catalogue locally.
+- **Plugins:** Adding or installing plugins in Settings queries GitHub Releases
+  and downloads binaries from the repository you choose.
 
 ---
 

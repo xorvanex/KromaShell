@@ -58,9 +58,11 @@ código.
 - **Material You.** Toda la shell toma sus colores del fondo de pantalla (o
   del color de énfasis de Windows, o uno que elijas), en nueve variantes,
   oscura o clara, y se recolorea al cambiar el fondo.
-- **App de Configuración** al estilo de Nexus de Caelestia, en ocho idiomas,
-  con vista previa en vivo de los colores. Los cambios se aplican al momento;
-  `shell.json` también se puede editar a mano.
+- **App de Configuración** al estilo de Nexus de Caelestia, en **8 idiomas**
+  (la UI de la shell incluye **4 idiomas**: inglés, español, francés y
+  portugués, con respaldo en inglés), con vista previa en vivo de los colores.
+  Los cambios se aplican al momento; `shell.json` también se puede editar a
+  mano.
 - **Programable:** `kromashell shell drawers toggle launcher`, `kromashell shell
   scheme variant vibrant`, `kromashell shell wallpaper set <archivo>`… (ver
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#ipc)).
@@ -99,9 +101,9 @@ la GPU justo delante del fondo de pantalla. Actívalo en Configuración →
   vinilo, póster, píldora, con aleatorio, repetir y los colores de la
   carátula), letra, calendario, notas, medidores del sistema y tu uso de
   Claude Code (leído en local desde `~/.claude`, no se envía nada).
-- **Letras Beautiful.** Letras sincronizadas que se deslizan como en Apple
-  Music: cada palabra se llena de luz al cantarla, las líneas de alrededor se
-  desenfocan y tres puntos respiran en las pausas. También en la isla, y seis
+- **Letras sincronizadas.** Letras palabra por palabra que se deslizan como en
+  Apple Music: cada palabra se llena de luz al cantarla, las líneas de alrededor
+  se desenfocan y tres puntos respiran en las pausas. También en la isla, y seis
   estilos más (karaoke, pop, onda, neón, máquina de escribir, líneas).
 - **Un editor.** Pulsa *Editar escritorio* y cada widget tiene un inspector:
   estilo, color (los del tema o los tuyos), fondo (vidrio, vidrio líquido,
@@ -167,23 +169,51 @@ pnpm install
 pnpm tauri dev
 ```
 
+### Pruebas y verificaciones
+
+```powershell
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cd apps\settings; pnpm test; pnpm build
+```
+
+## Estructura del proyecto
+
+| Ruta | Propósito |
+|---|---|
+| `apps/shell` | La shell (`kromashell.exe`) |
+| `apps/settings` | App de configuración Tauri (`kromashell-settings.exe`) |
+| `crates/kromashell-core` | Lógica independiente de plataforma (movimiento, geometría, SDF, búsqueda, letras) |
+| `crates/kromashell-theme` | Esquemas de color Material You |
+| `crates/kromashell-config` | Esquema y persistencia atómica de `shell.json` |
+| `crates/kromashell-shell` | Servicios de Windows y red |
+| `assets/fonts` | Rubik, subconjunto de Material Symbols Rounded (`scripts/subset-icons.py`) y Faith Collapsing |
+| `assets/models` | Versión ligera de U²-Net para el reloj con profundidad |
+| `docs` | [ARCHITECTURE.md](docs/ARCHITECTURE.md), [CONVENTIONS.md](docs/CONVENTIONS.md), [REQUIREMENTS.md](docs/REQUIREMENTS.md), [ROADMAP.md](docs/ROADMAP.md) y `adr/` |
+
 ## Privacidad
 
-KromaShell no recoge datos ni tiene telemetría. Tiene tres tipos de peticiones
-de red, todas opcionales:
+KromaShell no recoge datos ni tiene telemetría. Solo realiza peticiones de red
+en funciones opcionales activadas por el usuario:
 
-- Configuración consulta GitHub Releases por una versión nueva al abrirse (se
-  desactiva en Configuración → General → *Buscar actualizaciones*).
-- Con la isla de letras activada (apagada por defecto; botón de la nota en la
-  tarjeta de música del panel), el título, el artista, el álbum y la duración
-  de la canción que suena se envían a [lrclib.net](https://lrclib.net), a
-  [Unison](https://betterlyrics.org) y a la
+- **Buscar actualizaciones:** Configuración consulta GitHub Releases por una
+  versión nueva al abrirse (se desactiva en Configuración → General → *Buscar
+  actualizaciones*).
+- **Letras sincronizadas:** Con la isla de letras activada (apagada por
+  defecto; botón de la nota en la tarjeta de música del panel), el título, el
+  artista, el álbum y la duración de la canción que suena se envían a
+  [lrclib.net](https://lrclib.net), a [Unison](https://betterlyrics.org) y a la
   [API de Better Lyrics](https://github.com/better-lyrics/api) para buscar su
   letra sincronizada, palabra por palabra cuando alguno la tiene.
-- El panel del tiempo hace una petición de ubicación por IP a `ipapi.co` y
-  pide a Open-Meteo las condiciones y el pronóstico. Solo ocurre mientras el
-  panel (que muestra el resumen del tiempo) o el elemento del tiempo de la
-  barra (apagado por defecto) están activos.
+- **Clima:** Si no configuras una ubicación, consulta la ubicación por IP en
+  `ipapi.co` / `ipinfo.io` y pide a Open-Meteo las condiciones y el pronóstico
+  de 7 días. Solo ocurre mientras el panel (resumen del tiempo) o el elemento
+  del tiempo de la barra (apagado por defecto) están activos.
+- **Google Fonts:** Buscar o instalar fuentes en Configuración consulta
+  `fonts.googleapis.com` y guarda el catálogo en caché local.
+- **Plugins:** Añadir o instalar plugins en Configuración consulta GitHub
+  Releases y descarga binarios del repositorio que elijas.
 
 ## Créditos
 
@@ -198,7 +228,8 @@ Fuentes: [Rubik](https://fonts.google.com/specimen/Rubik)
 (OFL), [Material Symbols](https://fonts.google.com/icons) (Apache 2.0) y
 Faith Collapsing de nihilschiz (gratuita, no se vende; sus condiciones están
 en `assets/fonts/FaithCollapsing-READ-ME.txt`).
-Ciencia del color: [material-colors](https://crates.io/crates/material-colors).
+Ciencia del color: [material-colors](https://crates.io/crates/material-colors) (MIT/Apache 2.0).
+Reloj con profundidad: [U²-Net](https://github.com/xuebinqin/U-2-Net) (Apache 2.0), ejecutado localmente en el equipo.
 
 ## Licencia
 

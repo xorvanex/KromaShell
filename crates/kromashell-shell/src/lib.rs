@@ -1,8 +1,8 @@
 //! Windows services the shell draws: windows and apps, audio, network,
 //! power, virtual desktops, session actions and the taskbar it replaces.
 //!
-//! Modules are grouped by domain (`windowing`, `programs`, `hardware`, `os`,
-//! `desktop`, `integrations`) and re-exported at the crate root so existing
+//! Modules are grouped by domain (`windowing`, `programs`, `hardware`, `media`,
+//! `os`, `desktop`, `integrations`) and re-exported at the crate root so existing
 //! call sites keep working while imports migrate gradually.
 
 pub mod desktop;
