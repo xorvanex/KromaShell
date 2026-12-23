@@ -529,8 +529,13 @@ mod tests {
 
     #[test]
     fn digests_are_sha256() {
+        let path =
+            std::env::temp_dir().join(format!("kromashell-sha256-{}.bin", std::process::id()));
+        let _ = fs::write(&path, b"abc");
+        let got = sha256_file(&path);
+        let _ = fs::remove_file(&path);
         assert_eq!(
-            sha256(b"abc").as_deref(),
+            got.as_deref(),
             Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
         );
     }
