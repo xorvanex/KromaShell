@@ -29,12 +29,12 @@ mod services;
 mod ui;
 
 pub use data::{desktop, notes, shelf};
-pub use kromashell_shell::{bluetooth_watch as bluetooth, media};
+pub use kromashell_shell::{bluetooth_watch as bluetooth, lyrics, media, weather};
 pub use platform::{
     backdrop, dragdrop, exclusive, flyouts, menu, picker, popup, previews, tray_host,
 };
 pub use runtime::{actions, events, guard, hotkeys, pace, state};
-pub use services::{live_wallpaper, lyrics, weather};
+pub use services::live_wallpaper;
 pub use ui::{icons, layout, strings, tokens};
 
 use std::{

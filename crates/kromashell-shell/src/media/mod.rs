@@ -1,6 +1,8 @@
 //! Windows media sessions are read on a dedicated MTA worker. Event callbacks
 //! only mark the state dirty and wake the worker, even during bursts.
 
+pub mod lyrics;
+
 use crate::{icons::IconImage, imagery};
 use std::{
     sync::{

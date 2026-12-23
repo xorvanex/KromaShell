@@ -562,7 +562,11 @@ impl App {
                 _network: NetworkWatch::new(control.0 as isize, WM_NETWORK),
                 bluetooth: bluetooth::Monitor::new(control.0 as isize, WM_BLUETOOTH).ok(),
                 media: media::Watch::start(control, WM_MEDIA),
-                lyrics: crate::lyrics::Fetcher::start(control, WM_LYRICS),
+                lyrics: crate::lyrics::Fetcher::start(
+                    control,
+                    WM_LYRICS,
+                    kromashell_config::data_dir().join("lyrics.json"),
+                ),
                 lyrics_offsets: std::collections::HashMap::new(),
                 wave_running: false,
                 spectrum: None,

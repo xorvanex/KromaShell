@@ -349,7 +349,7 @@ fn hourly(json: &Value, now: &str) -> Vec<Hour> {
 }
 
 fn get_json(host: &str, path: &str) -> Result<Value, String> {
-    let bytes = crate::lyrics::get_with_timeout(host, path, 5000)
+    let bytes = crate::media::lyrics::get_with_timeout(host, path, 5000)
         .map_err(|_| format!("could not reach {host}"))?
         .ok_or_else(|| format!("{host} returned no weather data"))?;
     serde_json::from_slice(&bytes).map_err(|error| format!("invalid weather response: {error}"))

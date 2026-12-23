@@ -93,11 +93,12 @@ pub struct Fetcher {
     cache: HashMap<Song, Known>,
     pending: Option<Song>,
     chosen: Chosen,
+    choices_path: std::path::PathBuf,
 }
 
 impl Fetcher {
     /// Starts the worker; it posts `message` to `hwnd` when a lookup ends.
-    pub fn start(hwnd: HWND, message: u32) -> Option<Self> {
+    pub fn start(hwnd: HWND, message: u32, choices_path: std::path::PathBuf) -> Option<Self> {
         let (requests, inbox) = mpsc::sync_channel(1);
         let results = Arc::new(Mutex::new(Vec::new()));
         let window = hwnd.0 as isize;
@@ -113,7 +114,8 @@ impl Fetcher {
             results,
             cache: HashMap::new(),
             pending: None,
-            chosen: Chosen::load(),
+            chosen: Chosen::load(&choices_path),
+            choices_path,
         })
     }
 
@@ -163,7 +165,7 @@ impl Fetcher {
     /// preferred one (`None`).
     pub fn choose(&mut self, song: &Song, source: Option<usize>) {
         self.chosen.set(song, source);
-        self.chosen.save();
+        self.chosen.save(&self.choices_path);
     }
 
     /// Takes every finished lookup: found or not found go into the cache;
@@ -192,7 +194,7 @@ impl Fetcher {
                         versions.sort_by_key(|version| version.source);
                     }
                     if versions.is_empty() {
-                        kromashell_shell::log::line(&format!(
+                        crate::log::line(&format!(
                             "lyrics: no synced lyrics for \"{}\" by {}",
                             song.title, song.artist
                         ));
@@ -200,7 +202,7 @@ impl Fetcher {
                     let auto = best(&versions);
                     self.cache.insert(song, Known { versions, auto });
                 }
-                Err(()) => kromashell_shell::log::line(&format!(
+                Err(()) => crate::log::line(&format!(
                     "lyrics: lookup failed for \"{}\" by {}; will try again",
                     song.title, song.artist
                 )),
@@ -229,28 +231,23 @@ const CHOICES: usize = 500;
 struct Chosen(Vec<(String, String, String)>);
 
 impl Chosen {
-    fn path() -> std::path::PathBuf {
-        kromashell_config::data_dir().join("lyrics.json")
-    }
-
-    fn load() -> Self {
-        std::fs::read(Self::path())
+    fn load(path: &std::path::Path) -> Self {
+        std::fs::read(path)
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .map(Self)
             .unwrap_or_default()
     }
 
-    fn save(&self) {
-        let path = Self::path();
+    fn save(&self, path: &std::path::Path) {
         if let Some(folder) = path.parent() {
             let _ = std::fs::create_dir_all(folder);
         }
         let written = serde_json::to_vec(&self.0)
             .map_err(std::io::Error::other)
-            .and_then(|json| std::fs::write(&path, json));
+            .and_then(|json| std::fs::write(path, json));
         if let Err(error) = written {
-            kromashell_shell::log::line(&format!("lyrics: choice not saved: {error}"));
+            crate::log::line(&format!("lyrics: choice not saved: {error}"));
         }
     }
 
