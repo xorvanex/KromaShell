@@ -41,6 +41,11 @@ Rules:
 - Atomic commits with Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:`, `chore:`, `style:`).
 - `.github/workflows/ci.yml` is **manual only** (`workflow_dispatch`). Run `cargo fmt --all --check` locally before committing, and trigger `gh workflow run ci.yml --ref <branch>` at the end of a refactor phase or before merging big changes.
 - `.github/workflows/release.yml` runs on version tags (`v*`) matching `Cargo.toml`. Update `apps/settings/package.json` and add a bilingual `## [x.y.z]` section in `CHANGELOG.md` before tagging.
+- Follow **SemVer (`MAJOR.MINOR.PATCH`)** based on change size:
+  - **Patch (`1.1.x`):** small fixes, minor tweaks, stability/internal improvements, or published refactors with no new user-facing features.
+  - **Minor (`1.x.0`):** new features or medium improvements compatible with existing config/plugins.
+  - **Major (`x.0.0`):** large architectural shifts or breaking changes to config/plugins/compatibility.
+  - Pure structural refactors do not require a release on their own; bump when delivering user-visible fixes or features.
 - Do not modify `LICENSE` (required MIT notice) and never commit signing keys (`~/.tauri/*.key`).
 
 ## 5. Branding & paths
