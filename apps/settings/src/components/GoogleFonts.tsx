@@ -30,12 +30,13 @@ export function GoogleFonts({ t, onUse }: { t: GoogleFontsTexts; onUse: (family:
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let alive = true;
     const timer = window.setTimeout(() => {
       invoke<[Family, boolean][]>("search_google_fonts", { query })
-        .then((found) => { setResults(found); setError(null); })
-        .catch(() => setError(t.googleFontsOffline));
+        .then((found) => { if (alive) { setResults(found); setError(null); } })
+        .catch(() => { if (alive) setError(t.googleFontsOffline); });
     }, 250);
-    return () => window.clearTimeout(timer);
+    return () => { alive = false; window.clearTimeout(timer); };
   }, [query, t.googleFontsOffline]);
 
   const install = async (name: string) => {

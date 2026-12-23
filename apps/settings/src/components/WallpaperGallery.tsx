@@ -88,8 +88,14 @@ export function WallpaperGallery({ texts, animated, onApplied, onAnimated }: Gal
   /** A file from the computer: Windows' dialog, then what its kind needs. */
   const chooseFromPc = async () => {
     if (busy.current) return;
-    const picked = await pickWallpaper(texts.wallpaperFiles).catch(() => null);
-    if (!picked) return;
+    busy.current = true;
+    let picked: { path: string; moves: boolean } | null = null;
+    try {
+      picked = await pickWallpaper(texts.wallpaperFiles).catch(() => null);
+    } finally {
+      busy.current = false;
+    }
+    if (!picked || !mounted.current) return;
     if (picked.moves) {
       setSelected(null);
       onAnimated(picked.path);

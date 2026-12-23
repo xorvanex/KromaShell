@@ -3,8 +3,8 @@ import { listen } from "@tauri-apps/api/event";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  checkUpdate, defaultConfig, forgetWallpaperPreview, getAutostart, installUpdate, loadConfig, loadWallpaperPreview, logoPreview, merge,
-  openReleaseNotes, saveConfig, schemePreview,
+  checkUpdate, forgetWallpaperPreview, getAutostart, installUpdate, loadConfig, loadWallpaperPreview, logoPreview, merge,
+  openReleaseNotes, resetConfig, saveConfig, schemePreview,
   type Config, type Palette, type Patch, type UpdateInfo,
 } from "./lib/config";
 import { resolveLanguage, textsFor, type Texts } from "./lib/i18n";
@@ -112,28 +112,52 @@ export function App() {
   const searchInput = useRef<HTMLInputElement>(null);
   const searchWrap = useRef<HTMLDivElement>(null);
 
-  const t = useMemo(
-    () => textsFor(resolveLanguage(config?.general.language ?? "system", navigator.language)),
+  const resolvedLang = useMemo(
+    () => resolveLanguage(config?.general.language ?? "system", navigator.language),
     [config?.general.language],
   );
+  const t = useMemo(() => textsFor(resolvedLang), [resolvedLang]);
 
   useEffect(() => {
-    loadConfig().then(setConfigState).catch((e) => setError(String(e)));
-    getAutostart().then(setAutostartState).catch(() => setAutostartState(false));
-    loadWallpaperPreview().then(setWallpaper);
-    getVersion().then(setVersion).catch(() => {});
+    document.documentElement.lang = resolvedLang;
+    document.documentElement.dir = resolvedLang === "ar" ? "rtl" : "ltr";
+  }, [resolvedLang]);
+
+  const confirmed = useRef<Config | null>(null);
+  const revision = useRef(0);
+  const checkedOnStart = useRef(false);
+
+  useEffect(() => {
+    let alive = true;
+    loadConfig()
+      .then((loaded) => {
+        if (!alive) return;
+        confirmed.current = loaded;
+        setConfigState(loaded);
+      })
+      .catch((e) => { if (alive) setError(String(e)); });
+    getAutostart()
+      .then((on) => { if (alive) setAutostartState(on); })
+      .catch(() => { if (alive) setAutostartState(false); });
+    loadWallpaperPreview().then((uri) => { if (alive) setWallpaper(uri); }).catch(() => {});
+    getVersion().then((v) => { if (alive) setVersion(v); }).catch(() => {});
+    return () => { alive = false; };
   }, []);
 
   // Back in Settings after changing the wallpaper elsewhere: show the new one
   // and the colours made from it.
   useEffect(() => {
+    let alive = true;
     let stop: (() => void) | undefined;
     getCurrentWindow().onFocusChanged(({ payload: focused }) => {
-      if (!focused) return;
+      if (!focused || !alive) return;
       forgetWallpaperPreview();
-      loadWallpaperPreview().then(setWallpaper);
-    }).then((unlisten) => { stop = unlisten; }).catch(() => {});
-    return () => stop?.();
+      loadWallpaperPreview().then((uri) => { if (alive) setWallpaper(uri); }).catch(() => {});
+    }).then((unlisten) => {
+      if (!alive) { unlisten(); return; }
+      stop = unlisten;
+    }).catch(() => {});
+    return () => { alive = false; stop?.(); };
   }, []);
 
   // The window's own material (acrylic) is dark or light by Windows' mode:
@@ -171,7 +195,7 @@ export function App() {
   const still = liveWallpaper === "";
   const look: Look = { surface: palette?.surface ?? "#101418", dark: !lightScheme, tint: config?.theme.glassTint ?? 0.22 };
   const latestLook = useRef(look);
-  latestLook.current = look;
+  useEffect(() => { latestLook.current = look; }, [look.surface, look.dark, look.tint]);
   useEffect(() => {
     if (!liquid || !still || !canvas.current || !app.current) return;
     let alive = true;
@@ -198,18 +222,24 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (config?.general.checkUpdates) checkForUpdate();
-    // Only once, when the configuration first arrives.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [config === null]);
+    if (config !== null && !checkedOnStart.current) {
+      checkedOnStart.current = true;
+      if (config.general.checkUpdates) checkForUpdate();
+    }
+  }, [config, checkForUpdate]);
 
   useEffect(() => {
+    let alive = true;
     let unlisten: (() => void) | undefined;
     listen<{ downloaded: number; total: number | null }>("update-progress", (event) => {
+      if (!alive) return;
       const { downloaded, total } = event.payload;
       setProgress(total ? downloaded / total : null);
-    }).then((stop) => { unlisten = stop; }).catch(() => {});
-    return () => unlisten?.();
+    }).then((stop) => {
+      if (!alive) { stop(); return; }
+      unlisten = stop;
+    }).catch(() => {});
+    return () => { alive = false; unlisten?.(); };
   }, []);
 
   // Ctrl+K opens the settings search from anywhere.
@@ -255,25 +285,46 @@ export function App() {
     return () => window.clearTimeout(handle);
   }, [jump, section]);
 
+  const flushPending = useCallback(() => {
+    window.clearTimeout(timer.current);
+    if (Object.keys(pending.current).length === 0) return;
+    const send = pending.current;
+    const sentRevision = revision.current;
+    pending.current = {};
+    saveQueue.current = saveQueue.current.then(async () => {
+      try {
+        const saved = await saveConfig(send);
+        confirmed.current = saved;
+        if (revision.current === sentRevision) {
+          setConfigState(saved);
+        }
+        setError(null);
+      } catch (e) {
+        if (revision.current === sentRevision && confirmed.current) {
+          setConfigState(confirmed.current);
+        }
+        setError(t.saveError.replace("{error}", String(e)));
+      }
+    });
+  }, [t]);
+
+  useEffect(() => {
+    const onUnload = () => flushPending();
+    window.addEventListener("beforeunload", onUnload);
+    return () => {
+      window.removeEventListener("beforeunload", onUnload);
+      window.clearTimeout(timer.current);
+    };
+  }, [flushPending]);
+
   /** Applies a change at once and saves it shortly after (sliders send bursts). */
   const change = useCallback((patch: Patch<Config>) => {
+    revision.current += 1;
     setConfigState((current) => current && merge(current, patch));
     pending.current = merge(pending.current as Config, patch) as Patch<Config>;
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      const send = pending.current;
-      pending.current = {};
-      saveQueue.current = saveQueue.current.then(async () => {
-        try {
-          const saved = await saveConfig(send);
-          setConfigState(saved);
-          setError(null);
-        } catch (e) {
-          setError(t.saveError.replace("{error}", String(e)));
-        }
-      });
-    }, 140);
-  }, [t]);
+    timer.current = window.setTimeout(flushPending, 140);
+  }, [flushPending]);
 
   const jumpTo = useCallback((next: Section, target?: string) => {
     setSearchOpen(false);
@@ -286,14 +337,13 @@ export function App() {
   const reset = useCallback(() => {
     window.clearTimeout(timer.current);
     pending.current = {};
+    revision.current += 1;
+    const sentRevision = revision.current;
     saveQueue.current = saveQueue.current.then(async () => {
       try {
-        const defaults = await defaultConfig();
-        // A patch merges: shortcuts go only if each is emptied.
-        const { launcher } = await loadConfig();
-        const shortcuts = Object.fromEntries(Object.keys(launcher.shortcuts ?? {}).map((id) => [id, ""]));
-        const saved = await saveConfig({ ...defaults, launcher: { ...defaults.launcher, shortcuts } } as Patch<Config>);
-        setConfigState(saved);
+        const saved = await resetConfig();
+        confirmed.current = saved;
+        if (revision.current === sentRevision) setConfigState(saved);
         setError(null);
       } catch (e) {
         setError(String(e));
@@ -461,8 +511,8 @@ export function App() {
     <div className="app" ref={app} style={paletteStyle(palette)} data-mode={config.theme.mode}
       data-scheme={isLightPalette(palette) ? "light" : "dark"}
       data-glass={liquid ? "liquid" : undefined} data-lens={lensed || undefined}>
-      {liquid ? <canvas key={wallpaper} ref={canvas} className="lens" aria-hidden="true" /> : null}
-      <nav className="nav" data-tauri-drag-region>
+      {liquid ? <canvas ref={canvas} className="lens" aria-hidden="true" /> : null}
+      <nav className="nav" aria-label={t.title} data-tauri-drag-region>
         <div className="nav-header" data-tauri-drag-region>
           <img className="nav-logo brand-logo" src={kromaShellLogo} alt="" />
           <span className="nav-titles" data-tauri-drag-region>
@@ -540,7 +590,7 @@ export function App() {
                 </> : searchResults.length ? (
                   <div className="search-results">
                     {searchResults.map((result, index) => (
-                      <button key={`${result.section}-${result.label}-${result.target ?? ""}`} type="button"
+                      <button key={`${result.section}-${index}-${result.target ?? ""}`} type="button"
                         className="search-result" data-active={index === Math.min(searchIndex, searchResults.length - 1)}
                         onMouseEnter={() => setSearchIndex(index)}
                         onClick={() => jumpTo(result.section, result.target)}>
@@ -558,13 +608,14 @@ export function App() {
             ) : null}
           </div>
           <span className="window-buttons">
-            <button type="button" aria-label="—" onClick={() => void getCurrentWindow().minimize()}>—</button>
-            <button type="button" aria-label="✕" onClick={() => void getCurrentWindow().close()}>✕</button>
+            <button type="button" aria-label="Minimize" onClick={() => void getCurrentWindow().minimize()}>—</button>
+            <button type="button" aria-label="Close" onClick={() => void getCurrentWindow().close()}>✕</button>
           </span>
         </header>
         {update && !updateHidden ? (
           <UpdateBanner t={t} info={update} progress={progress} installing={installing} failed={installFailed}
             onInstall={() => {
+              setProgress(null);
               setInstalling(true);
               setInstallFailed(false);
               installUpdate().catch(() => { setInstalling(false); setInstallFailed(true); });
@@ -572,7 +623,7 @@ export function App() {
             onLater={() => setUpdateHidden(true)}
             onNotes={() => { if (update.notes) void openReleaseNotes(update.notes); }} />
         ) : null}
-        {error ? <p className="error" role="alert">{error}</p> : null}
+        {error ? <p className="error" role="alert">{error} <button type="button" className="text-button plain" onClick={() => setError(null)}>✕</button></p> : null}
         <div className="page" key={section}>{pages[section]}</div>
       </main>
     </div>

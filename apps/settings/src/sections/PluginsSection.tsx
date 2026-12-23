@@ -22,10 +22,15 @@ export function Plugins({ t }: { t: Texts }) {
 
   const reload = () => invoke<Plugin[] | null>("list_plugins").then((list) => setPlugins(list ?? []));
   useEffect(() => {
-    reload()
-      .then(() => invoke<Plugin[] | null>("refresh_plugins"))
-      .then((list) => { if (list) setPlugins(list); })
+    let alive = true;
+    invoke<Plugin[] | null>("list_plugins")
+      .then((list) => {
+        if (alive && list) setPlugins(list);
+        return invoke<Plugin[] | null>("refresh_plugins");
+      })
+      .then((list) => { if (alive && list) setPlugins(list); })
       .catch(() => {});
+    return () => { alive = false; };
   }, []);
 
   const words: Record<string, string> = {

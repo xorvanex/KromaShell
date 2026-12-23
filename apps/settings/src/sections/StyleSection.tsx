@@ -14,11 +14,12 @@ const MAIN_COLOURS = ["#d32f2f", "#f57c00", "#fbc02d", "#388e3c", "#00897b", "#1
 function FontRow({ label, value, onChange }: { label: string; value: string; onChange: (font: string) => void }) {
   const [fonts, setFonts] = useState<string[]>([]);
   useEffect(() => {
-    const load = () => listFonts().then(setFonts).catch(() => { /* The typed name still works. */ });
+    let alive = true;
+    const load = () => listFonts().then((list) => { if (alive) setFonts(list); }).catch(() => { /* The typed name still works. */ });
     void load();
     // A font installed from Google Fonts joins the list.
     window.addEventListener(FONTS_CHANGED, load);
-    return () => window.removeEventListener(FONTS_CHANGED, load);
+    return () => { alive = false; window.removeEventListener(FONTS_CHANGED, load); };
   }, []);
   // The configured font may not be installed: keep it visible as the choice.
   const options = fonts.includes(value) || !value ? fonts : [value, ...fonts];

@@ -168,6 +168,7 @@ export type Palette = Record<string, string>;
 export const loadConfig = () => invoke<Config>("get_config");
 export const defaultConfig = () => invoke<Config>("default_config");
 export const saveConfig = (patch: Patch<Config>) => invoke<Config>("set_config", { patch });
+export const resetConfig = () => invoke<Config>("reset_config");
 /** `live`: the animated wallpaper, whose colours count while it plays. */
 export const schemePreview = (theme: Config["theme"], live: string) => invoke<Palette>("scheme_preview", { theme, live });
 /** Windows' open dialog for an image; the path, or null when cancelled. */

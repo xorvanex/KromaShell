@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { setAutostart, type Config } from "../lib/config";
 import { Card, Row, Select, SubRow, Toggle } from "../components/controls";
 import { LANGUAGE_OPTIONS, type Texts } from "../lib/i18n";
@@ -24,6 +25,7 @@ export function GeneralSection({
   checkForUpdate: () => void;
   reset: () => void;
 }) {
+  const [confirmingReset, setConfirmingReset] = useState(false);
   return <>
     <Card id="general">
       <Row label={t.language}>
@@ -53,7 +55,14 @@ export function GeneralSection({
       </Row>
     </Card>
     <div id="reset" className="danger-zone">
-      <button type="button" className="text-button" onClick={reset}>{t.reset}</button>
+      {confirmingReset ? (
+        <>
+          <button type="button" className="text-button plain" onClick={() => setConfirmingReset(false)}>✕</button>
+          <button type="button" className="tonal-button" onClick={() => { setConfirmingReset(false); reset(); }}>{t.reset}</button>
+        </>
+      ) : (
+        <button type="button" className="text-button" onClick={() => setConfirmingReset(true)}>{t.reset}</button>
+      )}
     </div>
   </>;
 }

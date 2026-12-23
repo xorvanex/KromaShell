@@ -111,17 +111,35 @@ export function coverage(x: number, y: number, w: number, h: number, imageW: num
 
 function program(gl: WebGL2RenderingContext) {
   const made = gl.createProgram();
+  if (!made) return null;
+  const shaders: WebGLShader[] = [];
   for (const [kind, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
     const shader = gl.createShader(kind);
-    if (!shader) return null;
+    if (!shader) {
+      for (const s of shaders) gl.deleteShader(s);
+      gl.deleteProgram(made);
+      return null;
+    }
     gl.shaderSource(shader, source);
     gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) console.warn("glass:", gl.getShaderInfoLog(shader));
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      console.warn("glass:", gl.getShaderInfoLog(shader));
+      gl.deleteShader(shader);
+      for (const s of shaders) gl.deleteShader(s);
+      gl.deleteProgram(made);
+      return null;
+    }
     gl.attachShader(made, shader);
+    shaders.push(shader);
   }
   gl.linkProgram(made);
+  for (const s of shaders) {
+    gl.detachShader(made, s);
+    gl.deleteShader(s);
+  }
   if (gl.getProgramParameter(made, gl.LINK_STATUS)) return made;
   console.warn("glass:", gl.getProgramInfoLog(made));
+  gl.deleteProgram(made);
   return null;
 }
 
@@ -133,12 +151,14 @@ export async function startLens(canvas: HTMLCanvasElement, app: HTMLElement, fir
   // Tauri's slower channel, its fallback, hands bytes over as a plain list.
   const picture = Array.isArray(sent) ? new Uint8Array(sent).buffer : sent;
   if (!picture || picture.byteLength <= 8) return null;
+  const [imageW, imageH] = new Uint32Array(picture, 0, 2);
+  if (imageW === 0 || imageH === 0 || picture.byteLength !== 8 + imageW * imageH * 4) return null;
   const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, powerPreference: "low-power" });
   const shader = gl && program(gl);
   if (!gl || !shader) return null;
-  const [imageW, imageH] = new Uint32Array(picture, 0, 2);
   gl.useProgram(shader);
-  gl.bindVertexArray(gl.createVertexArray());
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
   const texture = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, texture);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, imageW, imageH, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(picture, 8));
@@ -151,11 +171,13 @@ export async function startLens(canvas: HTMLCanvasElement, app: HTMLElement, fir
   const [cover, pane, shape, ink, tinted] = [at("cover"), at("pane"), at("shape"), at("ink"), at("tinted")];
 
   let look = first;
+  let stopped = false;
   const place = { x: 0, y: 0, w: screen.width * devicePixelRatio, h: screen.height * devicePixelRatio };
   let frame = 0;
   let until = 0;
 
   const draw = () => {
+    if (stopped || gl.isContextLost()) return;
     const scale = devicePixelRatio;
     const [w, h] = [Math.round(innerWidth * scale), Math.round(innerHeight * scale)];
     if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h];
@@ -187,11 +209,13 @@ export async function startLens(canvas: HTMLCanvasElement, app: HTMLElement, fir
   };
   const step = (now: number) => {
     frame = 0;
+    if (stopped || gl.isContextLost()) return;
     draw();
     if (now < until) frame = requestAnimationFrame(step);
   };
   /** Draws now, and while what has just changed may still be moving. */
   const wake = (milliseconds = 0) => {
+    if (stopped || gl.isContextLost()) return;
     until = Math.max(until, performance.now() + milliseconds);
     if (!frame) frame = requestAnimationFrame(step);
   };
@@ -199,7 +223,7 @@ export async function startLens(canvas: HTMLCanvasElement, app: HTMLElement, fir
   const view = getCurrentWindow();
   const locate = async () => {
     const [position, monitor] = await Promise.all([view.innerPosition(), currentMonitor()]);
-    if (!monitor) return;
+    if (stopped || !monitor) return;
     Object.assign(place, {
       x: position.x - monitor.position.x, y: position.y - monitor.position.y,
       w: monitor.size.width, h: monitor.size.height,
@@ -209,6 +233,12 @@ export async function startLens(canvas: HTMLCanvasElement, app: HTMLElement, fir
   const moving = () => wake(450);
   const scrolled = () => wake(120);
   const placed = () => { void locate().catch(() => {}); };
+  const onLost = (event: Event) => {
+    event.preventDefault();
+    cancelAnimationFrame(frame);
+    frame = 0;
+  };
+  canvas.addEventListener("webglcontextlost", onLost);
   await locate().catch(() => {});
   const unmoved = await view.onMoved(placed).catch(() => () => {});
   const changes = new MutationObserver(moving);
@@ -220,12 +250,17 @@ export async function startLens(canvas: HTMLCanvasElement, app: HTMLElement, fir
   return {
     look(next) { look = next; wake(); },
     stop() {
+      if (stopped) return;
+      stopped = true;
       cancelAnimationFrame(frame);
+      frame = 0;
       unmoved();
       changes.disconnect();
       removeEventListener("resize", moving);
       app.removeEventListener("scroll", scrolled, { capture: true });
+      canvas.removeEventListener("webglcontextlost", onLost);
       gl.deleteTexture(texture);
+      if (vao) gl.deleteVertexArray(vao);
       gl.deleteProgram(shader);
     },
   };
