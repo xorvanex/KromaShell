@@ -74,8 +74,12 @@ pub fn flush() {
 }
 
 fn write_record(path: &Path, now: SYSTEMTIME, text: &str) -> std::io::Result<()> {
+    let clean: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
     let record = format!(
-        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03} {text}",
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03} {clean}",
         now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond, now.wMilliseconds
     );
     if let Some(folder) = path.parent() {

@@ -18,39 +18,57 @@ use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::HSTRING;
 use windows::core::w;
 
+fn is_unc(path: &str) -> bool {
+    path.starts_with("\\\\") || path.starts_with("//")
+}
+
+fn is_semver(version: &str) -> bool {
+    let mut parts = version.split('.');
+    let Some(a) = parts.next() else { return false };
+    let Some(b) = parts.next() else { return false };
+    let Some(c) = parts.next() else { return false };
+    parts.next().is_none()
+        && [a, b, c]
+            .iter()
+            .all(|p| !p.is_empty() && p.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
 /// Whether the shell understands `command` (checked in the window procedure
 /// so the sender gets an immediate answer).
 pub fn is_known_command(command: &str) -> bool {
     let words: Vec<&str> = command.split_whitespace().collect();
-    matches!(
-        words.as_slice(),
-        ["drawers", "close"]
-            | [
-                "drawers",
-                "toggle" | "open" | "close",
-                "launcher" | "session" | "dashboard" | "wifi" | "bluetooth" | "battery"
-            ]
-            | [
-                "launcher" | "session" | "dashboard",
-                "toggle" | "open" | "close"
-            ]
-            | ["quit"]
-            | ["reload"]
-            | ["apps", "reload"]
-            | ["wallpaper", "set", ..]
-            | ["scheme", "variant" | "mode", _]
-            | ["mpris", "playPause" | "next" | "previous"]
-            | ["lyrics", "toggle"]
-            | ["desktop", "edit", "on" | "off"]
-            | ["workspace", _]
-            | ["osd", "show" | "mixer"]
-            | [
-                "wifi" | "bluetooth" | "battery",
-                "toggle" | "open" | "close"
-            ]
-            | ["update", "available" | "progress", _]
-            | ["update", "installing" | "failed"]
-    )
+    match words.as_slice() {
+        ["wallpaper", "set", rest @ ..] => !rest.is_empty() && !is_unc(&rest.join(" ")),
+        ["update", "available", version] => is_semver(version),
+        _ => matches!(
+            words.as_slice(),
+            ["drawers", "close"]
+                | [
+                    "drawers",
+                    "toggle" | "open" | "close",
+                    "launcher" | "session" | "dashboard" | "wifi" | "bluetooth" | "battery"
+                ]
+                | [
+                    "launcher" | "session" | "dashboard",
+                    "toggle" | "open" | "close"
+                ]
+                | ["quit"]
+                | ["reload"]
+                | ["apps", "reload"]
+                | ["scheme", "variant" | "mode", _]
+                | ["mpris", "playPause" | "next" | "previous"]
+                | ["lyrics", "toggle"]
+                | ["desktop", "edit", "on" | "off"]
+                | ["workspace", _]
+                | ["osd", "show" | "mixer"]
+                | [
+                    "wifi" | "bluetooth" | "battery",
+                    "toggle" | "open" | "close"
+                ]
+                | ["update", "progress", _]
+                | ["update", "installing" | "failed"]
+        ),
+    }
 }
 
 /// KromaShell's Settings app, installed beside the shell.
@@ -358,7 +376,9 @@ impl App {
                     self.perform(Action::ToggleMixer);
                 }
             }
-            ["update", "available", version] => self.update_available(version),
+            ["update", "available", version] if is_semver(version) => {
+                self.update_available(version);
+            }
             ["update", "progress", done] => {
                 if let Ok(done) = done.parse::<f32>()
                     && self.state.update.is_some()
@@ -376,8 +396,11 @@ impl App {
                 self.state.update_status = crate::modules::update::UpdateStatus::Failed;
                 self.mark_all_dirty();
             }
-            ["wallpaper", "set", rest @ ..] => {
-                self.perform(Action::SetWallpaper(PathBuf::from(rest.join(" "))))
+            ["wallpaper", "set", rest @ ..] if !rest.is_empty() => {
+                let target = rest.join(" ");
+                if !is_unc(&target) {
+                    self.perform(Action::SetWallpaper(PathBuf::from(target)));
+                }
             }
             ["scheme", "variant", v] => self.perform(Action::SetVariant((*v).to_string())),
             ["scheme", "mode", m] => self.perform(Action::SetMode(*m != "light")),

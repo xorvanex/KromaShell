@@ -50,6 +50,20 @@ fn default_config() -> Config {
     Config::default()
 }
 
+/// Resets `shell.json` atomically to `Config::default()`.
+#[tauri::command]
+async fn reset_config() -> Result<Config, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let config = Config::default();
+        kromashell_config::save(&kromashell_config::default_path(), &config)
+            .map_err(|error| error.to_string())?;
+        shell_link::notify_config_changed();
+        Ok(config)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 /// Merges `patch` (nested objects merge) into `shell.json`.
 #[tauri::command]
 async fn set_config(patch: serde_json::Value) -> Result<Config, String> {
@@ -228,7 +242,13 @@ const RELEASES: &str = "https://github.com/xorvanex/KromaShell/releases/";
 /// The update manifest is not signed (only the installer is), so the only
 /// link it may open is a release page of this repository.
 fn is_release_page(url: &str) -> bool {
-    url.starts_with(RELEASES) && !url.contains(char::is_whitespace)
+    let Some(rest) = url.strip_prefix(RELEASES) else {
+        return false;
+    };
+    !rest.is_empty()
+        && !url.contains("..")
+        && !url.contains('\\')
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
 #[tauri::command]
@@ -470,6 +490,9 @@ fn pick_path(owner: isize, filter: Option<(&str, &str)>) -> Option<String> {
 /// cannot be read or is not a small image.
 #[tauri::command]
 async fn logo_preview(path: String) -> Option<String> {
+    if path.starts_with("\\\\") || path.starts_with("//") {
+        return None;
+    }
     tauri::async_runtime::spawn_blocking(move || {
         use base64::Engine;
         let path = std::path::Path::new(&path);
@@ -479,6 +502,7 @@ async fn logo_preview(path: String) -> Option<String> {
             "bmp" => "image/bmp",
             "gif" => "image/gif",
             "ico" => "image/x-icon",
+            "webp" => "image/webp",
             _ => return None,
         };
         if std::fs::metadata(path).ok()?.len() > 8 * 1024 * 1024 {
@@ -671,6 +695,7 @@ fn main() {
             get_config,
             default_config,
             set_config,
+            reset_config,
             get_autostart,
             set_autostart,
             windows_preferences,

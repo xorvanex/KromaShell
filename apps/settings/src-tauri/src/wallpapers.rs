@@ -222,6 +222,9 @@ pub async fn apply_wallpaper(id: u8) -> Result<(), String> {
 /// program; the shell then takes its colours from it.
 #[tauri::command]
 pub async fn apply_wallpaper_file(path: String) -> Result<(), String> {
+    if path.starts_with("\\\\") || path.starts_with("//") {
+        return Err("Network paths are not allowed".into());
+    }
     let path = PathBuf::from(path);
     if !is_image_file(&path) {
         return Err("Not an image file".into());

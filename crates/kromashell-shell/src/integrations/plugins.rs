@@ -140,8 +140,14 @@ fn choose(repository: &str, release: &serde_json::Value) -> Option<Asset> {
             let other = ["arm64", "aarch64", "linux", "darwin", "macos", "debug"];
             if other.iter().any(|o| lower.contains(o))
                 || !url.to_lowercase().starts_with(&prefix)
-                || name.contains(['/', '\\', ':'])
-            {
+                || url.chars().any(char::is_control)
+                || name.contains(['/', '\\', ':']) || name.chars().any(|c| {
+                c.is_control()
+                    || matches!(
+                        c,
+                        '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+                    )
+            }) {
                 return None;
             }
             let installer = ["setup", "install"].iter().any(|s| lower.contains(s));
@@ -273,37 +279,46 @@ pub fn install(id: &str) -> Result<Plugin, String> {
     }
     let repository = parse_repository(&plugin.id).ok_or("bad_repository")?;
     let (tag, asset) = latest(&repository)?;
-    if asset.size > MAX_PROGRAM as u64 {
+    if asset.size == 0 || asset.size > MAX_PROGRAM as u64 {
+        return Err("bad_download".into());
+    }
+    if asset.url.chars().any(char::is_control) {
         return Err("bad_download".into());
     }
     let path = asset
         .url
         .strip_prefix("https://github.com")
         .ok_or("bad_download")?;
-    let body = get("github.com", path, MAX_PROGRAM)?;
-    let matches = body.len() as u64 == asset.size
+    let home = home(&repository);
+    fs::create_dir_all(&home).map_err(|e| e.to_string())?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let temporary = home.join(format!("download-{}-{stamp}.tmp", std::process::id()));
+    let written =
+        crate::google_fonts::download("github.com", path, &temporary, MAX_PROGRAM as u64)?;
+    let matches = written == asset.size
         && asset
             .sha256
             .as_ref()
-            .is_none_or(|expected| sha256(&body).as_ref() == Some(expected));
+            .is_none_or(|expected| sha256_file(&temporary).as_ref() == Some(expected));
     if !matches {
+        let _ = fs::remove_file(&temporary);
         return Err("bad_download".into());
     }
-    let home = home(&repository);
-    fs::create_dir_all(&home).map_err(|e| e.to_string())?;
     let target = home.join(&asset.name);
-    let temporary = home.join("download.tmp");
-    fs::write(&temporary, &body).map_err(|e| e.to_string())?;
     if fs::rename(&temporary, &target).is_err() {
         let _ = fs::remove_file(&temporary);
         return Err("in_use".into());
     }
     // Marked as downloaded, as a browser does, so Windows checks it
     // (SmartScreen) the first time it opens.
-    let _ = fs::write(
+    if let Err(error) = fs::write(
         format!("{}:Zone.Identifier", target.display()),
         format!("[ZoneTransfer]\r\nZoneId=3\r\nHostUrl={}\r\n", asset.url),
-    );
+    ) {
+        crate::log::line(&format!("plugins: Zone.Identifier not written: {error}"));
+    }
     let new = target.display().to_string();
     edit(|plugins| {
         let Some(plugin) = plugins.iter_mut().find(|p| p.id == id) else {
@@ -365,8 +380,19 @@ pub fn remove(id: &str) -> Result<(), String> {
 /// `not_installed`, or what Windows said.
 pub fn open(id: &str) -> Result<(), String> {
     let plugin = find(id)?;
-    if plugin.path.is_empty() || !Path::new(&plugin.path).is_file() {
+    let target = Path::new(&plugin.path);
+    if plugin.path.is_empty() || !target.is_file() {
         return Err("not_installed".into());
+    }
+    if plugin.github {
+        let Some(repository) = parse_repository(&plugin.id) else {
+            return Err("bad_repository".into());
+        };
+        let root = fs::canonicalize(home(&repository)).map_err(|_| "not_installed".to_string())?;
+        let resolved = fs::canonicalize(target).map_err(|_| "not_installed".to_string())?;
+        if !resolved.starts_with(&root) {
+            return Err("not_installed".into());
+        }
     }
     crate::launcher::open(&plugin.path).map_err(|e| e.to_string())
 }
@@ -378,12 +404,41 @@ fn find(id: &str) -> Result<Plugin, String> {
         .ok_or_else(|| "not_found".into())
 }
 
-/// Lowercase hexadecimal SHA-256 of `bytes`.
-fn sha256(bytes: &[u8]) -> Option<String> {
-    use windows::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
+/// Lowercase hexadecimal SHA-256 of the file at `path` (streamed in chunks).
+fn sha256_file(path: &Path) -> Option<String> {
+    use std::io::Read;
+    use windows::Win32::Security::Cryptography::{
+        BCRYPT_HASH_HANDLE, BCRYPT_SHA256_ALG_HANDLE, BCryptCreateHash, BCryptDestroyHash,
+        BCryptFinishHash, BCryptHashData,
+    };
+    let mut file = fs::File::open(path).ok()?;
+    let mut hash = BCRYPT_HASH_HANDLE::default();
+    // SAFETY: Windows' built-in SHA-256 provider handle; `hash` is destroyed on drop.
+    unsafe { BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &mut hash, None, None, 0) }
+        .ok()
+        .ok()?;
+    struct Guard(BCRYPT_HASH_HANDLE);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            // SAFETY: Handle came from `BCryptCreateHash` and is destroyed once.
+            unsafe {
+                let _ = BCryptDestroyHash(self.0);
+            }
+        }
+    }
+    let _guard = Guard(hash);
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        // SAFETY: Valid hash handle and initialized slice of length `n`.
+        unsafe { BCryptHashData(hash, &buf[..n], 0) }.ok().ok()?;
+    }
     let mut digest = [0u8; 32];
-    // SAFETY: Windows' own provider handle; the output holds a SHA-256.
-    unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, bytes, &mut digest) }
+    // SAFETY: Valid hash handle and 32-byte SHA-256 output buffer.
+    unsafe { BCryptFinishHash(hash, &mut digest, 0) }
         .ok()
         .ok()?;
     Some(digest.iter().map(|b| format!("{b:02x}")).collect())

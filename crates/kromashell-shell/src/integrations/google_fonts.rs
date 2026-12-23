@@ -127,10 +127,13 @@ pub(crate) fn get(host: &str, path: &str, max: usize) -> Result<Vec<u8>, String>
                 break;
             }
             let start = body.len();
-            if start + available as usize > max {
+            let Some(next) = start.checked_add(available as usize) else {
+                return Err(format!("{host} sent too much"));
+            };
+            if next > max {
                 return Err(format!("{host} sent too much"));
             }
-            body.resize(start + available as usize, 0);
+            body.resize(next, 0);
             let mut read = 0u32;
             WinHttpReadData(
                 request.0,
@@ -143,6 +146,107 @@ pub(crate) fn get(host: &str, path: &str, max: usize) -> Result<Vec<u8>, String>
         }
         Ok(body)
     }
+}
+
+/// Streams `https://host/path` to `dest` on disk, enforcing `max` bytes.
+pub(crate) fn download(
+    host: &str,
+    path: &str,
+    dest: &std::path::Path,
+    max: u64,
+) -> Result<u64, String> {
+    use std::io::Write;
+    let fail = || format!("could not reach {host}");
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(dest)
+        .map_err(|e| e.to_string())?;
+    let result = (|| {
+        // SAFETY: Plain WinHTTP calls on handles owned by this function; each
+        // buffer outlives the call that fills it.
+        unsafe {
+            let session = Handle::new(WinHttpOpen(
+                AGENT,
+                WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                PCWSTR::null(),
+                PCWSTR::null(),
+                0,
+            ))
+            .ok_or_else(fail)?;
+            WinHttpSetTimeouts(session.0, 10_000, 10_000, 15_000, 30_000).map_err(|_| fail())?;
+            let host_name = HSTRING::from(host);
+            let connection = Handle::new(WinHttpConnect(
+                session.0,
+                &host_name,
+                INTERNET_DEFAULT_HTTPS_PORT,
+                0,
+            ))
+            .ok_or_else(fail)?;
+            let object = HSTRING::from(path);
+            let request = Handle::new(WinHttpOpenRequest(
+                connection.0,
+                w!("GET"),
+                &object,
+                PCWSTR::null(),
+                PCWSTR::null(),
+                std::ptr::null(),
+                WINHTTP_FLAG_SECURE,
+            ))
+            .ok_or_else(fail)?;
+            WinHttpSendRequest(request.0, None, None, 0, 0, 0).map_err(|_| fail())?;
+            WinHttpReceiveResponse(request.0, std::ptr::null_mut()).map_err(|_| fail())?;
+            let mut status = 0u32;
+            let mut size = std::mem::size_of::<u32>() as u32;
+            WinHttpQueryHeaders(
+                request.0,
+                WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                PCWSTR::null(),
+                Some((&raw mut status).cast()),
+                &raw mut size,
+                std::ptr::null_mut(),
+            )
+            .map_err(|_| fail())?;
+            if status != 200 {
+                return Err(format!("{host} answered {status}"));
+            }
+            let mut buf = vec![0u8; 64 * 1024];
+            let mut total = 0u64;
+            loop {
+                let mut available = 0u32;
+                WinHttpQueryDataAvailable(request.0, &raw mut available).map_err(|_| fail())?;
+                if available == 0 {
+                    break;
+                }
+                let mut remaining = available as usize;
+                while remaining > 0 {
+                    let want = remaining.min(buf.len()) as u32;
+                    let mut read = 0u32;
+                    WinHttpReadData(request.0, buf.as_mut_ptr().cast(), want, &raw mut read)
+                        .map_err(|_| fail())?;
+                    if read == 0 {
+                        return Ok(total);
+                    }
+                    total = total
+                        .checked_add(u64::from(read))
+                        .ok_or_else(|| format!("{host} sent too much"))?;
+                    if total > max {
+                        return Err(format!("{host} sent too much"));
+                    }
+                    file.write_all(&buf[..read as usize])
+                        .map_err(|e| e.to_string())?;
+                    remaining -= read as usize;
+                }
+            }
+            file.flush().map_err(|e| e.to_string())?;
+            Ok(total)
+        }
+    })();
+    drop(file);
+    if result.is_err() {
+        let _ = std::fs::remove_file(dest);
+    }
+    result
 }
 
 fn catalogue_file() -> PathBuf {

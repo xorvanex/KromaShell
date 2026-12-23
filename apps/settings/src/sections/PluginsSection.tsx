@@ -10,7 +10,7 @@ export interface Plugin {
 }
 
 /** Repositories offered until they are added. */
-const SUGGESTED = [{ id: "NobodyNot543/WinRaptor", name: "WinRaptor" }];
+const SUGGESTED: { id: string; name: string }[] = [];
 
 /** Programs from GitHub or the computer, opened from here or the launcher. */
 export function Plugins({ t }: { t: Texts }) {
