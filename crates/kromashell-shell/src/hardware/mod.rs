@@ -2,6 +2,7 @@
 
 pub mod audio_devices;
 pub mod bluetooth;
+pub mod bluetooth_watch;
 pub mod brightness;
 pub mod keyboard;
 pub mod mixer;

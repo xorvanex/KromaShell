@@ -8,12 +8,15 @@
 pub mod desktop;
 pub mod hardware;
 pub mod integrations;
+pub mod media;
 pub mod os;
 pub mod programs;
 pub mod windowing;
 
 pub use desktop::{desktop_items, icon_cache, icons, imagery, subject, wallpaper};
-pub use hardware::{audio_devices, bluetooth, brightness, keyboard, mixer, power, spectrum, wifi};
+pub use hardware::{
+    audio_devices, bluetooth, bluetooth_watch, brightness, keyboard, mixer, power, spectrum, wifi,
+};
 pub use integrations::{claude_usage, google_fonts, plugins, user_fonts};
 pub use os::{autostart, log, session, sound, status, sysinfo, system, updates, user, watch};
 pub use programs::{apps, launcher, names, shell_link, userassist};

@@ -2001,7 +2001,7 @@ dependencies = [
 
 [[package]]
 name = "kromashell"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "kromashell-config",
@@ -2019,7 +2019,7 @@ dependencies = [
 
 [[package]]
 name = "kromashell-config"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2028,11 +2028,11 @@ dependencies = [
 
 [[package]]
 name = "kromashell-core"
-version = "1.0.0"
+version = "1.1.0"
 
 [[package]]
 name = "kromashell-settings"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "base64 0.23.1",
  "kromashell-config",
@@ -2050,7 +2050,7 @@ dependencies = [
 
 [[package]]
 name = "kromashell-shell"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2063,7 +2063,7 @@ dependencies = [
 
 [[package]]
 name = "kromashell-theme"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "material-colors",
  "serde",

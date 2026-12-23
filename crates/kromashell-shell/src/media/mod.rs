@@ -1,7 +1,7 @@
 //! Windows media sessions are read on a dedicated MTA worker. Event callbacks
 //! only mark the state dirty and wake the worker, even during bursts.
 
-use kromashell_shell::{icons::IconImage, imagery};
+use crate::{icons::IconImage, imagery};
 use std::{
     sync::{
         Arc, Mutex,
@@ -46,7 +46,6 @@ pub struct Timeline {
 
 impl Timeline {
     /// A song of `duration`, from its start, playing `rate` times as fast.
-    #[cfg(test)]
     pub fn starting(duration: Duration, rate: f64) -> Option<Self> {
         Self::new(
             0,
