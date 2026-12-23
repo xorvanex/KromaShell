@@ -78,4 +78,5 @@ windows = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+anyhow.workspace = true
 windows = { workspace = true, features = ["Win32_System_LibraryLoader"] }
