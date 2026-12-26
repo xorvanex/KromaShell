@@ -18,19 +18,9 @@ use std::{
 };
 
 use kromashell_core::lyrics::{self, Line};
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, WPARAM},
-        Networking::WinHttp::{
-            INTERNET_DEFAULT_HTTPS_PORT, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE,
-            WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE, WinHttpCloseHandle,
-            WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable,
-            WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
-            WinHttpSetTimeouts,
-        },
-        UI::WindowsAndMessaging::PostMessageW,
-    },
-    core::{HSTRING, PCWSTR, w},
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, WPARAM},
+    UI::WindowsAndMessaging::PostMessageW,
 };
 
 const LRCLIB: &str = "lrclib.net";
@@ -40,8 +30,6 @@ const BETTER_LYRICS: &str = "api.betterlyrics.org";
 const UNISON_TRIES: usize = 3;
 /// How long the other services may still take once one has the lyrics.
 const PATIENCE: Duration = Duration::from_millis(2500);
-/// lrclib asks clients to name themselves.
-const AGENT: PCWSTR = w!("KromaShell (https://github.com/xorvanex/KromaShell)");
 /// Lyric files are small; anything bigger is not one.
 // A search answers with every version of the song, each with its plain and
 // its synced lyrics: 600 KB for a popular song is common.
@@ -571,132 +559,17 @@ fn better_lyrics(song: &Song, length: Option<Duration>) -> Result<Option<Vec<Lin
 
 /// Percent-encodes a query value.
 fn encode(value: &str) -> String {
-    let mut out = String::with_capacity(value.len() * 3);
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            out.push(byte as char);
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
-}
-
-/// Closes a WinHTTP handle when dropped.
-struct Handle(*mut core::ffi::c_void);
-
-impl Handle {
-    fn new(raw: *mut core::ffi::c_void) -> Option<Self> {
-        (!raw.is_null()).then_some(Self(raw))
-    }
-}
-
-impl Drop for Handle {
-    fn drop(&mut self) {
-        // SAFETY: The handle came from WinHTTP and is closed once.
-        unsafe {
-            let _ = WinHttpCloseHandle(self.0);
-        }
-    }
+    crate::integrations::http::percent_encode(value)
 }
 
 /// An HTTPS GET of `path` on `host`: the body of a 200 response,
 /// `Ok(None)` for any other answer (nothing there), `Err` when the service
 /// could not be reached or did not answer in time.
 pub(crate) fn get(host: &str, path: &str) -> Result<Option<Vec<u8>>, ()> {
-    get_with_timeout(host, path, 8000)
-}
-
-/// A shorter timeout for small, latency-sensitive requests such as weather.
-pub(crate) fn get_with_timeout(
-    host: &str,
-    path: &str,
-    timeout_ms: i32,
-) -> Result<Option<Vec<u8>>, ()> {
-    match request(host, path, timeout_ms) {
+    match crate::integrations::http::get_status(host, path, MAX_BYTES, 8000) {
         Some((200, body)) => Ok(Some(body)),
         Some(_) => Ok(None),
         None => Err(()),
-    }
-}
-
-/// The status and, for a 200, the body; `None` on a transport failure.
-fn request(host: &str, path: &str, timeout_ms: i32) -> Option<(u32, Vec<u8>)> {
-    // SAFETY: Plain WinHTTP calls on handles owned by this function; each
-    // buffer outlives the call that fills it.
-    unsafe {
-        let session = Handle::new(WinHttpOpen(
-            AGENT,
-            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-            PCWSTR::null(),
-            PCWSTR::null(),
-            0,
-        ))?;
-        // The service can take several seconds to search.
-        WinHttpSetTimeouts(
-            session.0,
-            timeout_ms,
-            timeout_ms,
-            timeout_ms,
-            timeout_ms.saturating_mul(2),
-        )
-        .ok()?;
-        let host = HSTRING::from(host);
-        let connection = Handle::new(WinHttpConnect(
-            session.0,
-            &host,
-            INTERNET_DEFAULT_HTTPS_PORT,
-            0,
-        ))?;
-        let object = HSTRING::from(path);
-        let request = Handle::new(WinHttpOpenRequest(
-            connection.0,
-            w!("GET"),
-            &object,
-            PCWSTR::null(),
-            PCWSTR::null(),
-            std::ptr::null(),
-            WINHTTP_FLAG_SECURE,
-        ))?;
-        WinHttpSendRequest(request.0, None, None, 0, 0, 0).ok()?;
-        WinHttpReceiveResponse(request.0, std::ptr::null_mut()).ok()?;
-        let mut status = 0u32;
-        let mut size = std::mem::size_of::<u32>() as u32;
-        WinHttpQueryHeaders(
-            request.0,
-            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-            PCWSTR::null(),
-            Some((&raw mut status).cast()),
-            &raw mut size,
-            std::ptr::null_mut(),
-        )
-        .ok()?;
-        if status != 200 {
-            return Some((status, Vec::new()));
-        }
-        let mut body = Vec::new();
-        loop {
-            let mut available = 0u32;
-            WinHttpQueryDataAvailable(request.0, &raw mut available).ok()?;
-            if available == 0 {
-                break;
-            }
-            let start = body.len();
-            if start + available as usize > MAX_BYTES {
-                return None;
-            }
-            body.resize(start + available as usize, 0);
-            let mut read = 0u32;
-            WinHttpReadData(
-                request.0,
-                body[start..].as_mut_ptr().cast(),
-                available,
-                &raw mut read,
-            )
-            .ok()?;
-            body.truncate(start + read as usize);
-        }
-        Some((200, body))
     }
 }
 

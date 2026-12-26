@@ -12,13 +12,6 @@ use windows::{
     Win32::{
         Foundation::{LPARAM, WPARAM},
         Graphics::Gdi::AddFontResourceW,
-        Networking::WinHttp::{
-            INTERNET_DEFAULT_HTTPS_PORT, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE,
-            WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE, WinHttpCloseHandle,
-            WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable,
-            WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
-            WinHttpSetTimeouts,
-        },
         System::Registry::{
             HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ, RegCloseKey, RegOpenKeyExW,
             RegSetValueExW,
@@ -27,11 +20,10 @@ use windows::{
             HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_FONTCHANGE,
         },
     },
-    core::{HSTRING, PCWSTR, w},
+    core::{HSTRING, PCWSTR},
 };
 
-/// A user agent Google answers with TrueType files (what GDI installs).
-const AGENT: PCWSTR = w!("KromaShell (https://github.com/xorvanex/KromaShell)");
+use crate::integrations::http::get;
 /// The catalogue is about 3 MB; a font file rarely passes a few MB.
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 /// How long the saved catalogue is used before it is fetched again.
@@ -49,204 +41,6 @@ pub struct Family {
     pub weights: Vec<u16>,
     /// Rank by use (1 is the most used).
     pub popularity: u32,
-}
-
-struct Handle(*mut core::ffi::c_void);
-
-impl Handle {
-    fn new(raw: *mut core::ffi::c_void) -> Option<Self> {
-        (!raw.is_null()).then_some(Self(raw))
-    }
-}
-
-impl Drop for Handle {
-    fn drop(&mut self) {
-        // SAFETY: The handle came from WinHTTP and is closed once.
-        unsafe {
-            let _ = WinHttpCloseHandle(self.0);
-        }
-    }
-}
-
-/// The body of `https://host/path`, if it answers 200 with no more than
-/// `max` bytes.
-pub(crate) fn get(host: &str, path: &str, max: usize) -> Result<Vec<u8>, String> {
-    let fail = || format!("could not reach {host}");
-    // SAFETY: Plain WinHTTP calls on handles owned by this function; each
-    // buffer outlives the call that fills it.
-    unsafe {
-        let session = Handle::new(WinHttpOpen(
-            AGENT,
-            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-            PCWSTR::null(),
-            PCWSTR::null(),
-            0,
-        ))
-        .ok_or_else(fail)?;
-        WinHttpSetTimeouts(session.0, 10_000, 10_000, 15_000, 30_000).map_err(|_| fail())?;
-        let host_name = HSTRING::from(host);
-        let connection = Handle::new(WinHttpConnect(
-            session.0,
-            &host_name,
-            INTERNET_DEFAULT_HTTPS_PORT,
-            0,
-        ))
-        .ok_or_else(fail)?;
-        let object = HSTRING::from(path);
-        let request = Handle::new(WinHttpOpenRequest(
-            connection.0,
-            w!("GET"),
-            &object,
-            PCWSTR::null(),
-            PCWSTR::null(),
-            std::ptr::null(),
-            WINHTTP_FLAG_SECURE,
-        ))
-        .ok_or_else(fail)?;
-        WinHttpSendRequest(request.0, None, None, 0, 0, 0).map_err(|_| fail())?;
-        WinHttpReceiveResponse(request.0, std::ptr::null_mut()).map_err(|_| fail())?;
-        let mut status = 0u32;
-        let mut size = std::mem::size_of::<u32>() as u32;
-        WinHttpQueryHeaders(
-            request.0,
-            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-            PCWSTR::null(),
-            Some((&raw mut status).cast()),
-            &raw mut size,
-            std::ptr::null_mut(),
-        )
-        .map_err(|_| fail())?;
-        if status != 200 {
-            return Err(format!("{host} answered {status}"));
-        }
-        let mut body = Vec::new();
-        loop {
-            let mut available = 0u32;
-            WinHttpQueryDataAvailable(request.0, &raw mut available).map_err(|_| fail())?;
-            if available == 0 {
-                break;
-            }
-            let start = body.len();
-            let Some(next) = start.checked_add(available as usize) else {
-                return Err(format!("{host} sent too much"));
-            };
-            if next > max {
-                return Err(format!("{host} sent too much"));
-            }
-            body.resize(next, 0);
-            let mut read = 0u32;
-            WinHttpReadData(
-                request.0,
-                body[start..].as_mut_ptr().cast(),
-                available,
-                &raw mut read,
-            )
-            .map_err(|_| fail())?;
-            body.truncate(start + read as usize);
-        }
-        Ok(body)
-    }
-}
-
-/// Streams `https://host/path` to `dest` on disk, enforcing `max` bytes.
-pub(crate) fn download(
-    host: &str,
-    path: &str,
-    dest: &std::path::Path,
-    max: u64,
-) -> Result<u64, String> {
-    use std::io::Write;
-    let fail = || format!("could not reach {host}");
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(dest)
-        .map_err(|e| e.to_string())?;
-    let result = (|| {
-        // SAFETY: Plain WinHTTP calls on handles owned by this function; each
-        // buffer outlives the call that fills it.
-        unsafe {
-            let session = Handle::new(WinHttpOpen(
-                AGENT,
-                WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                PCWSTR::null(),
-                PCWSTR::null(),
-                0,
-            ))
-            .ok_or_else(fail)?;
-            WinHttpSetTimeouts(session.0, 10_000, 10_000, 15_000, 30_000).map_err(|_| fail())?;
-            let host_name = HSTRING::from(host);
-            let connection = Handle::new(WinHttpConnect(
-                session.0,
-                &host_name,
-                INTERNET_DEFAULT_HTTPS_PORT,
-                0,
-            ))
-            .ok_or_else(fail)?;
-            let object = HSTRING::from(path);
-            let request = Handle::new(WinHttpOpenRequest(
-                connection.0,
-                w!("GET"),
-                &object,
-                PCWSTR::null(),
-                PCWSTR::null(),
-                std::ptr::null(),
-                WINHTTP_FLAG_SECURE,
-            ))
-            .ok_or_else(fail)?;
-            WinHttpSendRequest(request.0, None, None, 0, 0, 0).map_err(|_| fail())?;
-            WinHttpReceiveResponse(request.0, std::ptr::null_mut()).map_err(|_| fail())?;
-            let mut status = 0u32;
-            let mut size = std::mem::size_of::<u32>() as u32;
-            WinHttpQueryHeaders(
-                request.0,
-                WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                PCWSTR::null(),
-                Some((&raw mut status).cast()),
-                &raw mut size,
-                std::ptr::null_mut(),
-            )
-            .map_err(|_| fail())?;
-            if status != 200 {
-                return Err(format!("{host} answered {status}"));
-            }
-            let mut buf = vec![0u8; 64 * 1024];
-            let mut total = 0u64;
-            loop {
-                let mut available = 0u32;
-                WinHttpQueryDataAvailable(request.0, &raw mut available).map_err(|_| fail())?;
-                if available == 0 {
-                    break;
-                }
-                let mut remaining = available as usize;
-                while remaining > 0 {
-                    let want = remaining.min(buf.len()) as u32;
-                    let mut read = 0u32;
-                    WinHttpReadData(request.0, buf.as_mut_ptr().cast(), want, &raw mut read)
-                        .map_err(|_| fail())?;
-                    if read == 0 {
-                        return Ok(total);
-                    }
-                    total = total
-                        .checked_add(u64::from(read))
-                        .ok_or_else(|| format!("{host} sent too much"))?;
-                    if total > max {
-                        return Err(format!("{host} sent too much"));
-                    }
-                    file.write_all(&buf[..read as usize])
-                        .map_err(|e| e.to_string())?;
-                    remaining -= read as usize;
-                }
-            }
-            file.flush().map_err(|e| e.to_string())?;
-            Ok(total)
-        }
-    })();
-    drop(file);
-    if result.is_err() {
-        let _ = std::fs::remove_file(dest);
-    }
-    result
 }
 
 fn catalogue_file() -> PathBuf {

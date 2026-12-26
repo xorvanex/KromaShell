@@ -14,7 +14,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::google_fonts::get;
+use crate::integrations::http::get;
 
 /// What GitHub may answer, and the largest program downloaded.
 const MAX_ANSWER: usize = 4 * 1024 * 1024;
@@ -296,7 +296,7 @@ pub fn install(id: &str) -> Result<Plugin, String> {
         .map_or(0, |d| d.as_nanos());
     let temporary = home.join(format!("download-{}-{stamp}.tmp", std::process::id()));
     let written =
-        crate::google_fonts::download("github.com", path, &temporary, MAX_PROGRAM as u64)?;
+        crate::integrations::http::download("github.com", path, &temporary, MAX_PROGRAM as u64)?;
     let matches = written == asset.size
         && asset
             .sha256
