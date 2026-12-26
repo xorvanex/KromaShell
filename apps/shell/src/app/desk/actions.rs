@@ -243,9 +243,11 @@ impl App {
             Desk::NotesFolder => {
                 let folder = crate::notes::Notes::folder();
                 let _ = std::fs::create_dir_all(&folder);
-                let _ = std::process::Command::new("explorer.exe")
-                    .arg(folder)
-                    .spawn();
+                let _ = std::process::Command::new(kromashell_shell::system::windows_executable(
+                    "explorer.exe",
+                ))
+                .arg(folder)
+                .spawn();
             }
             Desk::WriteNote(index) => {
                 if self.desk.note == Some(index) {

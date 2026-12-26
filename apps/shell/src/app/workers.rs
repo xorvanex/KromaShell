@@ -144,8 +144,9 @@ impl App {
                 let _ = tx.send(Work::Apps(apps, pins, used));
                 notify();
             });
-        // Brightness over DDC/CI is slow: one worker owns it.
-        let (btx, brx) = mpsc::channel::<(isize, Option<f32>)>();
+        // Brightness over DDC/CI is slow: one bounded worker owns it.
+        const WORKER_QUEUE_CAP: usize = 64;
+        let (btx, brx) = mpsc::sync_channel::<(isize, Option<f32>)>(WORKER_QUEUE_CAP);
         let tx = self.workers.work_tx.clone();
         let monitors: Vec<isize> = self.screens.iter().map(|s| s.monitor).collect();
         let spawned = thread::Builder::new()
@@ -186,9 +187,9 @@ impl App {
         if spawned.is_ok() {
             self.workers.brightness_tx = Some(btx);
         }
-        // The volume mixer: one worker owns its audio sessions, so a drag
-        // never waits on COM in the UI thread nor starts a thread per look.
-        let (mtx, mrx) = mpsc::channel::<MixerJob>();
+        // The volume mixer: one bounded worker owns its audio sessions, so a
+        // drag never waits on COM in the UI thread nor starts a thread per look.
+        let (mtx, mrx) = mpsc::sync_channel::<MixerJob>(WORKER_QUEUE_CAP);
         let tx = self.workers.work_tx.clone();
         let control = self.control.0 as isize;
         let spawned = thread::Builder::new().name("mixer".into()).spawn(move || {
@@ -302,14 +303,14 @@ impl App {
         };
         self.playback.mixer_asked = Some(now);
         self.playback.mixer_pending = true;
-        let _ = tx.send(MixerJob::Refresh);
+        let _ = tx.try_send(MixerJob::Refresh);
     }
 
     /// Sends an app's level or mute change to the mixer's worker, without
     /// waiting for COM in the UI thread.
     pub(in crate::app) fn mixer_job(&self, job: MixerJob) {
         if let Some(tx) = &self.playback.mixer_tx {
-            let _ = tx.send(job);
+            let _ = tx.try_send(job);
         }
     }
 

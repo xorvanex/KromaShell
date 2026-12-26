@@ -431,9 +431,65 @@ pub fn clock_text() -> String {
     format!("{}  {}", text(&date, date_len), text(&time, time_len))
 }
 
+/// Resolves a binary inside Windows' system directory (`System32`) via
+/// `GetSystemDirectoryW`, avoiding `PATH` lookup hijacking.
+#[must_use]
+pub fn system_executable(name: &str) -> std::path::PathBuf {
+    use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
+    query_os_dir(|buf| {
+        // SAFETY: `buf` is a valid mutable UTF-16 slice.
+        unsafe { GetSystemDirectoryW(Some(buf)) }
+    })
+    .map_or_else(|| std::path::PathBuf::from(name), |dir| dir.join(name))
+}
+
+/// Resolves a binary inside the Windows directory (e.g. `explorer.exe`) via
+/// `GetWindowsDirectoryW`, avoiding `PATH` lookup hijacking.
+#[must_use]
+pub fn windows_executable(name: &str) -> std::path::PathBuf {
+    use windows::Win32::System::SystemInformation::GetWindowsDirectoryW;
+    query_os_dir(|buf| {
+        // SAFETY: `buf` is a valid mutable UTF-16 slice.
+        unsafe { GetWindowsDirectoryW(Some(buf)) }
+    })
+    .map_or_else(|| std::path::PathBuf::from(name), |dir| dir.join(name))
+}
+
+fn query_os_dir(fill: impl Fn(&mut [u16]) -> u32) -> Option<std::path::PathBuf> {
+    let mut buf = vec![0u16; 260];
+    loop {
+        let len = fill(&mut buf) as usize;
+        if len == 0 {
+            return None;
+        }
+        if len < buf.len() {
+            return Some(std::path::PathBuf::from(String::from_utf16_lossy(
+                &buf[..len],
+            )));
+        }
+        buf.resize(len + 1, 0);
+    }
+}
+
 #[cfg(test)]
 mod language_tests {
-    use super::{UiLanguage, ui_language_from_id};
+    use super::{UiLanguage, system_executable, ui_language_from_id, windows_executable};
+
+    #[test]
+    fn system_and_windows_executables_resolve_to_absolute_os_dirs() {
+        let shutdown = system_executable("shutdown.exe");
+        let explorer = windows_executable("explorer.exe");
+        let shutdown_lower = shutdown.to_string_lossy().to_ascii_lowercase();
+        let explorer_lower = explorer.to_string_lossy().to_ascii_lowercase();
+        assert!(shutdown.is_absolute(), "{shutdown:?}");
+        assert!(
+            shutdown_lower.ends_with(r"\system32\shutdown.exe"),
+            "{shutdown:?}"
+        );
+        assert!(explorer.is_absolute(), "{explorer:?}");
+        assert!(explorer_lower.ends_with(r"\explorer.exe"), "{explorer:?}");
+        assert!(!explorer_lower.contains(r"\system32\"), "{explorer:?}");
+    }
 
     #[test]
     fn windows_display_languages_include_regional_variants() {

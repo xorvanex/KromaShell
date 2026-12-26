@@ -406,11 +406,14 @@ pub(in crate::app) fn confirm(title: &str, body: &str) -> bool {
 pub(in crate::app) fn restart_explorer() {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let _ = std::process::Command::new("taskkill.exe")
+    let _ = std::process::Command::new(kromashell_shell::system::system_executable("taskkill.exe"))
         .args(["/f", "/im", "explorer.exe"])
         .creation_flags(CREATE_NO_WINDOW)
         .status();
-    if let Err(error) = std::process::Command::new("explorer.exe").spawn() {
+    if let Err(error) =
+        std::process::Command::new(kromashell_shell::system::windows_executable("explorer.exe"))
+            .spawn()
+    {
         kromashell_shell::log::line(&format!("could not start File Explorer again: {error}"));
     }
 }

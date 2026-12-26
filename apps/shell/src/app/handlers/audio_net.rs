@@ -415,7 +415,7 @@ impl App {
         let value = value.clamp(0.0, 1.0);
         self.state.brightness.insert(monitor, value);
         if let Some(tx) = &self.workers.brightness_tx {
-            let _ = tx.send((monitor, Some(value)));
+            let _ = tx.try_send((monitor, Some(value)));
         }
         self.mark_all_dirty();
     }

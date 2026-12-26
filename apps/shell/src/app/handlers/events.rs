@@ -915,7 +915,7 @@ impl App {
                 // read it again (the volume has its own notification).
                 if let Some(tx) = &self.workers.brightness_tx {
                     for screen in &self.screens {
-                        let _ = tx.send((screen.monitor, None));
+                        let _ = tx.try_send((screen.monitor, None));
                     }
                 }
                 self.show_osd();

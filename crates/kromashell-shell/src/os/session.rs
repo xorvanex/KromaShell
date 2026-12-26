@@ -218,7 +218,7 @@ fn call_suspend(
 }
 
 fn shutdown(args: &[&str]) -> windows::core::Result<()> {
-    Command::new("shutdown.exe")
+    Command::new(crate::system::system_executable("shutdown.exe"))
         .args(args)
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()

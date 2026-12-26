@@ -43,6 +43,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU32;
 use std::sync::mpsc::Receiver;
 use std::sync::mpsc::Sender;
+use std::sync::mpsc::SyncSender;
 use std::time::Duration;
 use std::time::Instant;
 use std::time::SystemTime;
@@ -307,7 +308,7 @@ pub(in crate::app) struct PlaybackState {
     pub(in crate::app) mixer_asked: Option<Instant>,
     pub(in crate::app) mixer_pending: bool,
     /// Asks the mixer's worker to look again, or to change an app's level.
-    pub(in crate::app) mixer_tx: Option<Sender<MixerJob>>,
+    pub(in crate::app) mixer_tx: Option<SyncSender<MixerJob>>,
     /// The mixer's microphone test, while it runs.
     pub(in crate::app) mic_test: Option<kromashell_shell::audio_devices::MicTest>,
     /// When the Wi-Fi panel last asked for a scan.
@@ -400,7 +401,7 @@ pub(in crate::app) struct WindowingState {
 pub(in crate::app) struct WorkerState {
     pub(in crate::app) work_tx: Sender<Work>,
     pub(in crate::app) work_rx: Receiver<Work>,
-    pub(in crate::app) brightness_tx: Option<Sender<(isize, Option<f32>)>>,
+    pub(in crate::app) brightness_tx: Option<SyncSender<(isize, Option<f32>)>>,
     /// When Settings last looked for a newer version in the background,
     /// and the version whose bubble the user closed.
     pub(in crate::app) update_check: UpdateCheck,
