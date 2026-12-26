@@ -20,7 +20,7 @@ use windows::{
             HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_FONTCHANGE,
         },
     },
-    core::{HSTRING, PCWSTR},
+    core::{HSTRING, w},
 };
 
 use crate::integrations::http::get;
