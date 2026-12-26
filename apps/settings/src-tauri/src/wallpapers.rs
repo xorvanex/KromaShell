@@ -7,13 +7,10 @@ use std::{
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
+use kromashell_shell::os::com::ComApartment;
 use windows::{
     Win32::{
-        Foundation::RPC_E_CHANGED_MODE,
-        System::Com::{
-            CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
-            CoUninitialize,
-        },
+        System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoTaskMemFree},
         UI::{
             Shell::{DesktopWallpaper, IDesktopWallpaper},
             WindowsAndMessaging::{
@@ -65,27 +62,10 @@ impl Drop for ApplyGuard {
     }
 }
 
-struct Apartment(bool);
-impl Apartment {
-    fn new() -> Result<Self, String> {
-        let status = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        if status.is_err() && status != RPC_E_CHANGED_MODE {
-            return Err(status.to_string());
-        }
-        Ok(Self(status.is_ok()))
-    }
-}
-impl Drop for Apartment {
-    fn drop(&mut self) {
-        if self.0 {
-            unsafe { CoUninitialize() };
-        }
-    }
-}
-
 struct Text(PWSTR);
 impl Drop for Text {
     fn drop(&mut self) {
+        // SAFETY: `self.0` was allocated by COM (`CoTaskMemAlloc`) and is freed once.
         unsafe { CoTaskMemFree(Some(self.0.0.cast())) };
     }
 }
@@ -93,8 +73,9 @@ impl Drop for Text {
 fn with_desktop<T>(
     action: impl FnOnce(&IDesktopWallpaper) -> Result<T, String>,
 ) -> Result<T, String> {
-    let _apartment = Apartment::new()?;
-    // The interface is released before its apartment, on this same worker.
+    let _apartment =
+        ComApartment::init_or_existing(COINIT_MULTITHREADED).map_err(|e| e.to_string())?;
+    // SAFETY: The COM apartment is initialized above and outlives `desktop`.
     let desktop: IDesktopWallpaper =
         unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) }
             .map_err(|error| error.to_string())?;

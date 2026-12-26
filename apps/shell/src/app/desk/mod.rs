@@ -11,7 +11,10 @@ use std::{sync::Arc, thread};
 
 use kromashell_config::Widget;
 use kromashell_core::geom::Rect;
-use kromashell_shell::desktop_items::{self, DesktopItem};
+use kromashell_shell::{
+    desktop_items::{self, DesktopItem},
+    os::com::ComApartment,
+};
 
 use crate::{
     app::{App, Work, wake},
@@ -19,18 +22,6 @@ use crate::{
     modules::widgets,
     tokens::Tokens,
 };
-
-/// Balances a successful COM apartment initialization on this worker thread.
-struct ComApartment;
-
-impl Drop for ComApartment {
-    fn drop(&mut self) {
-        // SAFETY: This guard is created only after CoInitializeEx succeeds.
-        unsafe {
-            windows::Win32::System::Com::CoUninitialize();
-        }
-    }
-}
 
 impl App {
     /// Creates, moves or removes desktop layers to match the screens (none
@@ -168,15 +159,7 @@ impl App {
         let _ = thread::Builder::new()
             .name("desktop-items".into())
             .spawn(move || {
-                // SAFETY: COM for this worker thread only.
-                let _com = unsafe {
-                    windows::Win32::System::Com::CoInitializeEx(
-                        None,
-                        windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
-                    )
-                }
-                .ok()
-                .map(|()| ComApartment);
+                let _com = ComApartment::sta();
                 let items = desktop_items::list();
                 let layout = if first {
                     desktop_items::windows_layout()
@@ -421,15 +404,12 @@ impl App {
         let started = std::thread::Builder::new()
             .name("wallpaper-subject".into())
             .spawn(move || {
-                // SAFETY: COM and the priority of this worker thread only.
+                let _com = ComApartment::mta();
+                // SAFETY: Adjusts priority of this worker thread only.
                 unsafe {
-                    use windows::Win32::System::{
-                        Com::{COINIT_MULTITHREADED, CoInitializeEx},
-                        Threading::{
-                            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
-                        },
+                    use windows::Win32::System::Threading::{
+                        GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
                     };
-                    let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
                     let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
                 }
                 let subject = kromashell_shell::subject::Subject::find(&image);
@@ -525,13 +505,7 @@ impl App {
 /// would, off the UI thread: some take a moment to start.
 pub(in crate::app) fn open_item(id: String) {
     let _ = thread::Builder::new().name("open".into()).spawn(move || {
-        // SAFETY: COM for this worker thread only.
-        let _ = unsafe {
-            windows::Win32::System::Com::CoInitializeEx(
-                None,
-                windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
-            )
-        };
+        let _com = ComApartment::sta();
         desktop_items::open(&id);
     });
 }

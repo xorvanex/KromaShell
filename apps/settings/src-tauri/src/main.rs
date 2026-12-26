@@ -113,9 +113,7 @@ async fn scheme_preview(
 ) -> Result<std::collections::BTreeMap<String, String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         use kromashell_config::{Mode, SchemeSource};
-        use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
-        // SAFETY: COM for this blocking worker thread only.
-        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let _com = kromashell_shell::os::com::ComApartment::mta();
         let source = match theme.source {
             SchemeSource::Wallpaper => kromashell_shell::wallpaper::visible(&live)
                 .iter()
@@ -273,9 +271,7 @@ fn edit_desktop() -> Result<(), String> {
 async fn wallpaper_preview() -> Option<String> {
     tauri::async_runtime::spawn_blocking(move || {
         use base64::Engine;
-        use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
-        // SAFETY: COM for this blocking worker thread only.
-        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let _com = kromashell_shell::os::com::ComApartment::mta();
         let live = get_config().unwrap_or_default().desktop.live_wallpaper;
         let image = kromashell_shell::wallpaper::visible(&live)
             .iter()
@@ -439,7 +435,7 @@ fn pick_path(owner: isize, filter: Option<(&str, &str)>) -> Option<String> {
             Foundation::HWND,
             System::Com::{
                 CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
-                CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize,
+                CoCreateInstance, CoTaskMemFree,
             },
             UI::Shell::{
                 Common::COMDLG_FILTERSPEC, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog,
@@ -449,40 +445,36 @@ fn pick_path(owner: isize, filter: Option<(&str, &str)>) -> Option<String> {
         core::{HSTRING, PCWSTR},
     };
     let filter = filter.map(|(name, patterns)| (HSTRING::from(name), HSTRING::from(patterns)));
-    // SAFETY: COM on this worker thread only, balanced by CoUninitialize; the
-    // strings outlive the dialog, and the returned path is freed once read.
+    let _com = kromashell_shell::os::com::ComApartment::init(
+        COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE,
+    );
+    // SAFETY: COM is initialized on this worker thread and released by `_com`
+    // after `dialog` is dropped; filter strings outlive the dialog, and the
+    // returned path is freed once read.
     unsafe {
-        let initialized =
-            CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).is_ok();
-        let picked = (|| {
-            let dialog: IFileOpenDialog =
-                CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-            if let Some((name, patterns)) = &filter {
-                let types = [COMDLG_FILTERSPEC {
-                    pszName: PCWSTR(name.as_ptr()),
-                    pszSpec: PCWSTR(patterns.as_ptr()),
-                }];
-                dialog.SetFileTypes(&types).ok()?;
-            } else {
-                let options = dialog.GetOptions().ok()?;
-                dialog
-                    .SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM)
-                    .ok()?;
-            }
-            dialog.Show(Some(HWND(owner as *mut _))).ok()?;
-            let path = dialog
-                .GetResult()
-                .ok()?
-                .GetDisplayName(SIGDN_FILESYSPATH)
+        let dialog: IFileOpenDialog =
+            CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        if let Some((name, patterns)) = &filter {
+            let types = [COMDLG_FILTERSPEC {
+                pszName: PCWSTR(name.as_ptr()),
+                pszSpec: PCWSTR(patterns.as_ptr()),
+            }];
+            dialog.SetFileTypes(&types).ok()?;
+        } else {
+            let options = dialog.GetOptions().ok()?;
+            dialog
+                .SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM)
                 .ok()?;
-            let text = path.to_string().ok();
-            CoTaskMemFree(Some(path.0 as *const _));
-            text
-        })();
-        if initialized {
-            CoUninitialize();
         }
-        picked
+        dialog.Show(Some(HWND(owner as *mut _))).ok()?;
+        let path = dialog
+            .GetResult()
+            .ok()?
+            .GetDisplayName(SIGDN_FILESYSPATH)
+            .ok()?;
+        let text = path.to_string().ok();
+        CoTaskMemFree(Some(path.0 as *const _));
+        text
     }
 }
 

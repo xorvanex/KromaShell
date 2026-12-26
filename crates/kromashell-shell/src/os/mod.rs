@@ -1,6 +1,7 @@
 //! Operating-system lifecycle, logging, session actions, watchers and telemetry.
 
 pub mod autostart;
+pub mod com;
 pub mod log;
 pub mod session;
 pub mod sound;

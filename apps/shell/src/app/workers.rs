@@ -6,6 +6,7 @@ use crate::app::lifecycle::wallpaper_result_is_current;
 use crate::render::paint;
 use anyhow::Result;
 use kromashell_shell::icons::IconImage;
+use kromashell_shell::os::com::ComApartment;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -16,9 +17,6 @@ use std::time::Instant;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Foundation::LPARAM;
 use windows::Win32::Foundation::WPARAM;
-use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
-use windows::Win32::System::Com::COINIT_MULTITHREADED;
-use windows::Win32::System::Com::CoInitializeEx;
 
 /// Results from background workers.
 pub(in crate::app) enum Work {
@@ -126,8 +124,7 @@ impl App {
         let _ = thread::Builder::new()
             .name("catalogue".into())
             .spawn(move || {
-                // SAFETY: COM for this worker thread only.
-                let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+                let _com = ComApartment::sta();
                 if let Some(logo) = load_logo(&logo_path) {
                     let _ = tx.send(Work::Logo(logo));
                 }
@@ -195,8 +192,7 @@ impl App {
         let tx = self.workers.work_tx.clone();
         let control = self.control.0 as isize;
         let spawned = thread::Builder::new().name("mixer".into()).spawn(move || {
-            // SAFETY: COM for this worker thread only.
-            let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+            let _com = ComApartment::mta();
             let mut mixer = kromashell_shell::mixer::MixerControl::new();
             while let Ok(first) = mrx.recv() {
                 // Everything already waiting goes in the same batch. A drag
@@ -253,8 +249,7 @@ impl App {
         let tx = self.workers.work_tx.clone();
         let control = self.control.0 as isize;
         let _ = thread::Builder::new().name("tray".into()).spawn(move || {
-            // SAFETY: COM for this worker thread only (icons decode with WIC).
-            let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+            let _com = ComApartment::sta();
             let _ = tx.send(Work::Tray(kromashell_shell::tray_apps::running()));
             // SAFETY: As in `start_workers`.
             unsafe {
@@ -358,8 +353,7 @@ impl App {
         let control = self.control.0 as isize;
         let own_pins = self.config.bar.pins.clone();
         let _ = thread::Builder::new().name("apps".into()).spawn(move || {
-            // SAFETY: COM for this worker thread only.
-            let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+            let _com = ComApartment::sta();
             let apps = kromashell_shell::apps::list();
             let pins = match &own_pins {
                 Some(ids) => kromashell_shell::pins::configured(ids),
@@ -388,8 +382,7 @@ impl App {
         let _ = thread::Builder::new()
             .name("shelf-thumbs".into())
             .spawn(move || {
-                // SAFETY: COM for this worker thread only.
-                let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+                let _com = ComApartment::sta();
                 for path in wanted {
                     let image = kromashell_shell::wallpaper::thumbnail(&path, 128);
                     let _ = tx.send(Work::ShelfThumb(path, image));
