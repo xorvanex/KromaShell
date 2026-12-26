@@ -3,7 +3,7 @@ use super::*;
 impl App {
     /// A press on an item: picks it (Ctrl adds or removes it) and gets
     /// ready to move the selection.
-    pub(super) fn press_icon(&mut self, i: usize, id: String, at: (f32, f32)) {
+    pub(in crate::app) fn press_icon(&mut self, i: usize, id: String, at: (f32, f32)) {
         if ctrl_held() {
             if let Some(n) = self.desk.selected.iter().position(|s| *s == id) {
                 self.desk.selected.remove(n);
@@ -28,7 +28,7 @@ impl App {
 
     /// A press on bare desktop: clears the selection (unless Ctrl) and
     /// starts a selection rectangle.
-    pub(super) fn press_empty(&mut self, i: usize, at: (f32, f32)) {
+    pub(in crate::app) fn press_empty(&mut self, i: usize, at: (f32, f32)) {
         if !ctrl_held() && !self.desk.selected.is_empty() {
             self.desk.selected.clear();
             self.mark_desks_dirty();
@@ -38,7 +38,7 @@ impl App {
 
     /// The pointer moved while a rectangle is drawn: everything it touches
     /// is selected (with what was selected before, when Ctrl started it).
-    pub(super) fn drag_band(&mut self, i: usize, at: (f32, f32)) -> bool {
+    pub(in crate::app) fn drag_band(&mut self, i: usize, at: (f32, f32)) -> bool {
         let Some((layer, from, _, before)) = self.desk.band.clone() else {
             return false;
         };
@@ -63,7 +63,7 @@ impl App {
     }
 
     /// The selection rectangle being drawn, if any, on layer `i`.
-    pub(super) fn band_on(&self, i: usize) -> Option<Rect> {
+    pub(in crate::app) fn band_on(&self, i: usize) -> Option<Rect> {
         self.desk
             .band
             .as_ref()
@@ -75,7 +75,7 @@ impl App {
 
     /// A click on an item (no drag): a second one soon after opens it; a
     /// plain click keeps only it selected.
-    pub(super) fn click_icon(&mut self, id: &str) {
+    pub(in crate::app) fn click_icon(&mut self, id: &str) {
         if !ctrl_held() {
             self.desk.selected = vec![id.to_string()];
             self.mark_desks_dirty();
@@ -90,7 +90,7 @@ impl App {
             .is_some_and(|(at, last)| last == id && now.duration_since(*at) <= window);
         if double {
             self.desk.click = None;
-            super::desk::open_item(id.to_string());
+            super::super::desk::open_item(id.to_string());
         } else {
             self.desk.click = Some((now, id.to_string()));
         }
@@ -98,7 +98,12 @@ impl App {
 
     /// The folder at `at` on layer `i` that the dragged items `ids` can go
     /// into: where it is drawn and its path. Never one of them.
-    fn folder_under(&self, i: usize, ids: &[String], at: (f32, f32)) -> Option<(Rect, PathBuf)> {
+    pub(super) fn folder_under(
+        &self,
+        i: usize,
+        ids: &[String],
+        at: (f32, f32),
+    ) -> Option<(Rect, PathBuf)> {
         let (id, r) = self.desk.desks[i]
             .icons
             .iter()
@@ -143,7 +148,7 @@ impl App {
 
     /// Drops the dragged items: in a folder, they go into it; in a category box, they take its category;
     /// placed freely, they keep their arrangement around the item grabbed.
-    pub(super) fn drop_icons(&mut self, i: usize, drag: &IconDrag, at: (f32, f32)) {
+    pub(in crate::app) fn drop_icons(&mut self, i: usize, drag: &IconDrag, at: (f32, f32)) {
         if let Some((_, folder)) = self.folder_under(i, &drag.ids, at) {
             return self.put_in_folder(&drag.ids, folder);
         }
@@ -297,7 +302,7 @@ impl App {
     }
 
     /// The "Organize" submenu of the desktop's menu (ids 700…).
-    pub(super) fn organize_entry(&self) -> Entry {
+    pub(in crate::app) fn organize_entry(&self) -> Entry {
         Entry::SubIcon(
             word("organize").into(),
             crate::icons::SORT_BY_ALPHA,
@@ -312,7 +317,7 @@ impl App {
     }
 
     /// Runs a choice of the "Organize" submenu; `false` if it was not one.
-    pub(super) fn organize(&mut self, chosen: u32) -> bool {
+    pub(in crate::app) fn organize(&mut self, chosen: u32) -> bool {
         match chosen {
             700 => self.set_arrange("free"),
             701 => self.set_arrange("categories"),
@@ -325,7 +330,7 @@ impl App {
 
     /// The menu of the selected items: Windows' own (Open with, Send to,
     /// Copy, Delete…), with "Move to category" when they are grouped.
-    pub(super) fn icon_menu(&mut self, i: usize, at: (i32, i32)) {
+    pub(in crate::app) fn icon_menu(&mut self, i: usize, at: (i32, i32)) {
         let ids = self.desk.selected.clone();
         if ids.is_empty() {
             return;

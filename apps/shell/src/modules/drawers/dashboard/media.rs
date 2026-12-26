@@ -1,7 +1,9 @@
+use std::time::Instant;
+
 use kromashell_core::geom::Rect;
 
 use crate::{
-    actions::Action, icons, media::Control, render::paint::TextStyle, state, strings::word, ui::Ui,
+    actions::Action, icons, media::Control, render::paint::TextStyle, state, strings::text, ui::Ui,
 };
 
 fn media_front(ui: &mut Ui, rect: Rect) {

@@ -1,9 +1,7 @@
-use kromashell_core::geom::Rect;
+use kromashell_core::{anim::Curve, geom::Rect};
 use kromashell_theme::Color;
 
-use crate::{
-    actions::Action, icons, layout::Item, render::paint::TextStyle, state::image_key, ui::Ui,
-};
+use crate::{actions::Action, render::paint::TextStyle, state::image_key, ui::Ui};
 
 use super::{Along, BarState, Fit, accents, group_radius};
 
@@ -384,7 +382,7 @@ fn app_label(ui: &Ui, active: &crate::state::ActiveWindow) -> String {
 
 /// What the active-window entry reads: the active app's name, or the
 /// project's name on the bare desktop, so the bar is never left empty there.
-fn active_label(ui: &Ui) -> String {
+pub(super) fn active_label(ui: &Ui) -> String {
     ui.state
         .active
         .as_ref()

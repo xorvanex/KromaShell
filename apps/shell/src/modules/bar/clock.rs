@@ -1,8 +1,8 @@
 use kromashell_core::geom::Rect;
 
-use crate::{actions::Action, layout::Item, render::paint::TextStyle, ui::Ui};
+use crate::{actions::Action, render::paint::TextStyle, ui::Ui};
 
-use super::{Along, Fit, accents, group_radius};
+use super::{Along, Fit, accents};
 
 fn digit_line(t: &crate::tokens::Tokens) -> f32 {
     t.font.large * 1.12

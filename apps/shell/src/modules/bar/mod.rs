@@ -15,21 +15,16 @@ mod status;
 mod workspaces;
 
 use self::clock::{clock, clock_height};
-pub use self::status::{
-    avatar_time, heartbeat, network_icon, power_button, pulsing_avatar, volume_icon,
-};
+pub(crate) use self::status::{HEARTBEAT, HEARTBEAT_STILL, avatar_time};
+pub use self::status::{network_icon, power_button, pulsing_avatar, volume_icon};
 use self::status::{status_height, status_icons};
 #[cfg(test)]
 use self::workspaces::count_label;
-use self::workspaces::{active_window, workspaces, workspaces_height};
+use self::workspaces::{active_label, active_window, workspaces, workspaces_height};
 
 use std::time::Instant;
 
-use kromashell_core::{
-    anim::{Anim, Curve},
-    geom::Rect,
-};
-use kromashell_shell::status::Network;
+use kromashell_core::{anim::Anim, geom::Rect};
 use kromashell_theme::Color;
 
 use crate::{

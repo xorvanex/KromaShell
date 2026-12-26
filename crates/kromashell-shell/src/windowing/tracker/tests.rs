@@ -1,7 +1,5 @@
 use super::*;
 
-use super::*;
-
 #[test]
 fn workspace_cloaking_is_opt_in_without_exposing_app_or_inherited_cloaks() {
     use windows::Win32::Graphics::Dwm::{DWM_CLOAKED_APP, DWM_CLOAKED_INHERITED};

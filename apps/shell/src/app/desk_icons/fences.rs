@@ -205,7 +205,7 @@ impl App {
 
     /// A press on a box's title: gets ready to move it (or, on its arrow,
     /// folds it).
-    pub(super) fn press_fence(&mut self, i: usize, at: (f32, f32)) -> bool {
+    pub(in crate::app) fn press_fence(&mut self, i: usize, at: (f32, f32)) -> bool {
         let size = self.config.desktop.icon_size_px();
         let scale = widgets::category_scale(size);
         let hit_scale = widgets::category_hit_scale(size);
@@ -256,7 +256,7 @@ impl App {
     }
 
     /// Moves a box being dragged.
-    pub(super) fn drag_fence(&mut self, i: usize, at: (f32, f32)) -> bool {
+    pub(in crate::app) fn drag_fence(&mut self, i: usize, at: (f32, f32)) -> bool {
         let scale = widgets::icon_scale(self.config.desktop.icon_size_px());
         let cell = widgets::icon_cell(self.config.desktop.icon_size_px());
         let fence_head = FENCE_HEAD * scale;
@@ -296,7 +296,7 @@ impl App {
     }
 
     /// Lets go of a box: it stays where it was dropped.
-    pub(super) fn drop_fence(&mut self) -> bool {
+    pub(in crate::app) fn drop_fence(&mut self) -> bool {
         let Some(drag) = self.desk.fence_drag.take() else {
             return false;
         };
@@ -327,7 +327,10 @@ impl App {
     /// Where dragged items could land on layer `i` (free cells, as boxes)
     /// and where they will (the cells under them), or the category box
     /// under the pointer when grouped.
-    pub(super) fn drop_places(&self, i: usize) -> (Vec<Rect>, Vec<Rect>, Option<String>, f32) {
+    pub(in crate::app) fn drop_places(
+        &self,
+        i: usize,
+    ) -> (Vec<Rect>, Vec<Rect>, Option<String>, f32) {
         let Some(drag) = self
             .desk
             .icon_drag
@@ -396,7 +399,7 @@ impl App {
 
     /// A box's menu: its columns, folding it, letting the shell place it
     /// again, and how the desktop is organized.
-    pub(super) fn fence_menu(&mut self, i: usize, key: &str, at: (i32, i32)) {
+    pub(in crate::app) fn fence_menu(&mut self, i: usize, key: &str, at: (i32, i32)) {
         let setting = self
             .config
             .desktop

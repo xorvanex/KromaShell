@@ -17,14 +17,24 @@ mod media;
 
 use self::cards::{calendar_card, date_card, resources_card, user_card};
 #[cfg(test)]
-use self::cards::{format_uptime, gigabytes, short_windows_name};
+use self::cards::{gigabytes, short_windows_name};
 use self::media::media_card;
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::OnceLock,
+    time::{Duration, Instant},
+};
 
 use kromashell_core::geom::Rect;
 
-use crate::ui::{Ctx, Ui};
+use crate::{
+    actions::Action,
+    icons,
+    render::paint::TextStyle,
+    state::format_date,
+    strings::word,
+    ui::{Ctx, Ui},
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Page {

@@ -303,7 +303,7 @@ pub(in crate::app) fn wallpaper_result_is_current(current: u64, received: u64) -
 /// with transparency included), or KromaShell's own when empty or unreadable.
 /// Requires COM on the calling thread.
 pub(in crate::app) fn load_logo(path: &str) -> Option<IconImage> {
-    static BUNDLED: &[u8] = include_bytes!("../../../../assets/brand/kromashell-1024.png");
+    static BUNDLED: &[u8] = include_bytes!("../../../../../assets/brand/kromashell-1024.png");
     let path = path.trim();
     if !path.is_empty()
         && let Some(image) = kromashell_shell::wallpaper::thumbnail(std::path::Path::new(path), 256)

@@ -2,11 +2,9 @@ use kromashell_core::geom::Rect;
 use kromashell_shell::status::Network;
 use kromashell_theme::Color;
 
-use crate::{
-    actions::Action, icons, layout::Item, render::paint::TextStyle, state::image_key, ui::Ui,
-};
+use crate::{actions::Action, icons, render::paint::TextStyle, ui::Ui};
 
-use super::{Along, BarState, accents, group_radius};
+use super::{Along, BarState, accents};
 
 #[derive(Clone, Copy)]
 enum Status {

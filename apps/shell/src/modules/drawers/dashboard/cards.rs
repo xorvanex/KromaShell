@@ -10,11 +10,11 @@ use crate::{
     icons,
     render::paint::TextStyle,
     state::{self, format_date},
-    strings::{text, word},
+    strings::text,
     ui::Ui,
 };
 
-use super::DashState;
+use super::{DashState, theme};
 
 pub(super) fn user_card(ui: &mut Ui, rect: Rect) {
     let t = *ui.t;
