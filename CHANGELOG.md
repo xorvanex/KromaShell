@@ -17,6 +17,22 @@ copia la sección de la versión que se publica a la release de GitHub.
 > historial anterior para conservar únicamente las versiones publicadas en
 > KromaShell.
 
+## [1.1.1]
+
+### English
+
+- **Security & memory-safety hardening**: bounded clipboard UTF-16 scan and fixed `HGLOBAL` leak on `SetClipboardData` failure, validated `WM_COPYDATA` tray buffer bounds and shared-memory PID/size, added null/empty guards in shader compilation (`blob.rs`) and drag-and-drop (`dragdrop.rs`), guarded ONNX zero-dimensions in `desktop/subject/net.rs`, sanitized CR/LF control characters in logs, rejected UNC paths in IPC/wallpaper/logo handlers, enforced strict SemVer on `update available`, and tightened `is_release_page`.
+- **Plugins & release pipeline**: streamed GitHub plugin downloads directly to disk with incremental SHA-256 verification, rejected bidi/control characters in asset names and URLs, verified folder containment when opening GitHub plugins, removed the hardcoded upstream plugin suggestion, preserved user-installed plugins and fonts on uninstall unless app data deletion is selected, hardened `release.yml` into least-privilege jobs with SHA-pinned actions, required updater signatures for published releases, added `SHA256SUMS.txt`, aligned `apps/shell/build.rs` manifest version, and set `allowDowngrades: false`.
+- **Settings reliability fixes**: added atomic `reset_config` with two-step confirmation (clears all fields instead of merging), prevented save-queue snap-backs with revision tracking, rollback on failure, and flush on close, cleaned up WebGL2 resources and context loss in liquid glass (`lens.ts`), fixed async listener/IPC race conditions across `App`, `GoogleFonts`, `PluginsSection`, `WallpaperGallery`, and `StyleSection`, added React `ErrorBoundary`, fixed `.webp` logo preview, synced `<html lang>` / RTL `dir`, fixed duplicate search result keys, and released the Google Fonts catalogue mutex during network fetches.
+- **Modular architecture & documentation**: split monolithic modules across `crates/kromashell-core`, `crates/kromashell-config`, `apps/shell`, and `apps/settings`, moved OS/network services (`bluetooth_watch`, `media`, `lyrics`, `weather`) into `crates/kromashell-shell`, and added `ARCHITECTURE.md` diagrams/IPC/recovery runbook, `CONVENTIONS.md` (with SemVer rules), `REQUIREMENTS.md`, `ROADMAP.md`, `CLAUDE.md`, and ADRs.
+
+### Español
+
+- **Seguridad y correcciones de memoria**: lectura acotada del portapapeles UTF-16 y liberación de `HGLOBAL` si falla `SetClipboardData`, validación de `cbData`/PID/tamaño en `WM_COPYDATA` de la bandeja, guards de nulos/vacío en compilación de shaders (`blob.rs`) y arrastrar/soltar (`dragdrop.rs`), protección ante dimensiones cero en `desktop/subject/net.rs`, sanitización CR/LF en logs, bloqueo de rutas UNC en IPC/fondos/logo, SemVer estricto en `update available` y validación endurecida en `is_release_page`.
+- **Plugins y pipeline de publicación**: descargas de plugins de GitHub en streaming a disco con SHA-256 incremental, rechazo de caracteres bidi/de control en nombres y URLs, validación de contención al abrir plugins de GitHub, eliminación de la sugerencia hardcodeada del repo anterior, conservación de plugins y fuentes al desinstalar salvo si el usuario borra datos, `release.yml` separado con permisos mínimos y acciones fijadas por SHA, firma obligatoria en releases publicadas, `SHA256SUMS.txt`, versión dinámica en `apps/shell/build.rs` y `allowDowngrades: false`.
+- **Fiabilidad de Ajustes**: nuevo comando atómico `reset_config` con confirmación en 2 pasos (restaura todos los campos), cola de guardado con revisión monotónica, rollback y volcado al cerrar, limpieza de recursos WebGL2 y manejo de pérdida de contexto en cristal líquido (`lens.ts`), guards contra condiciones de carrera en `App`, `GoogleFonts`, `PluginsSection`, `WallpaperGallery` y `StyleSection`, `ErrorBoundary`, vista previa de logos `.webp`, sincronización de `lang`/`dir` RTL, corrección de claves React duplicadas en búsqueda y liberación del `Mutex` de Google Fonts durante la consulta HTTPS.
+- **Arquitectura modular y documentación**: división de módulos monolíticos en `crates/kromashell-core`, `crates/kromashell-config`, `apps/shell` y `apps/settings`, traslado de servicios SO/red (`bluetooth_watch`, `media`, `lyrics`, `weather`) a `crates/kromashell-shell`, y nueva documentación (`ARCHITECTURE.md` con diagramas/IPC/recuperación, `CONVENTIONS.md` con SemVer, `REQUIREMENTS.md`, `ROADMAP.md`, `CLAUDE.md` y ADRs).
+
 ## [1.1.0]
 
 ### English
