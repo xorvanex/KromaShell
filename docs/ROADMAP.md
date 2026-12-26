@@ -16,10 +16,15 @@ Post-architecture milestones after completing Phases 0–4A (modularization, OS/
 - Expand Shell UI locales beyond `en`/`es`/`fr`/`pt` if needed to match Settings' 8 locales.
 - Custom visual themes, widget refinements, and user-driven personalization.
 
-## Ongoing — Phase 4C Backlog
-- Shared `crates/kromashell-shell/src/integrations/http.rs` (unify WinHTTP between `google_fonts.rs` and `media/lyrics.rs`).
-- Relocate `data/desktop.rs` → `platform/desktop_layer.rs` and `modules/editor/overlay.rs` → `modules/overlays/start_play.rs`.
-- Unify atomic JSON writes in `notes.rs`/`shelf.rs` with `kromashell-config::store`.
-- Add `// SAFETY:` comments to remaining 57 `unsafe {}` blocks and `ComApartment` RAII guard.
-- Add `scripts/check.ps1`, ESLint 9 (`react-hooks` + `jsx-a11y`), and unit tests for `app/ipc.rs`, `app/handlers/`, and `apps/settings`.
+## Completed — Phase 4C Foundation (`refactor/phase-4c-foundation`)
+- Shared `crates/kromashell-shell/src/integrations/http.rs` (unified WinHTTP between `google_fonts.rs`, `plugins.rs`, `media/lyrics.rs`, and `weather.rs`).
+- Relocated `data/desktop.rs` → `platform/desktop_layer.rs` and `modules/editor/overlay.rs` → `modules/overlays/start_play.rs`.
+- Unified atomic writes via `kromashell_config::write_atomic` across `store.rs`, `notes.rs`, and `shelf.rs` (with BOM stripping in `shelf.rs`).
+- Shared `kromashell_shell::os::com::ComApartment` RAII guard across Shell and Settings workers.
+- Added `// SAFETY:` comments to all remaining production `unsafe {}` blocks (`Total missing: 0`).
+- Added `scripts/check.ps1`, cleaned `UpdateBanner.tsx` (`Texts`) and dead `page::before` CSS rule, and added unit tests for `ipc.rs`, `is_release_page`, and `write_atomic`.
+
+## Ongoing — Optional Backlog
+- Add ESLint 9 (`react-hooks` + `jsx-a11y`), `noUncheckedIndexedAccess`, and expanded unit tests for `app/handlers/` and `apps/settings`.
+- Bounded channels in `workers.rs`, `GetSystemDirectoryW` for system binaries, and WCAG/RTL CSS logical properties + locale updates (`ar`/`bn`/`hi`/`zh`/`fr`/`pt`).
 - Optional splits for remaining >1,000-line files (`screen.rs`, `bar/mod.rs`, `lifecycle.rs`, `tracker.rs`, `desk_icons.rs`, `dashboard.rs`).
