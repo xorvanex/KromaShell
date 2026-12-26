@@ -182,6 +182,7 @@ impl FileWatch {
         } else {
             FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_FILE_NAME
         };
+        // SAFETY: `HSTRING` lives for the call; handle is stored in `Self` and closed in Drop.
         let change = unsafe {
             FindFirstChangeNotificationW(
                 &windows::core::HSTRING::from(folder.as_os_str()),

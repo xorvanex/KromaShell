@@ -111,6 +111,7 @@ pub async fn wallpaper_selection() -> Result<Option<u8>, String> {
     tauri::async_runtime::spawn_blocking(|| {
         let root = cache_dir()?;
         with_desktop(|desktop| {
+            // SAFETY: NULL selects all monitors; returned PWSTR is freed by `Text::drop` via CoTaskMemFree.
             let text = Text(
                 unsafe { desktop.GetWallpaper(PCWSTR::null()) }
                     .map_err(|error| error.to_string())?,
@@ -118,6 +119,7 @@ pub async fn wallpaper_selection() -> Result<Option<u8>, String> {
             if text.0.is_null() {
                 return Ok(None);
             }
+            // SAFETY: `text.0` is non-null and null-terminated per IDesktopWallpaper::GetWallpaper.
             let path = unsafe { text.0.to_string() }.map_err(|error| error.to_string())?;
             Ok(selected_path(&root, Path::new(&path)))
         })
@@ -188,7 +190,7 @@ pub async fn apply_wallpaper(id: u8) -> Result<(), String> {
         apply_at(id, &cache_dir()?, |path| {
             with_desktop(|desktop| {
                 let path = HSTRING::from(path.as_os_str());
-                // NULL selects all monitors. Windows persists and broadcasts the change.
+                // SAFETY: NULL selects all monitors; `path` is a valid HSTRING for the call.
                 unsafe { desktop.SetWallpaper(PCWSTR::null(), &path) }
                     .map_err(|error| error.to_string())
             })
@@ -215,7 +217,7 @@ pub async fn apply_wallpaper_file(path: String) -> Result<(), String> {
         let _guard = guard;
         with_desktop(|desktop| {
             let path = HSTRING::from(path.as_os_str());
-            // NULL selects all monitors. Windows persists and broadcasts the change.
+            // SAFETY: NULL selects all monitors; `path` is a valid HSTRING for the call.
             unsafe { desktop.SetWallpaper(PCWSTR::null(), &path) }
                 .map_err(|error| error.to_string())
         })

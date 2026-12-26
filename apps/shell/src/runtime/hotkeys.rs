@@ -215,22 +215,27 @@ fn is_trace_key(vk: u16) -> bool {
 /// Captures the foreground window and its monitor work area. Called only
 /// when key tracing is explicitly enabled.
 fn foreground_snapshot() -> String {
+    // SAFETY: Stateless Win32 query; null handle is checked immediately below.
     let hwnd = unsafe { GetForegroundWindow() };
     if hwnd.0.is_null() {
         return "foreground=none".to_string();
     }
 
     let mut class = [0u16; 128];
+    // SAFETY: `class` is a valid mutable slice; returned length is clamped.
     let class_len = unsafe { GetClassNameW(hwnd, &mut class) }.max(0) as usize;
     let mut title = [0u16; 512];
+    // SAFETY: `title` is a valid mutable slice; returned length is clamped.
     let title_len = unsafe { GetWindowTextW(hwnd, &mut title) }.max(0) as usize;
     let mut rect = RECT::default();
+    // SAFETY: `rect` is a valid out-pointer to an initialized RECT.
     let rect_text = if unsafe { GetWindowRect(hwnd, &mut rect) }.is_ok() {
         format!("{},{},{},{}", rect.left, rect.top, rect.right, rect.bottom)
     } else {
         "unavailable".to_string()
     };
 
+    // SAFETY: Querying monitor for `hwnd`; invalidity is checked before use.
     let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
     let work_text = if monitor.is_invalid() {
         "unavailable".to_string()
@@ -239,6 +244,7 @@ fn foreground_snapshot() -> String {
             cbSize: size_of::<MONITORINFO>() as u32,
             ..Default::default()
         };
+        // SAFETY: `info` is valid with `cbSize` set to `size_of::<MONITORINFO>()`.
         if unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool() {
             format!(
                 "{},{},{},{}",
@@ -276,8 +282,11 @@ unsafe extern "system" fn keyboard(code: i32, wparam: WPARAM, lparam: LPARAM) ->
             let down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
             let up = message == WM_KEYUP || message == WM_SYSKEYUP;
             let win_before = WIN_DOWN.load(Ordering::Relaxed);
+            // SAFETY: Stateless queries of current virtual-key states.
             let async_key = unsafe { GetAsyncKeyState(i32::from(vk)) };
+            // SAFETY: As above.
             let async_left = unsafe { GetAsyncKeyState(i32::from(VK_LWIN.0)) };
+            // SAFETY: As above.
             let async_right = unsafe { GetAsyncKeyState(i32::from(VK_RWIN.0)) };
             let arrow_with_win =
                 matches!(vk, 0x25..=0x28) && (win_before || async_left < 0 || async_right < 0);
@@ -362,7 +371,9 @@ unsafe fn keyboard_inner(code: i32, wparam: WPARAM, lparam: LPARAM) -> (LRESULT,
         let win_down = WIN_DOWN.load(Ordering::Relaxed)
             // Recover if another low-level hook consumed the Win key-up before
             // our hook saw it; otherwise Win+Arrow handling becomes stateful.
+            // SAFETY: Stateless queries of left/right Win virtual-key states.
             || unsafe { GetAsyncKeyState(i32::from(VK_LWIN.0)) < 0 }
+            // SAFETY: As above.
             || unsafe { GetAsyncKeyState(i32::from(VK_RWIN.0)) < 0 };
         if matches!(vk, VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN) && win_down {
             WIN_ALONE.store(false, Ordering::Relaxed);

@@ -327,6 +327,7 @@ fn layout_name(handle: isize) -> Option<String> {
     // Device identifiers Fxxx refer to a registry "Layout Id", not a KLID.
     // Enumerate only when such a variant is present, and only when opening
     // the menu. No registry work runs on mouse moves or the menu bar clock.
+    // SAFETY: `key` is a valid out-pointer; `RegCloseKey` balances success below.
     unsafe {
         RegOpenKeyExW(
             HKEY_LOCAL_MACHINE,

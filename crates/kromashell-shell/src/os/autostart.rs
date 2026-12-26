@@ -127,6 +127,7 @@ fn migrate_inner() -> windows::core::Result<()> {
                 Err(error) => return Err(error),
             };
             let mut path = BSTR::new();
+            // SAFETY: `task` is a valid COM Task Scheduler object on this thread.
             unsafe {
                 task.Definition()?
                     .Actions()?
@@ -134,6 +135,7 @@ fn migrate_inner() -> windows::core::Result<()> {
                     .cast::<IExecAction>()?
                     .Path(&mut path)?;
             }
+            // SAFETY: As above.
             Ok(unsafe { task.Enabled()? }.as_bool() && path.to_string().eq_ignore_ascii_case(&exe))
         })?
     } else {
@@ -156,12 +158,14 @@ pub fn enabled_for(exe: &str) -> windows::core::Result<bool> {
     let sid = user_sid()?;
     with_tasks(|folder| {
         for name in [task_name(&sid), legacy_task_name()] {
+            // SAFETY: Read-only Task Scheduler query on this COM thread.
             let task = match unsafe { folder.GetTask(&name) } {
                 Ok(task) => task,
                 Err(error) if task_missing(&error) => continue,
                 Err(error) => return Err(error),
             };
             let mut path = BSTR::new();
+            // SAFETY: `task` is a valid COM Task Scheduler object on this thread.
             unsafe {
                 task.Definition()?
                     .Actions()?
@@ -440,6 +444,7 @@ fn delete_matching_legacy_task(folder: &ITaskFolder, sid: &str) -> windows::core
     // Retire this user's task even if the executable moved, while protecting
     // a different account whose legacy username happened to collide.
     let mut account = BSTR::new();
+    // SAFETY: `task` is a valid COM Task Scheduler object on this thread.
     unsafe {
         task.Definition()?.Principal()?.UserId(&mut account)?;
     }

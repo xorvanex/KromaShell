@@ -109,6 +109,7 @@ impl WindowTracker {
                 Some(TrackedWindow {
                     hwnd: key,
                     app_id,
+                    // SAFETY: Querying window state for a valid enumerated HWND.
                     minimized: unsafe { IsIconic(hwnd).as_bool() },
                 })
             })
@@ -260,6 +261,7 @@ pub fn rect_before_minimize(hwnd: isize, last_seen: Option<RECT>) -> Option<(REC
 
 #[must_use]
 pub fn foreground_window() -> isize {
+    // SAFETY: Stateless Win32 query returning the foreground HWND or null.
     unsafe { GetForegroundWindow().0 as isize }
 }
 

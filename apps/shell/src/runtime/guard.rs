@@ -151,6 +151,7 @@ pub fn spawn(attempt: u32) -> Result<Channels> {
             &recovery_event(std::process::id()),
         )?)
     };
+    // SAFETY: Each CreateEventW returns a fresh owned kernel handle.
     let ready = unsafe {
         Owned::new(CreateEventW(
             None,
@@ -159,6 +160,7 @@ pub fn spawn(attempt: u32) -> Result<Channels> {
             &ready_event(std::process::id()),
         )?)
     };
+    // SAFETY: As above; closed automatically when `farewell` drops.
     let farewell = unsafe {
         Owned::new(CreateEventW(
             None,
@@ -188,6 +190,7 @@ pub fn run(pid: u32, attempt: u32) -> Result<()> {
     // A fast startup failure can end the dock before this child opens it.
     // The taskbar still needs to be restored in that case.
     let access = PROCESS_SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION;
+    // SAFETY: `OpenProcess` returns an owned handle closed when `Owned` drops.
     let process = match unsafe { OpenProcess(access, false, pid) } {
         Ok(process) => unsafe { Owned::new(process) },
         Err(error) => {
@@ -240,6 +243,7 @@ pub fn run(pid: u32, attempt: u32) -> Result<()> {
     // A logoff/shutdown must not start a replacement during session teardown.
     if restart
         && let Some(next) = next
+        // SAFETY: Stateless system metric query.
         && unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) } == 0
     {
         let exe = env::current_exe().context("no se pudo localizar kromashell.exe")?;
@@ -298,10 +302,12 @@ fn watch(pid: u32, process: HANDLE, recovery: HANDLE, farewell: HANDLE) -> Resul
     loop {
         // Reuse the existing health wait. A recovery request wakes immediately;
         // no new polling thread, timer or periodic allocation is needed.
+        // SAFETY: `process` and `recovery` are valid handles owned by `run()`.
         let wait =
             unsafe { WaitForMultipleObjects(&[process, recovery], false, HEALTH_INTERVAL_MS) };
         if wait == WAIT_OBJECT_0 {
             // The UI may exit immediately after signaling its device loss.
+            // SAFETY: Non-blocking poll on valid owned handle `recovery`.
             let asked = unsafe { WaitForSingleObject(recovery, 0) } == WAIT_OBJECT_0;
             return Ok(asked || crashed(process, farewell));
         }
@@ -326,6 +332,8 @@ fn watch(pid: u32, process: HANDLE, recovery: HANDLE, farewell: HANDLE) -> Resul
 /// Only the parent's process handle can be terminated. Try ordinary window
 /// close first; a wedged renderer, destructor or Explorer worker has a deadline.
 fn stop_dock(pid: u32, process: HANDLE, timeout: u32) -> Result<bool> {
+    // SAFETY: `process` is the owned handle to `pid`; window queries and
+    // WM_CLOSE only target a window verified to belong to `pid`.
     unsafe {
         if let Ok(window) = FindWindowW(DOCK_WINDOW_CLASS, None) {
             let mut owner = 0;

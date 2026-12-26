@@ -185,17 +185,20 @@ fn run(recovered: Option<u32>) -> Result<()> {
         .ok();
     kromashell_shell::log::line("shell starting");
     let mut message = MSG::default();
-    // Ensure the UI thread has a message queue before a console control event
-    // can post WM_QUIT to it.
+    // SAFETY: Initializes the calling thread's message queue before a console
+    // control event can post WM_QUIT to it.
     unsafe {
         let _ = PeekMessageW(&mut message, None, 0, 0, PM_REMOVE);
     }
+    // SAFETY: Stateless query for the calling thread's OS id.
     SHELL_THREAD_ID.store(
         unsafe { windows::Win32::System::Threading::GetCurrentThreadId() },
         Ordering::Relaxed,
     );
     // GUI launches without a console simply keep running if registration fails.
     let console_handler: PHANDLER_ROUTINE = Some(console_control);
+    // SAFETY: `console_control` is a static `extern "system"` function that
+    // only reads an AtomicU32 and posts WM_QUIT.
     let handler_registered = unsafe { SetConsoleCtrlHandler(console_handler, true) }.is_ok();
     let mut app = app::App::new(recovered.is_some())?;
     loop {

@@ -379,6 +379,7 @@ impl DesktopLayer {
             work,
             touch: false,
             covered: false,
+            // SAFETY: Stateless query for the calling process id.
             pid: unsafe { GetCurrentProcessId() },
             by: String::new(),
         };

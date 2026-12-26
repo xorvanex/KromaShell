@@ -111,6 +111,8 @@ impl Shared {
         if self.on.swap(on, Ordering::AcqRel) != on {
             let window = self.window.load(Ordering::Acquire);
             if window != 0 {
+                // SAFETY: Posting asynchronously to an HWND value is harmless
+                // even if the target window has closed.
                 unsafe {
                     let _ = PostMessageW(
                         Some(HWND(window as *mut _)),

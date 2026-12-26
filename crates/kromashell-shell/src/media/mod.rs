@@ -233,6 +233,7 @@ impl Watch {
                             seek: &seek,
                         }
                         .run();
+                        // SAFETY: Balances the successful `RoInitialize` on this thread.
                         unsafe { RoUninitialize() };
                     }
                 })

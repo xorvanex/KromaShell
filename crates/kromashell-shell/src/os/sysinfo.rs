@@ -90,6 +90,7 @@ impl Sampler {
                 };
                 (count > 0).then_some(count)
             },
+            // SAFETY: Stateless uptime query.
             uptime_seconds: unsafe { GetTickCount64() } / 1000,
             ..Usage::default()
         };

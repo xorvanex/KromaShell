@@ -223,8 +223,8 @@ unsafe extern "system" fn saver_changed(
         if let Some((setting, value)) = unsafe { saver_notification(LPARAM(data as isize)) } {
             SAVER.update(setting, value);
             if !context.is_null() {
-                // Context is an HWND value, never a pointer into a window or
-                // Rust object. No COM, UI borrow or synchronous send here.
+                // SAFETY: Context is an HWND value, never a pointer into a window
+                // or Rust object; posting asynchronously is safe even if closed.
                 unsafe {
                     let _ = PostMessageW(
                         Some(HWND(context.cast_mut())),
