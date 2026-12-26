@@ -6,8 +6,9 @@
   background: linear-gradient(180deg,
     color-mix(in srgb, var(--m3-surface-container-low) 94%, transparent),
     color-mix(in srgb, var(--m3-surface-container) 92%, transparent));
-  border-right: 1px solid color-mix(in srgb, var(--m3-outline-variant) 32%, transparent);
-  border-radius: 0 var(--radius-xl) var(--radius-xl) 0;
+  border-inline-end: 1px solid color-mix(in srgb, var(--m3-outline-variant) 32%, transparent);
+  border-start-end-radius: var(--radius-xl);
+  border-end-end-radius: var(--radius-xl);
   box-shadow: 22px 0 50px -34px rgba(0, 0, 0, 0.85);
   backdrop-filter: blur(18px);
 }

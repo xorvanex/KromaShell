@@ -152,7 +152,7 @@ export async function startLens(canvas: HTMLCanvasElement, app: HTMLElement, fir
   const picture = Array.isArray(sent) ? new Uint8Array(sent).buffer : sent;
   if (!picture || picture.byteLength <= 8) return null;
   const [imageW, imageH] = new Uint32Array(picture, 0, 2);
-  if (imageW === 0 || imageH === 0 || picture.byteLength !== 8 + imageW * imageH * 4) return null;
+  if (!imageW || !imageH || picture.byteLength !== 8 + imageW * imageH * 4) return null;
   const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, powerPreference: "low-power" });
   const shader = gl && program(gl);
   if (!gl || !shader) return null;

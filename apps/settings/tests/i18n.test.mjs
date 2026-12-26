@@ -26,3 +26,12 @@ test("an explicit language always wins over Windows without losing the choice", 
     assert.ok(textsFor(language).language);
   }
 });
+
+test("updated hints stay aligned across all locales", () => {
+  for (const language of ["en", "es", "fr", "zh", "hi", "ar", "bn", "pt"]) {
+    const t = textsFor(language);
+    assert.ok(t.startupAnimationHint.includes("Star Play"), `${language}: startupAnimationHint`);
+    assert.ok(t.lyricsIslandHint.includes("Spotify") && t.lyricsIslandHint.includes("YouTube"), `${language}: lyricsIslandHint`);
+    assert.ok(!/left edge|borde izquierdo|bord gauche|borda esquerda|左边缘|बाएँ किनारे|الحافة اليسرى|বাম প্রান্তে/i.test(t.barPersistentHint), `${language}: barPersistentHint`);
+  }
+});

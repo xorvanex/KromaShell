@@ -26,7 +26,7 @@ export const LANGUAGE_OPTIONS: readonly { value: ResolvedLanguage; label: string
 
 export function resolveLanguage(language: Language, systemLanguage: string): ResolvedLanguage {
   if (language !== "system") return language;
-  const primary = systemLanguage.toLowerCase().split(/[-_]/)[0];
+  const primary = systemLanguage.toLowerCase().split(/[-_]/)[0] ?? "";
   return Object.hasOwn(TEXTS, primary) ? primary as ResolvedLanguage : "en";
 }
 

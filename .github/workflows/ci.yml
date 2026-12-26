@@ -28,6 +28,7 @@ jobs:
         working-directory: apps/settings
         run: |
           pnpm install --frozen-lockfile
+          pnpm lint
           pnpm test
           pnpm build
 

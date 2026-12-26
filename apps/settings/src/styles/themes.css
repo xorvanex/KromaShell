@@ -20,17 +20,18 @@
 .app[data-glass="liquid"] :is(.nav, .card, .hero, .swatches, .stepper, .select-control, .theme-card, .wallpaper-pick, .font-preview, .search-box, .search-popover, .quick-action, .tonal-button, .text-input, .plugin, .chip, .segmented) {
   background: var(--glass);
   border-color: transparent;
+  backdrop-filter: blur(18px) saturate(1.35);
   box-shadow:
     inset 1px 1px 1px -0.5px var(--rim), inset -1px -1px 1px -0.5px var(--rim-far),
     inset 0 0 14px rgba(255, 255, 255, 0.06), 0 14px 34px -22px rgba(0, 0, 0, 0.7);
 }
-.app[data-glass="liquid"] .nav { margin: 10px 0 10px 10px; border-radius: var(--radius-xl); }
+.app[data-glass="liquid"] .nav { margin-block: 10px; margin-inline: 10px 0; border-radius: var(--radius-xl); }
 .app[data-glass="liquid"] .search-popover { background: color-mix(in srgb, var(--m3-surface) 62%, transparent); backdrop-filter: blur(26px) saturate(1.5); }
 .app[data-glass="liquid"] :is(.nav-item[aria-current="page"], .tonal-button:hover:not(:disabled), .chip[aria-checked="true"]) {
   background: color-mix(in srgb, var(--m3-primary) 28%, var(--glass-strong));
   color: var(--m3-on-surface);
 }
-.app[data-glass="liquid"] .nav-item { padding: 0 10px; gap: 10px; text-align: left; white-space: nowrap; }
+.app[data-glass="liquid"] .nav-item { padding: 0 10px; gap: 10px; text-align: start; white-space: nowrap; }
 
 /* With the wallpaper to look through, the panes are lenses drawn under the
    page (lens.ts): their light and edge too. */
@@ -57,11 +58,18 @@
     radial-gradient(900px 600px at -10% 115%, color-mix(in srgb, var(--m3-tertiary) 8%, transparent), transparent 62%),
     linear-gradient(180deg, color-mix(in srgb, var(--m3-surface) 92%, #1b2330), var(--m3-surface));
 }
-.app[data-scheme="light"] { --pane-light: rgba(255, 255, 255, 0.7); --well: color-mix(in srgb, var(--m3-surface-container-highest) 80%, transparent); }
+.app[data-scheme="light"] {
+  --pane-light: rgba(255, 255, 255, 0.7);
+  --well: color-mix(in srgb, var(--m3-surface-container-highest) 80%, transparent);
+  --pane-edge: color-mix(in srgb, var(--m3-on-surface) 18%, transparent);
+  background:
+    radial-gradient(1000px 620px at 85% -18%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 60%),
+    linear-gradient(180deg, var(--m3-surface-container-low), var(--m3-surface));
+}
 
 /* Navigation: a pane of its own; the open section lit like a key. */
 .nav {
-  margin: 10px 0 10px 10px; border-radius: 22px;
+  margin-block: 10px; margin-inline: 10px 0; border-radius: 22px;
   background: linear-gradient(180deg, color-mix(in srgb, var(--m3-surface-container-high) 70%, transparent), var(--pane));
   border: 1px solid var(--pane-edge);
   box-shadow: inset 0 1px 0 var(--pane-light), 0 24px 50px -30px rgba(0, 0, 0, 0.9);
@@ -107,9 +115,9 @@
 .segment span { padding: 7px 16px; transition: background-color 220ms, color 220ms, box-shadow 220ms; }
 .segment:hover input:not(:checked) + span { color: var(--m3-on-surface); background: color-mix(in srgb, var(--m3-on-surface) 6%, transparent); }
 .segment input:checked + span, .chip[aria-checked="true"] {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 82%, #fff), var(--accent));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, var(--m3-on-primary) 12%), var(--accent));
   color: var(--m3-on-primary);
-  box-shadow: 0 0 20px 0 var(--accent-glow), 0 0 0 1px color-mix(in srgb, var(--accent) 60%, #fff 40%), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  box-shadow: 0 0 20px 0 var(--accent-glow), 0 0 0 1px color-mix(in srgb, var(--accent) 60%, var(--m3-on-primary) 40%), inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 .chip {
   border-radius: 999px;

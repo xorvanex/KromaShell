@@ -56,6 +56,8 @@ if (-not $SkipSettings) {
         Push-Location (Join-Path $root 'apps/settings')
         try {
             $LASTEXITCODE = 0
+            Invoke-Step 'pnpm lint (apps/settings)' { pnpm lint }
+            $LASTEXITCODE = 0
             Invoke-Step 'pnpm test (apps/settings)' { pnpm test }
             $LASTEXITCODE = 0
             Invoke-Step 'pnpm build (apps/settings)' { pnpm build }

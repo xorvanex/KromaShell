@@ -21,7 +21,7 @@
   transition: border-color 400ms;
 }
 .swatches {
-  display: grid; grid-template-columns: repeat(4, 30px); gap: 8px; margin-left: auto; padding: 10px;
+  display: grid; grid-template-columns: repeat(4, 30px); gap: 8px; margin-inline-start: auto; padding: 10px;
   border-radius: 16px;
   background: color-mix(in srgb, var(--m3-surface-container-highest) 55%, transparent);
   border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 32%, transparent);
@@ -34,7 +34,7 @@
 /* ---- Wallpaper gallery (shared component) ---------------------------- */
 .wallpaper-hint { margin: 4px 20px 0; color: var(--m3-on-surface-variant); font-size: 12px; }
 .wallpaper-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; padding: 12px 16px; }
-.wallpaper-choice { display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.wallpaper-choice { display: flex; flex-direction: column; gap: 6px; text-align: start; }
 .wallpaper-image {
   position: relative; display: block; aspect-ratio: 16 / 10; border-radius: var(--radius-m); overflow: hidden;
   outline: 3px solid transparent; outline-offset: 2px;
@@ -49,7 +49,8 @@
   display: grid; place-items: center; background: var(--m3-primary); color: var(--m3-on-primary);
 }
 .wallpaper-name {
-  position: absolute; left: 8px; bottom: 6px; font-size: 11px; color: #fff;
+  position: absolute; inset-inline: 0; bottom: 0; padding: 18px 8px 6px; font-size: 11px; color: #fff;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.72), transparent);
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
 }
 .wallpaper-choice-wide { grid-column: 1 / -1; }
@@ -195,7 +196,7 @@
   font-weight: 700; font-size: 17px; color: var(--m3-on-primary-container); background: var(--m3-primary-container);
 }
 .plugin-text { flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.plugin-text em { margin-left: 8px; font-style: normal; font-weight: 500; font-size: 12px; opacity: .65; }
+.plugin-text em { margin-inline-start: 8px; font-style: normal; font-weight: 500; font-size: 12px; opacity: .65; }
 .plugin-text small { font-size: 12px; color: var(--m3-on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plugin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .text-button.plain { color: var(--m3-on-surface-variant); }
@@ -218,7 +219,7 @@
 .shortcut-clear { width: 30px; height: 30px; border-radius: 50%; font-size: 11px; color: var(--m3-on-surface-variant); }
 .shortcut-clear:hover:not(:disabled) { background: color-mix(in srgb, var(--m3-on-surface) 9%, transparent); }
 .shortcut-clear:disabled { visibility: hidden; }
-.shortcut-problem { flex-basis: 100%; text-align: right; font-size: 11.5px; color: var(--m3-error); }
+.shortcut-problem { flex-basis: 100%; text-align: end; font-size: 11.5px; color: var(--m3-error); }
 
 /* ---- Wallpapers folder ------------------------------------------------ */
 .folder-status { padding: 14px 20px 0; font-size: 12.5px; color: var(--m3-on-surface-variant); overflow-wrap: anywhere; }

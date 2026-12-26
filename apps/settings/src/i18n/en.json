@@ -47,7 +47,7 @@
   "wallpaperApplied": "Wallpaper changed",
   "wallpaperApplyError": "Could not change the wallpaper",
   "barPersistent": "Always show the bar",
-  "barPersistentHint": "Off, it slides out when the pointer reaches the left edge.",
+  "barPersistentHint": "Off, it slides out when the pointer reaches the bar's edge.",
   "barSide": "Bar side",
   "barSideLeft": "Left",
   "barSideRight": "Right",

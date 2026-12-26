@@ -57,7 +57,11 @@ export function BarSection({
             const entries = [...config.bar.entries];
             const apps = entries.findIndex((e) => e.id === "workspaces");
             const name = entries.findIndex((e) => e.id === "activeWindow");
-            [entries[apps], entries[name]] = [entries[name], entries[apps]];
+            const appsEntry = entries[apps];
+            const nameEntry = entries[name];
+            if (!appsEntry || !nameEntry) return;
+            entries[apps] = nameEntry;
+            entries[name] = appsEntry;
             change({ bar: { entries } });
           }}>{t.swapAppsNameButton}</button>
         </Row>

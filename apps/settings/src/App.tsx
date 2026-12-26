@@ -83,7 +83,7 @@ function paletteStyle(palette: Palette | null): CSSProperties {
 function isLightPalette(palette: Palette | null): boolean {
   const hex = palette?.surface?.replace("#", "");
   if (!hex || hex.length !== 6) return false;
-  const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const [r = 0, g = 0, b = 0] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.5;
 }
 

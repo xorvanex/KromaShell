@@ -7,25 +7,25 @@
   transition: background-color 220ms, border-color 220ms, box-shadow 220ms;
 }
 .toggle-knob {
-  position: absolute; top: 50%; left: 4px; width: 20px; height: 20px;
+  position: absolute; top: 50%; inset-inline-start: 4px; width: 20px; height: 20px;
   border-radius: 999px; background: var(--m3-outline);
   transform: translateY(-50%);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-  transition: left 280ms cubic-bezier(0.38, 1.21, 0.22, 1), width 200ms, height 200ms, background-color 200ms;
+  transition: inset-inline-start 280ms cubic-bezier(0.38, 1.21, 0.22, 1), width 200ms, height 200ms, background-color 200ms;
 }
 .toggle[aria-checked="true"] {
   background: linear-gradient(135deg, var(--m3-primary), color-mix(in srgb, var(--m3-primary) 62%, var(--m3-tertiary)));
   border-color: transparent;
   box-shadow: 0 0 18px -6px var(--m3-primary);
 }
-.toggle[aria-checked="true"] .toggle-knob { left: 22px; width: 24px; height: 24px; background: var(--m3-on-primary); }
+.toggle[aria-checked="true"] .toggle-knob { inset-inline-start: 22px; width: 24px; height: 24px; background: var(--m3-on-primary); }
 .toggle:active .toggle-knob { width: 25px; height: 25px; }
 .toggle-pending { color: var(--m3-outline); }
 
 /* ---- Slider ---------------------------------------------------------- */
 .slider { display: flex; align-items: center; gap: 12px; }
 .slider input[type="range"] {
-  -webkit-appearance: none; appearance: none; width: clamp(130px, 24vw, 230px); height: 20px;
+  -webkit-appearance: none; appearance: none; width: clamp(130px, 24vw, 230px); height: 24px;
   background: transparent; cursor: pointer;
 }
 .slider input[type="range"]::-webkit-slider-runnable-track {
@@ -43,7 +43,7 @@
 .slider input[type="range"]:focus-visible::-webkit-slider-thumb {
   box-shadow: 0 0 0 5px color-mix(in srgb, var(--m3-primary) 34%, transparent), 0 2px 6px rgba(0, 0, 0, 0.4);
 }
-.slider-value { min-width: 58px; text-align: right; font-size: 12px; color: var(--m3-on-surface-variant); font-variant-numeric: tabular-nums; }
+.slider-value { min-width: 58px; text-align: end; font-size: 12px; color: var(--m3-on-surface-variant); font-variant-numeric: tabular-nums; }
 
 /* ---- Segmented buttons and chips ------------------------------------- */
 .segmented {
@@ -84,12 +84,12 @@
   appearance: none; font: inherit; color: var(--m3-on-surface);
   background: color-mix(in srgb, var(--m3-surface-container-highest) 82%, transparent);
   border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 42%, transparent);
-  border-radius: 12px; padding: 9px 36px 9px 14px; min-width: 170px;
+  border-radius: 12px; padding-block: 9px; padding-inline: 14px 36px; min-width: 170px;
   transition: border-color 180ms, background-color 180ms;
 }
 .select-control:hover { border-color: color-mix(in srgb, var(--m3-primary) 42%, transparent); }
 .select-control option { background: var(--m3-surface-container-high); color: var(--m3-on-surface); }
-.select-chevron { position: absolute; right: 12px; width: 14px; height: 14px; pointer-events: none; color: var(--m3-on-surface-variant); }
+.select-chevron { position: absolute; inset-inline-end: 12px; width: 14px; height: 14px; pointer-events: none; color: var(--m3-on-surface-variant); }
 
 /* ---- Stepper --------------------------------------------------------- */
 .stepper { display: inline-flex; align-items: center; gap: 3px; padding: 3px; border-radius: 999px; background: color-mix(in srgb, var(--m3-surface-container-highest) 82%, transparent); border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 38%, transparent); }
@@ -152,7 +152,7 @@
 }
 .logo-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 180px; min-width: 0; }
 .logo-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.logo-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.logo-actions { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }
 .text-link { height: 40px; padding: 0 14px; border-radius: 999px; color: var(--m3-primary); font-weight: 550; }
 .text-link:hover { background: color-mix(in srgb, var(--m3-primary) 10%, transparent); }
 .danger-zone { display: flex; justify-content: flex-end; }

@@ -58,14 +58,17 @@ export function CommandShortcuts({ t, config, change }: { t: Texts; config: Conf
   const owner = (id: string) => (keys: string) => {
     if (sameShortcut(keys, config.launcher.hotkey)) return t.launcher;
     if (sameShortcut(keys, config.session.hotkey)) return t.session;
-    const other = Object.keys(shortcuts).find((k) => k !== id && sameShortcut(keys, shortcuts[k]));
+    const other = Object.keys(shortcuts).find((k) => k !== id && sameShortcut(keys, shortcuts[k] ?? ""));
     return other && (names[other] ?? other);
   };
   return <Card id="shortcut-commands" title={t.shortcutsCommands} hint={t.shortcutsHint}>
-    {SHORTCUT_COMMANDS.map((id) => <Row key={id} label={names[id]} hint={`${config.launcher.actionPrefix}${id}`}>
-      <ShortcutKey t={t} label={names[id]} value={shortcuts[id] ?? ""} owner={owner(id)}
-        // Empty, not missing: a patch merges, and the shell drops empty ones.
-        onChange={(keys) => change({ launcher: { shortcuts: { [id]: keys } } })} />
-    </Row>)}
+    {SHORTCUT_COMMANDS.map((id) => {
+      const label = names[id] ?? id;
+      return <Row key={id} label={label} hint={`${config.launcher.actionPrefix}${id}`}>
+        <ShortcutKey t={t} label={label} value={shortcuts[id] ?? ""} owner={owner(id)}
+          // Empty, not missing: a patch merges, and the shell drops empty ones.
+          onChange={(keys) => change({ launcher: { shortcuts: { [id]: keys } } })} />
+      </Row>;
+    })}
   </Card>;
 }

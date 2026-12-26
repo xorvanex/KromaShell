@@ -242,6 +242,7 @@ export function ListEditor({ items, names, upLabel, downLabel, reorder = true, o
   const move = (index: number, delta: number) => {
     const next = items.map((item) => ({ ...item }));
     const [item] = next.splice(index, 1);
+    if (!item) return;
     next.splice(index + delta, 0, item);
     onChange(next);
   };

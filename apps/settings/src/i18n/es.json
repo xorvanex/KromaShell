@@ -47,7 +47,7 @@
   "wallpaperApplied": "Fondo cambiado",
   "wallpaperApplyError": "No se pudo cambiar el fondo",
   "barPersistent": "Mostrar siempre la barra",
-  "barPersistentHint": "Desactivada, aparece al llevar el puntero al borde izquierdo.",
+  "barPersistentHint": "Desactivada, aparece al llevar el puntero al borde de la barra.",
   "barSide": "Lado de la barra",
   "barSideLeft": "Izquierda",
   "barSideRight": "Derecha",
