@@ -77,13 +77,6 @@
   animation: page-enter 260ms ease-out both;
   scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--m3-outline-variant) 80%, transparent) transparent;
 }
-page::before {
-  content: "";
-  flex: 0 0 16px;
-  margin: -24px 0 8px;
-  pointer-events: none;
-  background: linear-gradient(to bottom, var(--m3-surface), transparent);
-}
 .page::-webkit-scrollbar { width: 8px; }
 .page::-webkit-scrollbar-thumb { border-radius: 999px; background: color-mix(in srgb, var(--m3-outline-variant) 80%, transparent); }
 .page::-webkit-scrollbar-track { background: transparent; }.error {

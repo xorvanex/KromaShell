@@ -24,6 +24,7 @@ pub use schema::{
 };
 pub use store::{
     ConfigError, data_dir, default_path, load, load_or_default, parse_hex, patch, save, update,
+    write_atomic,
 };
 
 #[cfg(test)]
@@ -299,5 +300,24 @@ mod tests {
     fn parses_hex() {
         assert_eq!(parse_hex("#9ccbfb"), Some(0x9ccbfb));
         assert_eq!(parse_hex("zz"), None);
+    }
+
+    #[test]
+    fn write_atomic_creates_and_replaces_without_leaving_temp_files() -> Result<(), std::io::Error>
+    {
+        let dir = env::temp_dir().join(format!(
+            "kromashell-config-atomic-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join("nested").join("data.json");
+        write_atomic(&path, b"first")?;
+        assert_eq!(fs::read(&path)?, b"first");
+        write_atomic(&path, b"second")?;
+        assert_eq!(fs::read(&path)?, b"second");
+        let entries: Vec<_> = fs::read_dir(path.parent().unwrap_or(&dir))?.collect();
+        assert_eq!(entries.len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
     }
 }

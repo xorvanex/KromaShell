@@ -751,4 +751,24 @@ mod tests {
         assert!(read_config(&path).is_err());
         let _ = fs::remove_file(path);
     }
+
+    #[test]
+    fn release_page_rejects_traversal_and_control_chars() {
+        assert!(is_release_page(
+            "https://github.com/xorvanex/KromaShell/releases/tag/v1.1.1"
+        ));
+        assert!(!is_release_page(
+            "https://github.com/xorvanex/KromaShell/releases/"
+        ));
+        assert!(!is_release_page(
+            "https://github.com/xorvanex/KromaShell/releases/../other"
+        ));
+        assert!(!is_release_page(
+            "https://github.com/xorvanex/KromaShell/releases/tag\\v1.1.1"
+        ));
+        assert!(!is_release_page(
+            "https://github.com/xorvanex/KromaShell/releases/tag/v1.1.1\n"
+        ));
+        assert!(!is_release_page("https://example.com/releases/tag/v1.1.1"));
+    }
 }

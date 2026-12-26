@@ -42,7 +42,7 @@ impl Shelf {
     pub fn load() -> Self {
         let items: Vec<PathBuf> = fs::read_to_string(Self::file())
             .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
+            .and_then(|text| serde_json::from_str(text.trim_start_matches('\u{feff}')).ok())
             .unwrap_or_default();
         Self {
             items,
@@ -50,16 +50,12 @@ impl Shelf {
         }
     }
 
-    /// Through a temporary file, so a crash halfway leaves the old list.
+    /// Writes the list atomically so a crash halfway leaves the old list.
     pub fn save(&self) {
-        let folder = Self::folder();
         let Ok(text) = serde_json::to_string_pretty(&self.items) else {
             return;
         };
-        let temporary = folder.join("shelf.json.tmp");
-        if fs::create_dir_all(&folder).is_ok() && fs::write(&temporary, text).is_ok() {
-            let _ = fs::rename(&temporary, Self::file());
-        }
+        let _ = kromashell_config::write_atomic(&Self::file(), text.as_bytes());
     }
 
     /// Puts files on the shelf, first; one already there comes forward.

@@ -420,3 +420,26 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ipc_rejects_unc_and_empty_wallpapers() {
+        assert!(!is_known_command("wallpaper set"));
+        assert!(!is_known_command("wallpaper set \\\\server\\share\\bg.png"));
+        assert!(!is_known_command("wallpaper set //server/share/bg.png"));
+        assert!(is_known_command("wallpaper set C:\\Walls\\sky.png"));
+    }
+
+    #[test]
+    fn ipc_requires_strict_semver_for_update_available() {
+        assert!(is_known_command("update available 1.2.3"));
+        assert!(!is_known_command("update available v1.2.3"));
+        assert!(!is_known_command("update available 1.2"));
+        assert!(!is_known_command("update available 1.2.3-beta"));
+        assert!(!is_known_command("update available 1.2.3.4"));
+        assert!(!is_known_command("update available abc.def.ghi"));
+    }
+}

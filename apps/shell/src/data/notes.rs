@@ -60,20 +60,12 @@ impl Notes {
         }
     }
 
-    /// Writes the notes, through a temporary file so a crash halfway never
-    /// leaves a broken one.
+    /// Writes the notes atomically so a crash halfway never leaves a broken file.
     fn save(&self) {
-        let folder = Self::folder();
-        if fs::create_dir_all(&folder).is_err() {
-            return;
-        }
         let Ok(text) = serde_json::to_string_pretty(&self.list) else {
             return;
         };
-        let temporary = folder.join("notes.json.tmp");
-        if fs::write(&temporary, text).is_ok() && fs::rename(&temporary, Self::file()).is_err() {
-            let _ = fs::remove_file(&temporary);
-        }
+        let _ = kromashell_config::write_atomic(&Self::file(), text.as_bytes());
     }
 
     fn sort(&mut self) {

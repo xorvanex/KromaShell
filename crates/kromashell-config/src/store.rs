@@ -1,8 +1,9 @@
 use std::{
     env,
-    fs::{self, File, TryLockError},
-    io,
+    fs::{self, File, OpenOptions, TryLockError},
+    io::{self, Write},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
     thread,
     time::{Duration, Instant},
 };
@@ -152,14 +153,55 @@ fn lock_for_write(path: &Path) -> Result<File, ConfigError> {
     }
 }
 
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Writes `bytes` to `path` atomically via a unique sibling temp file, flushing
+/// to disk before replacing `path` and removing the temp file on failure.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if let Some(folder) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        fs::create_dir_all(folder)?;
+    }
+    let file_name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "config".to_string());
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let pid = std::process::id();
+    let (temporary, mut file) = loop {
+        let seq = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(".{file_name}.{pid}.{seq}.tmp"));
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => break (candidate, file),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    };
+    let result = file
+        .write_all(bytes)
+        .and_then(|()| file.sync_all())
+        .and_then(|()| {
+            drop(file);
+            fs::rename(&temporary, path)
+        });
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
+
 fn write_config(path: &Path, config: &Config) -> Result<(), ConfigError> {
-    let io_error = |source| ConfigError::Io {
+    let bytes = serde_json::to_string_pretty(config)?;
+    write_atomic(path, bytes.as_bytes()).map_err(|source| ConfigError::Io {
         path: path.to_owned(),
         source,
-    };
-    let temporary = path.with_extension("json.tmp");
-    fs::write(&temporary, serde_json::to_string_pretty(config)?).map_err(io_error)?;
-    fs::rename(&temporary, path).map_err(io_error)
+    })
 }
 
 /// Parses `#rrggbb` / `rrggbb`.
