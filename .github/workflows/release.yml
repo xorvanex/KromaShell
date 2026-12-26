@@ -163,4 +163,4 @@ jobs:
             throw "Release payload is missing latest.json or installer signature."
           }
           gh release create $env:GITHUB_REF_NAME (Get-ChildItem upload).FullName `
-            --latest --notes-file notes.md --title "KromaShell $env:GITHUB_REF_NAME"
+            --repo $env:GITHUB_REPOSITORY --latest --notes-file notes.md --title "KromaShell $env:GITHUB_REF_NAME"
