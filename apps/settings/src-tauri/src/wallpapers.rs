@@ -270,7 +270,8 @@ mod tests {
 
     #[test]
     fn catalog_is_complete_and_every_original_decodes_with_bounded_memory() -> Result<(), String> {
-        let _apartment = Apartment::new()?;
+        let _apartment =
+            ComApartment::init_or_existing(COINIT_MULTITHREADED).map_err(|e| e.to_string())?;
         for id in 1..=6 {
             let asset = entry(id)?;
             assert_eq!(asset.name, format!("desktop-{id:02}.jpg"));
