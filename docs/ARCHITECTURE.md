@@ -60,12 +60,12 @@ KromaShell/
 │   │       ├── app/           # mod.rs, lifecycle, ipc, workers, wallpaper, desk_icons, desk/, handlers/
 │   │       ├── screen.rs + screen/ # Per-monitor layered window, perf, previews
 │   │       ├── runtime/       # actions, events, guard, hotkeys, pace, state
-│   │       ├── platform/      # backdrop, dragdrop, exclusive, flyouts, menu, picker, popup, previews, tray_host
+│   │       ├── platform/      # backdrop, desktop_layer, dragdrop, exclusive, flyouts, menu, picker, popup, previews, tray_host
 │   │       ├── services/      # live_wallpaper.rs (GPU-coupled video/GIF renderer)
-│   │       ├── data/          # desktop.rs (DesktopLayer Win32), notes.rs, shelf.rs
+│   │       ├── data/          # notes.rs, shelf.rs
 │   │       ├── render/        # mod.rs, blob.rs/hlsl, gel.rs/hlsl, fonts, outline, paint/
 │   │       ├── ui/            # mod.rs, icons, layout, tokens, strings/{mod,en,es,fr,pt}.rs
-│   │       └── modules/       # bar/, drawers/ (incl. launcher/), popouts/, desktop/ (incl. widgets/), media/, editor/
+│   │       └── modules/       # bar/, drawers/ (incl. launcher/), popouts/, desktop/ (incl. widgets/), media/, editor/, overlays/
 │   └── settings/              # kromashell-settings.exe (Tauri 2 + React 19 + TypeScript)
 │       ├── src/               # App.tsx, sections/ (12), components/ (9), lib/ (6), styles/ (8), i18n/ (8 locales)
 │       └── src-tauri/         # main.rs, fonts.rs, plugins.rs, wallpapers.rs, installer/ (NSIS)
@@ -151,9 +151,9 @@ flowchart LR
 - **App detection (`kromashell_shell::programs::apps`)** — Event-driven detection
   for Start Menu shortcuts, Store/MSIX packages, and `shell:AppsFolder` changes
   without periodic polling.
-- **Custom desktop (`data/desktop.rs`, `modules/desktop/`)** — GPU-rendered
+- **Custom desktop (`platform/desktop_layer.rs`, `modules/desktop/`)** — GPU-rendered
   desktop layer with synced icons, category boxes, drag-and-drop into folders,
-  widgets (`widgets/`), Star Play/Game Over overlays (`editor/overlay.rs`), and
+  widgets (`widgets/`), Star Play/Game Over overlays (`modules/overlays/start_play.rs`), and
   an interactive inspector.
 - **Live glass (`render/blob.hlsl`, `render/gel.hlsl`)** — Direct3D 11 +
   DirectComposition swap chain per screen with live background refraction and

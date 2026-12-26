@@ -14,7 +14,7 @@ Functional (RF) and non-functional (RNF) requirements baseline as of `v1.1.0` (`
 | RF-04 | Must | Detect Start Menu shortcuts, Store/MSIX apps, and `shell:AppsFolder` changes via OS events without periodic polling. | `crates/kromashell-shell/src/programs/apps.rs` |
 | RF-05 | Must | Provide popouts for Wi-Fi, Bluetooth (status + pairing + audio reconnect), battery, keyboard layout, per-app audio mixer, and update notices. | `apps/shell/src/modules/popouts/`, `hardware/` |
 | RF-06 | Must | Support Material You palettes derived from the wallpaper, Windows accent, or custom seed across 9 variants and dark/light modes. | `crates/kromashell-theme/`, `apps/shell/src/app/wallpaper.rs` |
-| RF-07 | Should | Provide an optional GPU-rendered custom desktop with synced icons, category boxes, folders with drag-and-drop undo, themes, widgets, and editor inspector. | `data/desktop.rs`, `app/desk/`, `modules/desktop/` |
+| RF-07 | Should | Provide an optional GPU-rendered custom desktop with synced icons, category boxes, folders with drag-and-drop undo, themes, widgets, and editor inspector. | `platform/desktop_layer.rs`, `app/desk/`, `modules/desktop/` |
 | RF-08 | Should | Support media transport controls (SMTC) and optional synced lyrics (LRCLIB, Unison, Better Lyrics) with local choice persistence. | `crates/kromashell-shell/src/media/` |
 | RF-09 | Should | Provide optional weather summary and 7-day forecast (configured city or automatic IP lookup). | `crates/kromashell-shell/src/integrations/weather.rs` |
 | RF-10 | Should | Provide a Tauri 2 + React 19 Settings app with `Ctrl+K` search, live colour preview, Google Fonts installer, plugin manager, and atomic `shell.json` updates. | `apps/settings/` |

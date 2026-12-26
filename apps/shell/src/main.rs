@@ -28,10 +28,11 @@ mod screen;
 mod services;
 mod ui;
 
-pub use data::{desktop, notes, shelf};
+pub use data::{notes, shelf};
 pub use kromashell_shell::{bluetooth_watch as bluetooth, lyrics, media, weather};
 pub use platform::{
-    backdrop, dragdrop, exclusive, flyouts, menu, picker, popup, previews, tray_host,
+    backdrop, desktop_layer as desktop, dragdrop, exclusive, flyouts, menu, picker, popup,
+    previews, tray_host,
 };
 pub use runtime::{actions, events, guard, hotkeys, pace, state};
 pub use services::live_wallpaper;

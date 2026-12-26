@@ -1,4 +1,3 @@
-//! Desktop editor and inspection overlays.
+//! Desktop editor and inspection tools.
 
 pub mod inspector;
-pub mod overlay;

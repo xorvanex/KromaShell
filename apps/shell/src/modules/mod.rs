@@ -2,20 +2,22 @@
 //! a drawer that grows out of one edge of the frame.
 //!
 //! Modules are grouped by role (`bar`, `drawers`, `popouts`, `desktop`,
-//! `media`, `editor`) and re-exported at `crate::modules::*`.
+//! `media`, `editor`, `overlays`) and re-exported at `crate::modules::*`.
 
 pub mod bar;
 pub mod desktop;
 pub mod drawers;
 pub mod editor;
 pub mod media;
+pub mod overlays;
 pub mod popouts;
 
 pub use bar::{tray, window_list};
 pub use desktop::{categories, clocks, drip, folder, gallery, neon, shelf, widgets};
 pub use drawers::{dashboard, launcher, osd, session, weather};
-pub use editor::{inspector, overlay};
+pub use editor::inspector;
 pub use media::{lyric_fx, lyrics};
+pub use overlays::start_play as overlay;
 pub use popouts::{battery, bluetooth, keyboard, mixer, notice, update, wifi};
 
 use std::time::Instant;
