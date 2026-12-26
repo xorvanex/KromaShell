@@ -632,3 +632,26 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pinnable_path_accepts_only_launchable_extensions() {
+        assert!(pinnable_path(r"C:\Tools\app.EXE"));
+        assert!(pinnable_path(r"C:\Links\app.lnk"));
+        assert!(pinnable_path(r"C:\Links\site.url"));
+        assert!(pinnable_path(r"C:\Scripts\run.cmd"));
+        assert!(pinnable_path(r"C:\Scripts\run.bat"));
+        assert!(!pinnable_path(r"C:\Docs\notes.txt"));
+    }
+
+    #[test]
+    fn lands_filters_virtual_shell_items_and_non_launchables() {
+        assert!(lands(BarDrop::Pins, r"C:\Tools\app.exe"));
+        assert!(!lands(BarDrop::Pins, r"C:\Docs\notes.txt"));
+        assert!(lands(BarDrop::Folder(0), r"C:\Docs\notes.txt"));
+        assert!(!lands(BarDrop::Folder(0), "::recycle"));
+    }
+}

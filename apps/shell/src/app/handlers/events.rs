@@ -935,3 +935,18 @@ impl App {
         self.mark_all_dirty();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn is_windows_arrow_matches_only_win_plus_arrows() {
+        for vk in [0x25, 0x26, 0x27, 0x28] {
+            assert!(is_windows_arrow(vk, true));
+            assert!(!is_windows_arrow(vk, false));
+        }
+        assert!(!is_windows_arrow(0x24, true));
+        assert!(!is_windows_arrow(0x41, true));
+    }
+}

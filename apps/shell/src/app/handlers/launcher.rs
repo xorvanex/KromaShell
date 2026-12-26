@@ -556,3 +556,17 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn can_run_as_admin_requires_filesystem_path() {
+        assert!(can_run_as_admin(r"C:\Windows\notepad.exe"));
+        assert!(!can_run_as_admin(
+            "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"
+        ));
+        assert!(!can_run_as_admin(""));
+    }
+}

@@ -465,3 +465,20 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn battery_click_outside_respects_bounds_and_toggle_button() {
+        let rect = kromashell_core::geom::Rect::new(10.0, 20.0, 100.0, 50.0);
+        assert!(!battery_click_outside(rect, (50.0, 40.0), None));
+        assert!(battery_click_outside(rect, (5.0, 40.0), None));
+        assert!(!battery_click_outside(
+            rect,
+            (5.0, 40.0),
+            Some(&Action::ToggleBattery)
+        ));
+    }
+}
