@@ -220,12 +220,15 @@ impl App {
         {
             self.perform(Action::DismissUpdate);
         }
+        let now = Instant::now();
+        if let Some(live) = self.wall.live.as_mut() {
+            live.sleep(now);
+        }
         // Cheap (one monitor query each): a dropped reservation is put
         // back within a second, before maximized windows stay under the bar.
         self.repair_reservation();
         // Full-screen state also changes without a foreground change
         // (a video going full screen).
-        let now = Instant::now();
         for screen in &mut self.screens {
             let fullscreen = tracker::foreground_is_fullscreen(screen.rect);
             screen.set_fullscreen(fullscreen, self.config.appearance.anim(), now);

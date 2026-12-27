@@ -534,11 +534,17 @@ impl App {
             self.input.rest_at = Some(now + REST_AFTER);
         } else if self.input.rest_at.is_some_and(|at| now >= at) {
             self.input.rest_at = None;
-            // A video needs what it has.
-            if self.wall.live.is_none() {
+            // A playing video needs what it has; asleep, its player is gone.
+            if self
+                .wall
+                .live
+                .as_ref()
+                .is_none_or(crate::live_wallpaper::Live::idle)
+            {
                 self.gpu.rest();
             }
             kromashell_shell::power::release_heap();
+            kromashell_shell::power::trim_memory_over(96 * 1024 * 1024);
         }
     }
 

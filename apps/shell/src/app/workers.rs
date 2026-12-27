@@ -124,6 +124,7 @@ impl App {
         let _ = thread::Builder::new()
             .name("catalogue".into())
             .spawn(move || {
+                crate::pace::in_background();
                 let _com = ComApartment::sta();
                 if let Some(logo) = load_logo(&logo_path) {
                     let _ = tx.send(Work::Logo(logo));
@@ -383,6 +384,7 @@ impl App {
         let _ = thread::Builder::new()
             .name("shelf-thumbs".into())
             .spawn(move || {
+                crate::pace::in_background();
                 let _com = ComApartment::sta();
                 for path in wanted {
                     let image = kromashell_shell::wallpaper::thumbnail(&path, 128);

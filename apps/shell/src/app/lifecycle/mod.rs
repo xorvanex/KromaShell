@@ -227,6 +227,9 @@ pub(in crate::app) unsafe extern "system" fn win_event(
     if object != OBJID_WINDOW.0 || child != 0 || hwnd.is_invalid() {
         return;
     }
+    if event == EVENT_OBJECT_SHOW {
+        kromashell_shell::taskbar::repair_if_shown(hwnd);
+    }
     match event {
         // Windows' volume or brightness indicator: hidden at once, and
         // KromaShell's sliders show the level instead.

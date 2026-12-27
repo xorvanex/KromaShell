@@ -83,9 +83,9 @@ pub(super) fn clock(ui: &mut Ui, rect: Rect, fit: Fit, along: Along) {
     let twelve = ui.config.services.use_twelve_hour_clock;
     let size = t.font.large * 1.0;
     let hours = clock.hour_text(twelve);
-    let style = TextStyle::new(size).weight(800.0).center();
+    let style = TextStyle::new(size).weight(700.0).center();
     let (tw, _) = ui.p.measure(&hours, style);
-    ui.p.text_gradient(&hours, segment(&mut pos, fit_len(tw, line)), style, a, b);
+    ui.p.text(&hours, segment(&mut pos, fit_len(tw, line)), style, a);
     let dots = segment(&mut pos, t.spacing.extra_small);
     let (cx, cy) = rect.center();
     match along {
@@ -101,7 +101,7 @@ pub(super) fn clock(ui: &mut Ui, rect: Rect, fit: Fit, along: Along) {
         }
     }
     let minutes = format!("{:02}", clock.minute);
-    let style = TextStyle::new(size).weight(300.0).center();
+    let style = TextStyle::new(size).weight(700.0).center();
     let (tw, _) = ui.p.measure(&minutes, style);
     ui.p.text(
         &minutes,

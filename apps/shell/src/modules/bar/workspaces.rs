@@ -394,8 +394,8 @@ const DESKTOP_LABEL: &str = "KromaShell";
 pub(super) fn active_window(ui: &mut Ui, rect: Rect, along: Along) {
     let active = ui.state.active.clone();
     let t = *ui.t;
-    let (a, b) = accents(ui);
-    // Just the app's name, reading along the bar in the accent gradient.
+    let (a, _b) = accents(ui);
+    // Just the app's name, reading along the bar in the main accent colour.
     let label = active_label(ui);
     let style = TextStyle::new(t.font.normal).weight(600.0);
     let (text_w, _) = ui.p.measure(&label, style);
@@ -418,7 +418,7 @@ pub(super) fn active_window(ui: &mut Ui, rect: Rect, along: Along) {
             let cy = rect.center().1;
             let text_rect = Rect::new(cx - shown / 2.0, cy - line / 2.0, shown, line);
             ui.p.rotated(90.0, cx, cy, |p| {
-                p.text_gradient(&label, text_rect, style, a, b);
+                p.text(&label, text_rect, style, a);
             });
         }
         Along::Horizontal => {
@@ -431,7 +431,7 @@ pub(super) fn active_window(ui: &mut Ui, rect: Rect, along: Along) {
             }
             let cx = rect.center().0;
             let text_rect = Rect::new(cx - shown / 2.0, cy - line / 2.0, shown, line);
-            ui.p.text_gradient(&label, text_rect, style, a, b);
+            ui.p.text(&label, text_rect, style, a);
         }
     }
 }
