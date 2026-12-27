@@ -10,7 +10,6 @@ import {
 import { resolveLanguage, textsFor, type Texts } from "./lib/i18n";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { Plugins } from "./sections/PluginsSection";
-import { startLens, type Lens, type Look } from "./lib/lens";
 import { AboutSection } from "./sections/AboutSection";
 import { BarSection } from "./sections/BarSection";
 import { DesktopSection } from "./sections/DesktopSection";
@@ -184,35 +183,9 @@ export function App() {
     let alive = true;
     schemePreview(theme, liveWallpaper).then((p) => { if (alive) setPalette(p); }).catch(() => {});
     return () => { alive = false; };
-  }, [theme?.source, theme?.sourceColor, theme?.mode, theme?.variant, wallpaper, liveWallpaper]);
+  }, [theme, wallpaper, liveWallpaper]);
 
-  // Liquid glass: the wallpaper bent through every pane.
-  const app = useRef<HTMLDivElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const lens = useRef<Lens | null>(null);
-  const [lensed, setLensed] = useState(false);
   const liquid = Boolean(config?.theme.liquidGlass);
-  const still = liveWallpaper === "";
-  const look: Look = { surface: palette?.surface ?? "#101418", dark: !lightScheme, tint: config?.theme.glassTint ?? 0.22 };
-  const latestLook = useRef(look);
-  useEffect(() => { latestLook.current = look; }, [look.surface, look.dark, look.tint]);
-  useEffect(() => {
-    if (!liquid || !still || !canvas.current || !app.current) return;
-    let alive = true;
-    startLens(canvas.current, app.current, latestLook.current).then((made) => {
-      if (!alive) { made?.stop(); return; }
-      lens.current = made;
-      made?.look(latestLook.current);
-      setLensed(made !== null);
-    }).catch(() => {});
-    return () => {
-      alive = false;
-      lens.current?.stop();
-      lens.current = null;
-      setLensed(false);
-    };
-  }, [liquid, still, wallpaper]);
-  useEffect(() => { lens.current?.look(latestLook.current); }, [look.surface, look.dark, look.tint]);
 
   const checkForUpdate = useCallback(() => {
     setChecking("checking");
@@ -508,10 +481,9 @@ export function App() {
   };
 
   return (
-    <div className="app" ref={app} style={paletteStyle(palette)} data-mode={config.theme.mode}
+    <div className="app" style={paletteStyle(palette)} data-mode={config.theme.mode}
       data-scheme={isLightPalette(palette) ? "light" : "dark"}
-      data-glass={liquid ? "liquid" : undefined} data-lens={lensed || undefined}>
-      {liquid ? <canvas ref={canvas} className="lens" aria-hidden="true" /> : null}
+      data-glass={liquid ? "liquid" : undefined}>
       <nav className="nav" aria-label={t.title} data-tauri-drag-region>
         <div className="nav-header" data-tauri-drag-region>
           <img className="nav-logo brand-logo" src={kromaShellLogo} alt="" />
@@ -573,8 +545,7 @@ export function App() {
               <kbd>Ctrl K</kbd>
             </div>
             {searchOpen ? (
-              <div className="search-popover" role="dialog" aria-label={t.searchPlaceholder}
-                onMouseDown={(event) => event.preventDefault()}>
+              <div className="search-popover" role="dialog" aria-label={t.searchPlaceholder}>
                 {query === "" ? <>
                   <p className="search-heading">{t.quickActions}</p>
                   <QuickActions t={t} config={config} change={change} />
