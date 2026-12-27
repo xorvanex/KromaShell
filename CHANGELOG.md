@@ -8,14 +8,35 @@ copia la sección de la versión que se publica a la release de GitHub.
 
 > **Origin / Origen:** This repository was created starting from **v0.2.3** of
 > the official [Norbanner](https://github.com/NobodyNot543/Norbanner) repository.
-> Releases `v0.2.4`–`v0.2.9` were later integrated into `v1.1.0`. Older history
-> was omitted here to keep only the versions published in KromaShell.
+> Releases `v0.2.4`–`v0.2.9` were integrated into `v1.1.0`, and `v0.2.10`–`v0.2.40`
+> were integrated into `v1.3.0`. Older history was omitted here to keep only
+> the versions published in KromaShell.
 >
 > Este repositorio fue creado a partir de la versión **v0.2.3** del repositorio
 > oficial de [Norbanner](https://github.com/NobodyNot543/Norbanner). Los cambios
-> de `v0.2.4`–`v0.2.9` se integraron posteriormente en `v1.1.0`. Se omite el
-> historial anterior para conservar únicamente las versiones publicadas en
-> KromaShell.
+> de `v0.2.4`–`v0.2.9` se integraron en `v1.1.0`, y los de `v0.2.10`–`v0.2.40`
+> en `v1.3.0`. Se omite el historial anterior para conservar únicamente las
+> versiones publicadas en KromaShell.
+
+## [1.3.0]
+
+### English
+
+- **Full upstream sync (`v0.2.9` → `v0.2.40`)**: integrated all upstream desktop, bar, rendering, windowing, media, and settings improvements while preserving KromaShell's modular architecture and strict lints (excluding `apps/splash/`, Dragon splash hooks, Discord/auto-versioning workflows, and old branding).
+- **Portable setups, change history & templates**: export/import full setups, themes, or single-screen templates as `.kromashell` archives (`apps/settings/src-tauri/src/setups/` split into `mod`, `archive`, `depth`, `portable`, `tests`) with path-traversal protection, `<ks:...>` portable path placeholders, GitHub templates listing (`xorvanex/KromaShell`), and up to 20 automatic/manual restore points (`history.rs`).
+- **Multi-screen wallpapers, depth & musical wallpaper**: assign an independent wallpaper, GIF, or video to each screen (`app/screen_walls.rs`, `lib/monitors.ts`), place widgets behind wallpaper subjects (`app/depth.rs`, `modules/desktop/depth.rs`), and enable the beat-reactive musical wallpaper and visualizer (`music_wall.rs`, `visualizer.rs`, `mouth/`).
+- **Custom colour editor, Claude quota & shell upgrades**: replaced fixed swatch picks with a full HSV/hex `ColourEditor` for primary/secondary/tertiary/surface/text roles, added Claude Code plan usage command helper, bar scaling and monitor picker (`BarMonitors.tsx`), `Win + number` desktop-switch mode, logo fit/rounding options, neon song/custom colour mode, and `volumeIconOpensMixer`.
+- **Upgraded About page & localization**: refreshed `AboutSection` with KromaShell description, version, engine/architecture summary (`Rust · Tauri 2`), MIT license notice, and interactive update check without the old upstream source link. Default language stays `system` with full English and Spanish support; all 8 Settings locales are synced at 444 keys each.
+- **Cleanup & quality**: removed compatibility shims (`Widget::free_date`, `Subject::find`, `Spectrum::frame`, `Dashboard::sections`, `imagery::wallpaper_behind`), kept 0 production `unwrap`/`expect`/`panic!` calls and 100% `// SAFETY:` coverage across production `unsafe {}` blocks, with 478 Rust tests and 14 Settings JS tests passing.
+
+### Español
+
+- **Sincronización completa upstream (`v0.2.9` → `v0.2.40`)**: se integraron todas las mejoras de escritorio, barra, renderizado, ventanas, multimedia y ajustes manteniendo la arquitectura modular y los lints estrictos de KromaShell (excluyendo `apps/splash/`, hooks de splash, workflows de Discord/versionado automático y marca anterior).
+- **Configuraciones portables, historial y plantillas**: exportación e importación de configuraciones completas, temas o plantillas de una pantalla en archivos `.kromashell` (`apps/settings/src-tauri/src/setups/` dividido en `mod`, `archive`, `depth`, `portable`, `tests`) con protección contra *path traversal*, marcadores portables `<ks:...>`, listado de plantillas en GitHub (`xorvanex/KromaShell`) y hasta 20 puntos de restauración automáticos/manuales (`history.rs`).
+- **Fondos por pantalla, profundidad y fondo musical**: fondo, GIF o video independiente por monitor (`app/screen_walls.rs`, `lib/monitors.ts`), widgets detrás del sujeto del fondo (`app/depth.rs`, `modules/desktop/depth.rs`) y nuevo fondo musical reactivo al ritmo con visualizador (`music_wall.rs`, `visualizer.rs`, `mouth/`).
+- **Editor de color personalizado, cuota de Claude y mejoras de barra**: reemplazo de muestras fijas por un `ColourEditor` HSV/hex completo para primario/secundario/terciario/superficie/texto, asistente para límites de plan de Claude Code, escala y selector de monitores de barra (`BarMonitors.tsx`), modo `Win + número` estilo Linux, ajuste y redondeo del logo, color propio/canción para neón y `volumeIconOpensMixer`.
+- **Sección Acerca de mejorada e idiomas**: `AboutSection` renovada con descripción de KromaShell, versión, motor/arquitectura (`Rust · Tauri 2`), aviso de licencia MIT y comprobador de actualizaciones sin el enlace al repositorio anterior. El idioma por defecto sigue siendo `system` con soporte completo en inglés y español; los 8 idiomas de Ajustes están sincronizados con 444 claves cada uno.
+- **Limpieza y calidad**: eliminados los *shims* de compatibilidad (`Widget::free_date`, `Subject::find`, `Spectrum::frame`, `Dashboard::sections`, `imagery::wallpaper_behind`), 0 llamadas `unwrap`/`expect`/`panic!` en producción y 100% de cobertura `// SAFETY:` en bloques `unsafe {}` de producción, con 478 tests en Rust y 14 tests JS en Ajustes en verde.
 
 ## [1.2.0]
 

@@ -40,6 +40,7 @@ KromaShell/
 │   ├── CONVENTIONS.md         # Engineering rules, SemVer & workflow
 │   ├── REQUIREMENTS.md        # Functional (RF) & non-functional (RNF) spec
 │   ├── ROADMAP.md             # Post-architecture milestones
+│   ├── AUDIT_SUMMARY.md       # Consolidated audit progression (v1.0 → v1.3.0)
 │   └── adr/                   # Architecture Decision Records (MADR)
 ├── crates/
 │   ├── kromashell-core/       # Pure logic (no Windows): motion/, geometry/, search/, content/
@@ -57,7 +58,7 @@ KromaShell/
 │   ├── shell/                 # kromashell.exe (runtime, D3D11/D2D renderer, UI)
 │   │   └── src/
 │   │       ├── main.rs        # CLI, singleton mutex & message loop
-│   │       ├── app/           # mod.rs, lifecycle, ipc, workers, wallpaper, desk_icons, desk/, handlers/
+│   │       ├── app/           # mod.rs, lifecycle, ipc, workers, wallpaper, depth, screen_walls, desk_icons, desk/, handlers/
 │   │       ├── screen.rs + screen/ # Per-monitor layered window, perf, previews
 │   │       ├── runtime/       # actions, events, guard, hotkeys, pace, state
 │   │       ├── platform/      # backdrop, desktop_layer, dragdrop, exclusive, flyouts, menu, picker, popup, previews, tray_host
@@ -65,10 +66,10 @@ KromaShell/
 │   │       ├── data/          # notes.rs, shelf.rs
 │   │       ├── render/        # mod.rs, blob.rs/hlsl, gel.rs/hlsl, fonts, outline, paint/
 │   │       ├── ui/            # mod.rs, icons, layout, tokens, strings/{mod,en,es,fr,pt}.rs
-│   │       └── modules/       # bar/, drawers/ (incl. launcher/), popouts/, desktop/ (incl. widgets/), media/, editor/, overlays/
+│   │       └── modules/       # bar/, drawers/ (incl. launcher/), popouts/, desktop/ (depth, music_wall, text, visualizer, mouth/, widgets/), media/, editor/, overlays/
 │   └── settings/              # kromashell-settings.exe (Tauri 2 + React 19 + TypeScript)
-│       ├── src/               # App.tsx, sections/ (12), components/ (9), lib/ (6), styles/ (8), i18n/ (8 locales)
-│       └── src-tauri/         # main.rs, fonts.rs, plugins.rs, wallpapers.rs, installer/ (NSIS)
+│       ├── src/               # App.tsx, sections/ (13 incl. ShareSection, AboutSection), components/ (incl. BarMonitors, ColourEditor), lib/ (incl. monitors.ts), styles/ (modular), i18n/ (8 locales, 444 keys)
+│       └── src-tauri/         # main.rs, fonts.rs, history.rs, plugins.rs, wallpapers.rs, setups/ (mod, archive, depth, portable, tests), installer/ (NSIS)
 ├── assets/                    # brand/, fonts/, models/u2netp.onnx, screenshots/, media-fallback.png
 └── scripts/                   # Installer build, Defender verification, measurement & asset tools
 ```
