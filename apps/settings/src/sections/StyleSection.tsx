@@ -1,13 +1,11 @@
-import { useEffect, useState, type CSSProperties } from "react";
-import { defaultConfig, listFonts, VARIANTS, type Config } from "../lib/config";
-import { Card, ColourInput, Row, Segmented, Select, Slider, SubRow, Toggle } from "../components/controls";
+import { useEffect, useState } from "react";
+import { defaultConfig, listFonts, VARIANTS, type Config, type Palette } from "../lib/config";
+import { Card, Row, Segmented, Select, Slider, SubRow, Toggle } from "../components/controls";
+import { ColourEditor } from "../components/ColourEditor";
 import { FONTS_CHANGED, GoogleFonts } from "../components/GoogleFonts";
 import type { Texts } from "../lib/i18n";
 import { QuickActions } from "../components/QuickActions";
 import type { ChangeConfig } from "../lib/types";
-
-/** Quick choices for the system's main colour (`theme.sourceColor`). */
-const MAIN_COLOURS = ["#d32f2f", "#f57c00", "#fbc02d", "#388e3c", "#00897b", "#1e88e5", "#5e35b1", "#d81b60"];
 
 /** A font family picker (every font installed) with a preview of the one
  * chosen. */
@@ -36,7 +34,7 @@ function FontRow({ label, value, onChange }: { label: string; value: string; onC
   </Row>;
 }
 
-export function StyleSection({ t, config, change }: { t: Texts; config: Config; change: ChangeConfig }) {
+export function StyleSection({ t, config, palette, change }: { t: Texts; config: Config; palette: Palette | null; change: ChangeConfig }) {
   return <>
     <Card id="quick-actions" title={t.quickActions}>
       <QuickActions t={t} config={config} change={change} />
@@ -51,26 +49,16 @@ export function StyleSection({ t, config, change }: { t: Texts; config: Config; 
           ]}
           onChange={(source) => change({ theme: { source } })} />
       </Row>
-      <Row label={t.mainColours} hint={t.mainColoursHint} stacked>
-        <div className="colour-choices" role="radiogroup" aria-label={t.mainColours}>
-          {MAIN_COLOURS.map((colour) => {
-            const chosen = config.theme.source === "custom" && config.theme.sourceColor.toLowerCase() === colour;
-            return (
-              <button key={colour} type="button" role="radio" aria-checked={chosen} aria-label={colour}
-                className="colour-choice" style={{ background: colour, "--c": colour } as CSSProperties}
-                onClick={() => change({ theme: { source: "custom", sourceColor: colour } })} />
-            );
-          })}
-        </div>
-      </Row>
-      <SubRow open={config.theme.source === "custom"} label={t.customColour}>
-        <ColourInput label={t.customColour} value={config.theme.sourceColor}
-          onChange={(sourceColor) => change({ theme: { sourceColor } })} />
+      <SubRow open={config.theme.source === "custom"} label={t.customColours} hint={t.customColoursHint} stacked>
+        <ColourEditor t={t} theme={config.theme} palette={palette} change={change} />
       </SubRow>
       <Row label={t.resetThemeColour}>
         <button type="button" className="tonal-button"
           onClick={() => void defaultConfig().then((d) => change({
-            theme: { source: d.theme.source, sourceColor: d.theme.sourceColor, variant: d.theme.variant },
+            theme: {
+              source: d.theme.source, sourceColor: d.theme.sourceColor, variant: d.theme.variant,
+              customSecondary: "", customTertiary: "", customSurface: "", customText: "",
+            },
           }))}>{t.resetThemeColour}</button>
       </Row>
       <Row label={t.mode}>

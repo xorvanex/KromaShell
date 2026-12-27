@@ -119,6 +119,8 @@
   transition: border-color 180ms, box-shadow 180ms;
 }
 .text-input.wide { width: 100%; }
+.code-copy { display: flex; gap: 8px; width: 100%; }
+.code-copy .text-input { flex: 1 1 0; min-width: 0; font-family: "Cascadia Code", monospace; font-size: 12px; }
 .text-input:focus { outline: none; border-bottom-color: var(--m3-primary); }
 .text-input:focus { outline: none; border-color: color-mix(in srgb, var(--m3-primary) 70%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--m3-primary) 12%, transparent); }
 .font-preview {
@@ -128,8 +130,7 @@
   border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 35%, transparent);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.select-wrap, .select-control { max-width: 100%; }.colour-input { display: inline-flex; align-items: center; gap: 10px; font-family: "Cascadia Code", monospace; }
-.colour-input input { width: 40px; height: 40px; border: 0; padding: 0; border-radius: 12px; background: none; cursor: pointer; }
+.select-wrap, .select-control { max-width: 100%; }
 
 /* ---- Buttons --------------------------------------------------------- */
 .tonal-button {
@@ -144,12 +145,8 @@
 .text-button:hover { background: color-mix(in srgb, var(--m3-error) 10%, transparent); }
 /* Bar logo */
 .logo-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 12px 20px; }
-.logo-preview {
-  width: 56px; height: 56px; flex: none; object-fit: contain; padding: 7px;
-  border-radius: var(--radius-l);
-  background: color-mix(in srgb, var(--m3-surface-container-highest) 82%, transparent);
-  border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 38%, transparent);
-}
+/* As the bar shows it: no tile behind, only the image and its corners. */
+.logo-preview { width: 72px; height: 72px; flex: none; object-fit: contain; transition: border-radius 160ms; }
 .logo-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 180px; min-width: 0; }
 .logo-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .logo-actions { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }

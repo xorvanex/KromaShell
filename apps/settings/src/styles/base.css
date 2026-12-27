@@ -40,7 +40,7 @@
 html, body, #root {
   height: 100%;
   margin: 0;
-  background: transparent;
+  background: var(--m3-surface);
   color: var(--m3-on-surface);
   user-select: none;
   overflow: hidden;

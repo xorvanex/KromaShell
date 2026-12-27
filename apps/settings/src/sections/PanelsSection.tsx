@@ -1,10 +1,17 @@
-import { LYRICS_ANIMATIONS, type Config, type LyricsAnimation } from "../lib/config";
+import { LYRICS_ANIMATIONS, LYRICS_SOURCES, type Config, type LyricsAnimation, type LyricsSource } from "../lib/config";
 import { Card, Row, Segmented, Select, Slider, SubRow, Toggle } from "../components/controls";
 import type { Texts } from "../lib/i18n";
 import type { ChangeConfig } from "../lib/types";
 
 function lyricsAnimationLabel(t: Texts, value: LyricsAnimation): string {
   return { beautiful: t.lyricsBeautiful, sweep: t.lyricsSweep, word: t.lyricsWord, line: t.lyricsLine, fade: t.lyricsFade }[value];
+}
+
+function lyricsSourceLabel(t: Texts, value: LyricsSource): string {
+  return {
+    auto: t.lyricsSourceAuto, lrclib: "LRCLIB", unison: "Unison", betterLyrics: "Better Lyrics",
+    netease: "NetEase", kugou: "Kugou", qq: "QQ Music",
+  }[value];
 }
 
 export function PanelsSection({ t, config, change }: { t: Texts; config: Config; change: ChangeConfig }) {
@@ -14,30 +21,16 @@ export function PanelsSection({ t, config, change }: { t: Texts; config: Config;
         <Toggle label={t.session} checked={config.session.enabled}
           onChange={(enabled) => change({ session: { enabled } })} />
       </Row>
+      <Row label={t.confirmPower} hint={t.confirmPowerHint}>
+        <Toggle label={t.confirmPower} checked={config.session.confirmPower ?? true}
+          onChange={(confirmPower) => change({ session: { confirmPower } })} />
+      </Row>
     </Card>
     <Card id="dashboard" title={t.dashboard}>
       <Row label={t.enabled} hint={t.dashboardHint}>
         <Toggle label={t.dashboard} checked={config.dashboard.enabled}
           onChange={(enabled) => change({ dashboard: { enabled } })} />
       </Row>
-      <SubRow open={config.dashboard.enabled} label={t.dashboardSections} stacked>
-        <div className="dashboard-sections">
-          {([
-            ["dashboard", t.dashboard], ["media", t.dashboardMedia], ["performance", t.dashboardPerformance],
-            ["weather", t.dashboardWeather], ["workspaces", t.dashboardWorkspaces], ["terminal", t.dashboardTerminal],
-          ] as const).map(([id, label]) => {
-            const enabledSections = config.dashboard.sections ?? ["dashboard", "media", "performance", "weather", "workspaces"];
-            const enabled = enabledSections.includes(id);
-            return <Row key={id} label={label}>
-              <Toggle label={label} checked={enabled}
-                disabled={enabled && enabledSections.length <= 1}
-                onChange={(next) => change({ dashboard: { sections: next
-                  ? [...enabledSections, id]
-                  : enabledSections.filter((section) => section !== id) } })} />
-            </Row>;
-          })}
-        </div>
-      </SubRow>
       <SubRow open={config.dashboard.enabled} label={t.showOnHover}>
         <Toggle label={t.showOnHover} checked={config.dashboard.showOnHover}
           onChange={(showOnHover) => change({ dashboard: { showOnHover } })} />
@@ -77,6 +70,11 @@ export function PanelsSection({ t, config, change }: { t: Texts; config: Config;
           options={LYRICS_ANIMATIONS.map((value) => ({ value, label: lyricsAnimationLabel(t, value) }))}
           onChange={(lyricsAnimation) => change({ dashboard: { lyricsAnimation } })} />
       </SubRow>
+      <Row label={t.lyricsSource} hint={t.lyricsSourceHint}>
+        <Select label={t.lyricsSource} value={config.dashboard.lyricsSource ?? "auto"}
+          options={LYRICS_SOURCES.map((value) => ({ value, label: lyricsSourceLabel(t, value) }))}
+          onChange={(lyricsSource) => change({ dashboard: { lyricsSource } })} />
+      </Row>
       <Row label={t.mediaStyle}>
         <Select label={t.mediaStyle} value={config.dashboard.mediaStyle ?? "front"}
           options={[

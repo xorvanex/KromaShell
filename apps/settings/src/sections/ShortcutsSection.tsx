@@ -1,6 +1,6 @@
 import { CommandShortcuts } from "../components/CommandShortcuts";
 import type { Config } from "../lib/config";
-import { Card, Row, Select } from "../components/controls";
+import { Card, Row, Segmented, Select } from "../components/controls";
 import type { Texts } from "../lib/i18n";
 import { showShortcut } from "../lib/shortcuts";
 import type { ChangeConfig } from "../lib/types";
@@ -25,6 +25,11 @@ export function ShortcutsSection({ t, config, change }: { t: Texts; config: Conf
         <Select label={t.session} value={config.session.hotkey}
           options={withCurrent(["ctrl+alt+end", "ctrl+alt+home", "none"], config.session.hotkey).map((value) => ({ value, label: hotkeyLabel(value) }))}
           onChange={(hotkey) => change({ session: { hotkey } })} />
+      </Row>
+      <Row label={t.winNumbers} hint={config.launcher.winNumbers === "desktops" ? t.winNumbersDesktopsHint : t.winNumbersAppsHint}>
+        <Segmented<"apps" | "desktops"> label={t.winNumbers} value={config.launcher.winNumbers ?? "apps"}
+          options={[{ value: "apps", label: t.winNumbersApps }, { value: "desktops", label: t.winNumbersDesktops }]}
+          onChange={(winNumbers) => change({ launcher: { winNumbers } })} />
       </Row>
     </Card>
     <CommandShortcuts t={t} config={config} change={change} />

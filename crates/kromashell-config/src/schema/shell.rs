@@ -15,9 +15,6 @@ section!(
     /// The drawer at the top: date, calendar, media, resources.
     Dashboard {
         enabled: bool = true,
-        /// Deprecated since v1.3.0; retained temporarily until settings/shell cleanup completes.
-        #[serde(skip_serializing)]
-        sections: Vec<String> = vec!["dashboard".into(), "media".into(), "performance".into(), "weather".into(), "workspaces".into()],
         show_on_hover: bool = true,
         drag_threshold: f32 = 50.0,
         /// The edge it opens from: top (the default), bottom, left or right.

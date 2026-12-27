@@ -1,5 +1,5 @@
 import type { Config } from "../lib/config";
-import { Card, Row, Segmented, Slider, Stepper, Toggle } from "../components/controls";
+import { Card, Row, Segmented, Slider, Stepper, SubRow, Toggle } from "../components/controls";
 import type { Texts } from "../lib/i18n";
 import type { ChangeConfig } from "../lib/types";
 
@@ -31,6 +31,10 @@ export function SoundSection({ t, config, change }: { t: Texts; config: Config; 
           ]}
           onChange={(position) => change({ osd: { position } })} />
       </Row>
+      <SubRow open={config.osd.enableMixer ?? true} label={t.volumeIconOpensMixer} hint={t.volumeIconOpensMixerHint}>
+        <Toggle label={t.volumeIconOpensMixer} checked={config.osd.volumeIconOpensMixer ?? false}
+          onChange={(volumeIconOpensMixer) => change({ osd: { volumeIconOpensMixer } })} />
+      </SubRow>
     </Card>
     <Card id="audio" title={t.audio}>
       <Row label={t.maxVolume}>

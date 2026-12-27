@@ -24,6 +24,10 @@ tauri-plugin-single-instance = "2"
 serde_json.workspace = true
 base64 = "0.23"
 png = "0.18"
+# Setup archives; supports stored and deflate-repacked `.kromashell` zips.
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# Matches Tauri's WebView2 version to lower memory usage while unfocused.
+webview2-com = "0.39"
 windows = { workspace = true, features = ["Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
 
 [features]

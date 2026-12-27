@@ -11,23 +11,38 @@ export type VariantId = typeof VARIANTS[number];
 
 export const LYRICS_ANIMATIONS = ["beautiful", "sweep", "word", "line", "fade"] as const;
 export type LyricsAnimation = typeof LYRICS_ANIMATIONS[number];
+/** Where the lyrics are looked up: every server at once, or only one. */
+export const LYRICS_SOURCES = ["auto", "lrclib", "unison", "betterLyrics", "netease", "kugou", "qq"] as const;
+export type LyricsSource = typeof LYRICS_SOURCES[number];
 
 export interface Entry { id: string; enabled: boolean }
+export const BAR_MONITOR_MODES = ["all", "primary", "selected"] as const;
+export type BarMonitorMode = typeof BAR_MONITOR_MODES[number];
+/** A connected monitor, as `list_monitors` reports it. */
+export interface MonitorInfo {
+  id: string; name: string; deviceName: string; primary: boolean;
+  width: number; height: number; x: number; y: number; scale: number;
+}
 export const HOVER_EFFECTS = ["lift", "glow", "tile", "none"] as const;
 export type HoverEffect = typeof HOVER_EFFECTS[number];
 export const DESKTOP_ICON_SIZES = ["small", "medium", "large", "custom"] as const;
 export type DesktopIconSize = typeof DESKTOP_ICON_SIZES[number];
+/** The bar's named icon sizes on its 20-100 scale. */
+export const BAR_ICON_STEPS = { small: 35, medium: 50, large: 75 } as const;
 /** A widget on the desktop, as `shell.json` keeps it. */
 export interface DeskWidget {
-  kind: string; style: string; color: string; background: string; screen: number;
+  kind: string; style: string; color: string; color2?: string; background: string; screen: number;
   x: number; y: number; width: number; height: number;
-  text: string; parts: string[]; font: string; tilt: number; tiltY?: number; depth?: boolean; dateFree?: boolean; dateX?: number; dateY?: number; dateSize?: number; drip?: string; note?: number;
+  text: string; parts: string[]; font: string; tilt: number; tiltY?: number; depth?: boolean; drip?: string; note?: number;
+  bars?: number; flow?: string; grow?: string; sense?: string; tone?: string; look?: string; blend?: string;
 }
 /** An arrangement of the desktop saved as a theme. */
 export interface DeskTheme {
   name: string; widgets: DeskWidget[]; arrange: "free" | "categories"; hoverEffect: HoverEffect;
 }
 export interface Scale { scale: number }
+
+export type LogoFit = "cover" | "contain";
 
 /** Mirrors `kromashell_config::Config` (`shell.json`). */
 export interface Config {
@@ -41,6 +56,8 @@ export interface Config {
     startupAnimation: boolean;
     shutdownAnimation: boolean;
     neonFrame?: boolean;
+    /** `#rrggbb`; empty follows the song's cover. */
+    neonColor?: string;
     /** Neon wave speed, tube width, glow reach, beat expansion and brightness. */
     neonSpeed?: number;
     neonWidth?: number;
@@ -52,6 +69,8 @@ export interface Config {
   };
   theme: {
     source: SchemeSource; sourceColor: string; mode: Mode; variant: string;
+    /** More colours for the custom source; empty ones follow `sourceColor`. */
+    customSecondary?: string; customTertiary?: string; customSurface?: string; customText?: string;
     /** The whole shell as clear glass, and how much it is tinted (0-1). */
     liquidGlass?: boolean; glassTint?: number;
     /** The glass around the windows: blurred, only its edge, or with the bar as a pane like the menus. */
@@ -62,6 +81,9 @@ export interface Config {
   general: {
     language: Language;
     replaceTaskbar: boolean;
+    /** Nothing of the Windows taskbar can show, even if Windows brings it up. */
+    taskbarOff?: boolean;
+    hideStart?: boolean;
     reserveSpace: boolean;
     checkUpdates: boolean;
     autoUpdate: boolean;
@@ -72,24 +94,39 @@ export interface Config {
     side: "left" | "right" | "top" | "bottom";
     /** Items gathered in the middle on a glass island. */
     centered?: boolean;
+    /** Size of its app icons. */
+    iconSize?: DesktopIconSize;
+    /** 20-100, used when `iconSize` is `custom`; 50 is medium. */
+    customIconSize?: number;
     persistent: boolean;
+    scale?: number;
+    /** Which monitors show the bar, and the chosen ids in `selected` mode. */
+    monitors: { mode: BarMonitorMode; selected: string[] };
+    /** What the active-window item reads on the bare desktop; blank uses "KromaShell". */
+    defaultTitle?: string;
     /** Image file for the logo; empty uses KromaShell's. */
     logo: string;
+    /** `cover` fills its square, cropping the rest; `contain` shows it whole. */
+    logoFit?: LogoFit;
+    /** 0 (square) to 100 (circle). */
+    logoRounding?: number;
     showOnHover: boolean;
     dragThreshold: number;
     entries: Entry[];
     statusIcons: Entry[];
-    workspaces: { shown: number; activeIndicator: boolean; showWindows: boolean; maxWindowIcons: number };
+    workspaces: { shown: number; activeIndicator: boolean; showWindows: boolean; maxWindowIcons: number; perMonitor: boolean };
     clock: { showIcon: boolean; showDate: boolean; showSeconds: boolean };
     scrollActions: { workspaces: boolean; volume: boolean; brightness: boolean };
     popouts: { activeWindow: boolean; tray: boolean; statusIcons: boolean };
   };
   dashboard: {
-    enabled: boolean; sections?: string[]; showOnHover: boolean; dragThreshold: number; resourceUpdateInterval: number;
+    enabled: boolean; showOnHover: boolean; dragThreshold: number; resourceUpdateInterval: number;
     /** The screen edge the dashboard opens from. */
     side: "left" | "right" | "top" | "bottom";
     /** The lyrics island, how its lyrics move, and the dashboard's size (1 = normal). */
     lyrics: boolean; lyricsAnimation: LyricsAnimation; scale: number;
+    /** The lyrics server: `auto` asks them all. */
+    lyricsSource?: LyricsSource;
     /** How the playing song looks: the cover filling the card, or round. */
     mediaStyle?: "front" | "classic";
     /** Arrangement of the Performance page gauges. */
@@ -104,6 +141,8 @@ export interface Config {
     galleryAnimation: boolean;
     /** Keys that run a command (`wallpaper` → `ctrl+shift+w`). */
     shortcuts?: Record<string, string>;
+    /** What Win+1 … Win+9 do; Ctrl+Win+number does the other. */
+    winNumbers?: "apps" | "desktops";
     /** Settings has been opened once (its launcher button stops glowing). */
     settingsSeen?: boolean;
   };
@@ -111,10 +150,16 @@ export interface Config {
     enabled: boolean; hideDelay: number; enableBrightness: boolean; enableMicrophone: boolean;
     /** Each app's volume beside the main one. */
     enableMixer?: boolean;
+    /** Clicking the bar's volume icon opens the mixer instead of muting. */
+    volumeIconOpensMixer?: boolean;
     /** Where along the edge the sliders come out. */
     position?: "top" | "center" | "bottom";
   };
-  session: { enabled: boolean; dragThreshold: number; hotkey: string };
+  session: {
+    enabled: boolean; dragThreshold: number; hotkey: string;
+    /** Ask before shutting down or restarting, in KromaShell's own UI. */
+    confirmPower?: boolean;
+  };
   services: {
     useTwelveHourClock: boolean; maxVolume: number; audioIncrement: number;
     brightnessIncrement: number; weatherLocation: string; useFahrenheit: boolean;
@@ -141,6 +186,17 @@ export interface Config {
     icons?: boolean;
     /** The GIF or video that plays as the wallpaper; empty for none. */
     liveWallpaper?: string;
+    /** What each screen has of its own, by its number ("1", "2"…). */
+    screens?: Record<string, { wallpaper?: string; music?: string }>;
+    /** What does not fit on the main screen goes to the others. */
+    spread?: boolean;
+    /** The word being sung over a gradient, in place of the wallpaper. */
+    musicWallpaper?: boolean;
+    /** Its colours: `song`, `theme` or `own`. */
+    musicColor?: string;
+    /** The user's own, at each side of the gradient (`#rrggbb`). */
+    musicLeft?: string;
+    musicRight?: string;
     arrange?: "free" | "categories";
     widgets?: DeskWidget[];
     themes?: DeskTheme[];
@@ -167,6 +223,8 @@ export type Palette = Record<string, string>;
 
 export const loadConfig = () => invoke<Config>("get_config");
 export const defaultConfig = () => invoke<Config>("default_config");
+/** The connected monitors, with the stable ids `bar.monitors` stores. */
+export const listMonitors = () => invoke<MonitorInfo[]>("list_monitors");
 export const saveConfig = (patch: Patch<Config>) => invoke<Config>("set_config", { patch });
 export const resetConfig = () => invoke<Config>("reset_config");
 /** `live`: the animated wallpaper, whose colours count while it plays. */
@@ -177,6 +235,8 @@ export const pickLogo = (filter: string) => invoke<string | null>("pick_logo", {
  * plays those; Windows shows the others). */
 export const pickWallpaper = (filter: string) => invoke<{ path: string; moves: boolean } | null>("pick_wallpaper", { filter });
 export const pickAnimation = (filter: string) => invoke<string | null>("pick_animation", { filter });
+/** A small data URI of a picture or video on the computer. */
+export const mediaPreview = (path: string) => invoke<string | null>("media_preview", { path });
 export const pickFolder = () => invoke<string | null>("pick_folder");
 /** The folder `>wallpaper` lists: the chosen one, one that is gone, or the
  * user's pictures while none is chosen. */
@@ -196,10 +256,34 @@ export const clearWallpaper = async () => {
   wallpaperRequest = undefined;
   wallpaperSelectionRequest = undefined;
 };
+/** What a setup file has. */
+export interface SetupInfo { path: string; theme: boolean; oneScreen: boolean; wallpaper: boolean; moves: boolean; widgets: number; screens: string[] }
+/** Asks where and saves the whole setup there, or only its look, or only one `screen`'s; null when cancelled. `engine`:
+ * Wallpaper Engine's wallpaper is not in it. */
+export const saveSetup = (filter: string, name: string, theme: boolean, screen: number | null = null) => invoke<{ path: string; engine: boolean } | null>("save_setup", { filter, name, theme, screen });
+/** Asks for a setup file and says what is in it, changing nothing. */
+export const pickSetup = (filter: string) => invoke<SetupInfo | null>("pick_setup", { filter });
+/** `screen`: only that one takes the wallpaper and widgets; null for everything. */
+export const loadSetup = (path: string, screen: number | null = null) => invoke<{ config: Config; missingFonts: string[] }>("load_setup", { path, screen });
+/** A template in the `templates` folder of the project's repository. */
+export interface Template { file: string; name: string; size: number; preview: string | null }
+/** Reads the list from GitHub: only when the user asks. */
+export const listTemplates = () => invoke<Template[]>("list_templates");
+export const templatePreview = (file: string) => invoke<string>("template_preview", { file });
+/** Downloads a template and says what is in it, changing nothing. */
+export const fetchTemplate = (file: string) => invoke<SetupInfo>("fetch_template", { file });
+/** How everything was before a large change (`why`), at `when` (milliseconds). */
+export interface Moment { when: number; why: "import" | "template" | "theme" | "back" | "manual"; name: string }
+/** The moments to go back to, the last one first. */
+export const listHistory = () => invoke<Moment[]>("list_history");
+/** Keeps how everything is now: on request, or before a desktop `theme` is put on. */
+export const keepMoment = (theme: string | null = null) => invoke<void>("keep_moment", { theme });
+/** Puts everything as it was then. `pictureGone`: its wallpaper is not on this computer any more. */
+export const returnTo = (when: number) => invoke<{ config: Config; pictureGone: boolean }>("return_to", { when });
 /** The font families installed on the computer. */
 export const listFonts = () => invoke<string[]>("list_fonts");
 /** A data URI preview of the image at `path`, or null if it cannot be shown. */
-export const logoPreview = (path: string) => invoke<string | null>("logo_preview", { path });
+export const logoPreview = (path: string, cover: boolean) => invoke<string | null>("logo_preview", { path, cover });
 export const getAutostart = () => invoke<boolean>("get_autostart");
 export const setAutostart = (enabled: boolean) => invoke<void>("set_autostart", { enabled });
 
@@ -215,13 +299,14 @@ export const installUpdate = () => invoke<void>("install_update");
 export const openReleaseNotes = (url: string) => invoke<void>("open_release_notes", { url });
 /** Puts the desktop in edit mode (the shell must be running). */
 export const editDesktop = () => invoke<void>("edit_desktop");
+export const claudeStatusCommand = () => invoke<string>("claude_status_command");
 
 let wallpaperRequest: Promise<string | null> | undefined;
 /** One bounded native read per Settings process, including React StrictMode. */
 export const loadWallpaperPreview = () =>
   wallpaperRequest ??= invoke<string | null>("wallpaper_preview").catch(() => null);
 /** Reads the wallpaper again next time (it may have changed outside Settings). */
-export const forgetWallpaperPreview = () => { wallpaperRequest = undefined; };
+export const forgetWallpaperPreview = () => { wallpaperRequest = undefined; wallpaperSelectionRequest = undefined; };
 let wallpaperSelectionRequest: Promise<number | null> | undefined;
 /** Share overlapping reads from StrictMode or quick section navigation. */
 export const loadWallpaperSelection = () => {

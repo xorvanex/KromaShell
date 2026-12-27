@@ -8,7 +8,22 @@ function hoverLabel(t: Texts, value: HoverEffect): string {
   return { lift: t.hoverLift, glow: t.hoverGlow, tile: t.hoverTile, none: t.hoverNone }[value];
 }
 
-export function DesktopSection({ t, config, change }: { t: Texts; config: Config; change: ChangeConfig }) {
+export function DesktopSection({
+  t,
+  config,
+  change,
+  remember,
+  claudeCommand,
+  setError,
+}: {
+  t: Texts;
+  config: Config;
+  change: ChangeConfig;
+  remember: (name: string) => Promise<void>;
+  claudeCommand: string;
+  setError: (error: string | null) => void;
+}) {
+  const claudeStatusLine = claudeCommand && `"statusLine": ${JSON.stringify({ type: "command", command: claudeCommand, padding: 0 })}`;
   return <>
     <Card id="desktop" title={t.desktop}>
       <Row label={t.enabled} hint={t.desktopHint}>
@@ -18,6 +33,10 @@ export function DesktopSection({ t, config, change }: { t: Texts; config: Config
       <SubRow open={config.desktop?.enabled ?? true} label={t.desktopIcons}>
         <Toggle label={t.desktopIcons} checked={config.desktop?.icons ?? true}
           onChange={(icons) => change({ desktop: { icons } })} />
+      </SubRow>
+      <SubRow open={config.desktop?.enabled ?? true} label={t.desktopSpread} hint={t.desktopSpreadHint}>
+        <Toggle label={t.desktopSpread} checked={config.desktop?.spread ?? true}
+          onChange={(spread) => change({ desktop: { spread } })} />
       </SubRow>
       <SubRow open={config.desktop?.enabled ?? true} label={t.iconSize} hint={t.iconSizeHint}>
         <Select<DesktopIconSize> label={t.iconSize}
@@ -66,9 +85,25 @@ export function DesktopSection({ t, config, change }: { t: Texts; config: Config
     {(config.desktop?.enabled ?? true) && (
       <Card id="desktop-themes" title={t.desktopThemes}>
         <Row label={t.desktopThemes} hint={t.desktopThemesHint} stacked>
-          <DesktopThemes t={t} config={config} change={change} />
+          <DesktopThemes remember={remember} t={t} config={config} change={change} />
         </Row>
       </Card>
     )}
+    <Card id="claude-quota" title={t.claudeQuota}>
+      <Row label={t.claudeQuota} hint={t.claudeQuotaHint} stacked>
+        <div className="code-copy">
+          <input className="text-input" readOnly value={claudeStatusLine} aria-label={t.claudeQuota} spellCheck={false} />
+          <button type="button" className="tonal-button" disabled={!claudeCommand}
+            onClick={() => { navigator.clipboard.writeText(claudeStatusLine).catch((e) => setError(String(e))); }}>
+            {t.copy}
+          </button>
+        </div>
+      </Row>
+      <Row label={t.claudeQuotaChain} stacked>
+        <div className="code-copy">
+          <input className="text-input" readOnly value={claudeCommand && `${claudeCommand} --tee | `} aria-label={t.claudeQuotaChain} spellCheck={false} />
+        </div>
+      </Row>
+    </Card>
   </>;
 }

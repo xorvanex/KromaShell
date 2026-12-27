@@ -2,7 +2,7 @@ import type { Config, Palette } from "../lib/config";
 import { Card, Row, Segmented, Toggle } from "../components/controls";
 import type { Texts } from "../lib/i18n";
 import { WallpaperGallery } from "../components/WallpaperGallery";
-import { AnimatedWallpaper, WallpaperFolderCard } from "../components/WallpaperSettings";
+import { AnimatedWallpaper, MusicalWallpaper, ScreenWallpapers, WallpaperFolderCard } from "../components/WallpaperSettings";
 import type { ChangeConfig } from "../lib/types";
 
 export function WallpaperSection({
@@ -13,6 +13,7 @@ export function WallpaperSection({
   wallpaper,
   setWallpaper,
   liveWallpaper,
+  setups,
 }: {
   t: Texts;
   config: Config;
@@ -21,6 +22,7 @@ export function WallpaperSection({
   wallpaper: string | null;
   setWallpaper: (preview: string | null) => void;
   liveWallpaper: string;
+  setups: number;
 }) {
   return <>
     <div className="hero">
@@ -33,15 +35,17 @@ export function WallpaperSection({
       </div> : null}
     </div>
     <div id="wallpaper">
-      <WallpaperGallery texts={t} animated={liveWallpaper !== ""}
+      <WallpaperGallery key={setups} texts={t} animated={liveWallpaper !== ""}
         onApplied={(preview) => {
           setWallpaper(preview);
           // One wallpaper at a time: a picture takes the animated one off.
-          if (liveWallpaper) change({ desktop: { liveWallpaper: "" } });
+          if (liveWallpaper || config.desktop.musicWallpaper) change({ desktop: { liveWallpaper: "", musicWallpaper: false } });
         }}
-        onAnimated={(path) => change({ desktop: { liveWallpaper: path } })} />
+        onAnimated={(path) => change({ desktop: { liveWallpaper: path, musicWallpaper: false } })} />
     </div>
+    <ScreenWallpapers t={t} config={config} change={change} shared={wallpaper} />
     <AnimatedWallpaper t={t} config={config} change={change} />
+    <MusicalWallpaper t={t} config={config} change={change} />
     <WallpaperFolderCard t={t} config={config} change={change} />
     <Card id="wallpaper-gallery" title={t.galleryStyle}>
       <Row label={t.galleryStyle}>

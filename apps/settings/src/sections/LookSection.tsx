@@ -1,9 +1,12 @@
+import { useRef } from "react";
 import type { Config } from "../lib/config";
-import { Card, Row, Slider, Toggle } from "../components/controls";
+import { ColourPicker } from "../components/ColourEditor";
+import { Card, Row, Segmented, Slider, Toggle } from "../components/controls";
 import type { Texts } from "../lib/i18n";
 import type { ChangeConfig } from "../lib/types";
 
 export function LookSection({ t, config, change }: { t: Texts; config: Config; change: ChangeConfig }) {
+  const lastNeon = useRef("#00e5ff");
   return <>
     <Card id="border" title={t.border}>
       <Row label={t.borderThickness}>
@@ -25,6 +28,18 @@ export function LookSection({ t, config, change }: { t: Texts; config: Config; c
           onChange={(neonFrame) => change({ appearance: { neonFrame } })} />
       </Row>
       {(config.appearance.neonFrame ?? true) ? <>
+        <Row id="neon-colour" label={t.neonColour} hint={t.neonColourHint}>
+          <Segmented label={t.neonColour} value={config.appearance.neonColor ? "own" : "song"}
+            options={[{ value: "song", label: t.neonColourSong }, { value: "own", label: t.neonColourOwn }]}
+            onChange={(source) => {
+              if (config.appearance.neonColor) lastNeon.current = config.appearance.neonColor;
+              change({ appearance: { neonColor: source === "own" ? lastNeon.current : "" } });
+            }} />
+        </Row>
+        {config.appearance.neonColor ? <div className="gradient-editor">
+          <ColourPicker t={t} label={t.neonColour} value={config.appearance.neonColor.toLowerCase()}
+            onChange={(neonColor) => change({ appearance: { neonColor } })} />
+        </div> : null}
         <Row id="neon-speed" label={t.neonSpeed} hint={t.neonSpeedHint}>
           <Slider label={t.neonSpeed} min={25} max={400} value={Math.round((config.appearance.neonSpeed ?? 1) * 100)}
             format={(v) => `${(v / 100).toFixed(2)}×`}

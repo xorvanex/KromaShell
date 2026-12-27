@@ -9,7 +9,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod fonts;
+mod history;
 mod plugins;
+mod setups;
 mod wallpapers;
 
 use std::{
@@ -23,7 +25,7 @@ use std::{
 use kromashell_config::Config;
 use kromashell_shell::{autostart, launcher, shell_link};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindowBuilder, WindowEvent, window::Color};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 /// The shell is installed next to this app.
@@ -48,6 +50,14 @@ fn read_config(path: &Path) -> Result<Config, String> {
 #[tauri::command]
 fn default_config() -> Config {
     Config::default()
+}
+
+/// The connected monitors, with their stable ids for `bar.monitors`.
+#[tauri::command]
+async fn list_monitors() -> Vec<kromashell_shell::monitors::Monitor> {
+    tauri::async_runtime::spawn_blocking(kromashell_shell::monitors::list)
+        .await
+        .unwrap_or_default()
 }
 
 /// Resets `shell.json` atomically to `Config::default()`.
@@ -133,7 +143,20 @@ async fn scheme_preview(
             .into_iter()
             .find(|v| v.id() == theme.variant)
             .unwrap_or_default();
-        let p = kromashell_theme::Theme::from_source(source, dark, variant).palette;
+        let custom = if theme.source == SchemeSource::Custom {
+            kromashell_theme::Custom {
+                primary: kromashell_config::parse_hex(&theme.source_color),
+                secondary: kromashell_config::parse_hex(&theme.custom_secondary),
+                tertiary: kromashell_config::parse_hex(&theme.custom_tertiary),
+                surface: kromashell_config::parse_hex(&theme.custom_surface),
+                text: kromashell_config::parse_hex(&theme.custom_text),
+            }
+        } else {
+            kromashell_theme::Custom::default()
+        };
+        let p = kromashell_theme::Theme::from_source(source, dark, variant)
+            .customized(&custom)
+            .palette;
         let roles = [
             ("source", kromashell_theme::Color::from_u32(source)),
             ("primary", p.primary),
@@ -266,67 +289,70 @@ fn edit_desktop() -> Result<(), String> {
     }
 }
 
+#[tauri::command]
+fn claude_status_command() -> Result<String, String> {
+    shell_exe()
+        .map(|shell| kromashell_config::quota::status_command(&shell))
+        .map_err(|error| error.to_string())
+}
+
+/// Encodes `image` (premultiplied BGRA) as a PNG data URI.
+fn png_uri(image: kromashell_shell::icons::IconImage) -> Option<String> {
+    use base64::Engine;
+    let mut rgba = image.bgra;
+    for pixel in rgba.as_chunks_mut::<4>().0 {
+        // Decoded pixels carry premultiplied alpha; PNG expects straight alpha.
+        let alpha = u32::from(pixel[3]);
+        pixel.swap(0, 2);
+        for value in &mut pixel[..3] {
+            *value = (u32::from(*value) * 255)
+                .checked_div(alpha)
+                .unwrap_or(0)
+                .min(255) as u8;
+        }
+    }
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut bytes, image.width, image.height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.write_header().ok()?.write_image_data(&rgba).ok()?;
+    }
+    Some(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    ))
+}
+
 /// A small data URI, never a path or screenshot of the user's desktop.
 #[tauri::command]
 async fn wallpaper_preview() -> Option<String> {
     tauri::async_runtime::spawn_blocking(move || {
-        use base64::Engine;
         let _com = kromashell_shell::os::com::ComApartment::mta();
         let live = get_config().unwrap_or_default().desktop.live_wallpaper;
         let image = kromashell_shell::wallpaper::visible(&live)
             .iter()
             .find_map(|path| kromashell_shell::wallpaper::preview(path, 384))?;
-        let mut rgba = image.bgra;
-        for pixel in rgba.as_chunks_mut::<4>().0 {
-            // Wallpaper decodes are opaque in normal use. Unpremultiply when
-            // a PNG wallpaper does carry alpha, before encoding straight RGBA.
-            let alpha = u32::from(pixel[3]);
-            pixel.swap(0, 2);
-            for value in &mut pixel[..3] {
-                *value = (u32::from(*value) * 255)
-                    .checked_div(alpha)
-                    .unwrap_or(0)
-                    .min(255) as u8;
-            }
-        }
-        let mut bytes = Vec::new();
-        {
-            let mut encoder = png::Encoder::new(&mut bytes, image.width, image.height);
-            encoder.set_color(png::ColorType::Rgba);
-            encoder.set_depth(png::BitDepth::Eight);
-            encoder.write_header().ok()?.write_image_data(&rgba).ok()?;
-        }
-        Some(format!(
-            "data:image/png;base64,{}",
-            base64::engine::general_purpose::STANDARD.encode(bytes)
-        ))
+        png_uri(image)
     })
     .await
     .ok()
     .flatten()
 }
 
-/// The wallpaper behind the window, for its glass: width and height (four
-/// bytes each), then its pixels. Empty when it is not a picture that stays
-/// still, which would not match what is on the screen.
+/// A small picture of the image or video at `path` (rejects network paths).
 #[tauri::command]
-async fn wallpaper_picture(window: tauri::WebviewWindow) -> tauri::ipc::Response {
-    let picture = window.hwnd().ok().map(|hwnd| hwnd.0 as isize);
-    let bytes = tauri::async_runtime::spawn_blocking(move || {
-        if kromashell_shell::wallpaper::engine_showing().is_some() {
-            return None;
-        }
-        let image = kromashell_shell::imagery::wallpaper_behind(picture?, 1600)?;
-        let mut bytes = Vec::with_capacity(image.bgra.len() + 8);
-        bytes.extend(image.width.to_le_bytes());
-        bytes.extend(image.height.to_le_bytes());
-        for [b, g, r, _] in image.bgra.as_chunks::<4>().0 {
-            bytes.extend([*r, *g, *b, 255]);
-        }
-        Some(bytes)
+async fn media_preview(path: String) -> Option<String> {
+    if path.starts_with("\\\\") || path.starts_with("//") {
+        return None;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let _com = kromashell_shell::os::com::ComApartment::mta();
+        png_uri(kromashell_shell::wallpaper::preview(Path::new(&path), 384)?)
     })
-    .await;
-    tauri::ipc::Response::new(bytes.ok().flatten().unwrap_or_default())
+    .await
+    .ok()
+    .flatten()
 }
 
 /// Asks for an image with Windows' own open dialog; the chosen file's path,
@@ -386,6 +412,20 @@ async fn pick(window: tauri::WebviewWindow, filter: Option<(String, String)>) ->
     .await
     .ok()
     .flatten()
+}
+
+/// Windows' dialog over `window` for a new file ending in `extension`.
+async fn pick_new(
+    window: tauri::WebviewWindow,
+    filter: String,
+    extension: &'static str,
+    name: String,
+) -> Option<String> {
+    let owner = window.hwnd().ok()?.0 as isize;
+    tauri::async_runtime::spawn_blocking(move || ask_new(owner, &filter, extension, &name))
+        .await
+        .ok()
+        .flatten()
 }
 
 /// Where the launcher's `>wallpaper` looks, with the folder `configured`.
@@ -478,33 +518,71 @@ fn pick_path(owner: isize, filter: Option<(&str, &str)>) -> Option<String> {
     }
 }
 
-/// The image at `path` as a data URI for the logo preview; `None` when it
-/// cannot be read or is not a small image.
+/// See [`pick_new`].
+fn ask_new(owner: isize, filter: &str, extension: &str, name: &str) -> Option<String> {
+    use windows::{
+        Win32::{
+            Foundation::HWND,
+            System::Com::{
+                CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+                CoCreateInstance, CoTaskMemFree,
+            },
+            UI::Shell::{
+                Common::COMDLG_FILTERSPEC, FileSaveDialog, IFileSaveDialog, SIGDN_FILESYSPATH,
+            },
+        },
+        core::{HSTRING, PCWSTR},
+    };
+    let filter = HSTRING::from(filter);
+    let pattern = HSTRING::from(format!("*.{extension}"));
+    let _com = kromashell_shell::os::com::ComApartment::init(
+        COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE,
+    );
+    // SAFETY: COM is initialized on this worker thread and released by `_com`
+    // after `dialog` is dropped; strings outlive the dialog, and the returned
+    // path is freed once read.
+    unsafe {
+        let dialog: IFileSaveDialog =
+            CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        let types = [COMDLG_FILTERSPEC {
+            pszName: PCWSTR(filter.as_ptr()),
+            pszSpec: PCWSTR(pattern.as_ptr()),
+        }];
+        dialog.SetFileTypes(&types).ok()?;
+        dialog.SetDefaultExtension(&HSTRING::from(extension)).ok()?;
+        dialog.SetFileName(&HSTRING::from(name)).ok()?;
+        dialog.Show(Some(HWND(owner as *mut _))).ok()?;
+        let path = dialog
+            .GetResult()
+            .ok()?
+            .GetDisplayName(SIGDN_FILESYSPATH)
+            .ok()?;
+        let text = path.to_string().ok();
+        CoTaskMemFree(Some(path.0 as *const _));
+        text
+    }
+}
+
+/// The logo at `path` exactly as the bar shows it (a square, before its
+/// corners are rounded); `None` when it cannot be read. A GIF comes as it is,
+/// so it moves, and the page fits it to the square.
 #[tauri::command]
-async fn logo_preview(path: String) -> Option<String> {
+async fn logo_preview(path: String, cover: bool) -> Option<String> {
     if path.starts_with("\\\\") || path.starts_with("//") {
         return None;
     }
     tauri::async_runtime::spawn_blocking(move || {
-        use base64::Engine;
-        let path = std::path::Path::new(&path);
-        let mime = match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
-            "png" => "image/png",
-            "jpg" | "jpeg" => "image/jpeg",
-            "bmp" => "image/bmp",
-            "gif" => "image/gif",
-            "ico" => "image/x-icon",
-            "webp" => "image/webp",
-            _ => return None,
-        };
-        if std::fs::metadata(path).ok()?.len() > 8 * 1024 * 1024 {
-            return None;
+        let _com = kromashell_shell::os::com::ComApartment::mta();
+        let path = Path::new(path.trim());
+        let gif = path
+            .extension()
+            .is_some_and(|kind| kind.eq_ignore_ascii_case("gif"));
+        if gif && std::fs::metadata(path).ok()?.len() <= 8 * 1024 * 1024 {
+            use base64::Engine;
+            let bytes = base64::engine::general_purpose::STANDARD.encode(std::fs::read(path).ok()?);
+            return Some(format!("data:image/gif;base64,{bytes}"));
         }
-        let bytes = std::fs::read(path).ok()?;
-        Some(format!(
-            "data:{mime};base64,{}",
-            base64::engine::general_purpose::STANDARD.encode(bytes)
-        ))
+        png_uri(kromashell_shell::imagery::logo(path, cover)?)
     })
     .await
     .ok()
@@ -642,11 +720,52 @@ fn show_window(app: &AppHandle) {
     let Some(config) = app.config().app.windows.first() else {
         return;
     };
-    if let Err(error) =
-        WebviewWindowBuilder::from_config(app, config).and_then(|window| window.build())
+    // Match initial window background to shell mode to avoid a theme flash.
+    let mode = get_config().unwrap_or_default().theme.mode;
+    let light = match mode {
+        kromashell_config::Mode::Light => true,
+        kromashell_config::Mode::Dark => false,
+        kromashell_config::Mode::System => kromashell_shell::system::uses_light_theme(),
+    };
+    let blank = if light {
+        Color(250, 248, 255, 255)
+    } else {
+        Color(18, 19, 24, 255)
+    };
+    if let Err(error) = WebviewWindowBuilder::from_config(app, config)
+        .and_then(|window| window.background_color(blank).build())
     {
         eprintln!("kromashell-settings: {error}");
     }
+}
+
+/// While the window is not the one in use, WebView2 gives back the memory it
+/// keeps to be quicker. The page goes on as it was.
+fn spare_memory(window: &tauri::Window, used: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+        ICoreWebView2_19,
+    };
+    use windows::core::Interface;
+    let Some(window) = window.app_handle().get_webview_window(window.label()) else {
+        return;
+    };
+    let _ = window.with_webview(move |webview| {
+        let level = if used {
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+        } else {
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+        };
+        // SAFETY: Plain calls on the window's own webview, on its thread. An
+        // older WebView2 does not have the interface, and stays as it is.
+        unsafe {
+            if let Ok(core) = webview.controller().CoreWebView2()
+                && let Ok(core) = core.cast::<ICoreWebView2_19>()
+            {
+                let _ = core.SetMemoryUsageTargetLevel(level);
+            }
+        }
+    });
 }
 
 fn main() {
@@ -683,9 +802,15 @@ fn main() {
             }
             Ok(())
         })
+        .on_window_event(|window, event| {
+            if let WindowEvent::Focused(used) = event {
+                spare_memory(window, *used);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             get_config,
             default_config,
+            list_monitors,
             set_config,
             reset_config,
             get_autostart,
@@ -697,8 +822,9 @@ fn main() {
             install_update,
             open_release_notes,
             edit_desktop,
+            claude_status_command,
             wallpaper_preview,
-            wallpaper_picture,
+            media_preview,
             pick_logo,
             pick_wallpaper,
             pick_animation,
@@ -710,6 +836,15 @@ fn main() {
             wallpapers::apply_wallpaper_file,
             wallpapers::wallpaper_engine_running,
             wallpapers::clear_wallpaper,
+            setups::save_setup,
+            setups::pick_setup,
+            setups::list_templates,
+            setups::template_preview,
+            setups::fetch_template,
+            setups::load_setup,
+            setups::list_history,
+            setups::keep_moment,
+            setups::return_to,
             fonts::list_fonts,
             fonts::search_google_fonts,
             fonts::install_google_font,

@@ -43,6 +43,7 @@ test("the search leads to cards that exist, in the section that has them", () =>
   const ids = new Map();
   const sectionFiles = [
     ["sections/WallpaperSection", "wallpaper"],
+    ["sections/ShareSection", "share"],
     ["sections/StyleSection", "style"],
     ["sections/LookSection", "look"],
     ["sections/DesktopSection", "desktop"],
@@ -64,6 +65,13 @@ test("the search leads to cards that exist, in the section that has them", () =>
   const entries = [...app.matchAll(/section: "(\w+)"(?: as Section)?, label.*?target: "([\w-]+)"/g)];
   assert.ok(entries.length > 60);
   for (const [, section, target] of entries) assert.equal(ids.get(target), section, target);
+});
+
+test("screens are numbered as the shell does: the main one, then left to right", async () => {
+  const { numbered } = await load("lib/monitors.ts", { ...tauri, "@tauri-apps/api/window": {} });
+  const monitor = (x, y, width, height) => ({ position: { x, y }, size: { width, height } });
+  const found = numbered([monitor(1920, 0, 100, 1), monitor(-1280, 0, 200, 1), monitor(0, 0, 300, 1)]);
+  assert.deepEqual(found.map(({ number, width }) => [number, width]), [[0, 300], [1, 200], [2, 100]]);
 });
 
 test("patches merge into nested objects and replace lists", async () => {
@@ -169,4 +177,20 @@ test("an animated wallpaper leaves no picture marked in the gallery", async () =
     texts, animated: true, onApplied: () => {}, onAnimated: () => {},
   }));
   assert.doesNotMatch(html, /aria-pressed="true"/);
+});
+
+test("the settings window stays solid with liquid glass on", () => {
+  const app = readFileSync(path.join(source, "App.tsx"), "utf8");
+  const css = readdirSync(path.join(source, "styles"))
+    .map((file) => readFileSync(path.join(source, "styles", file), "utf8")).join("\n");
+  assert.doesNotMatch(app, /data-glass|data-lens|<canvas/);
+  assert.doesNotMatch(css, /data-glass|data-lens/);
+});
+
+test("the colour editor turns colours into hue, saturation and brightness and back", async () => {
+  const { hexToHsv, hsvToHex } = await load("components/ColourEditor.tsx");
+  for (const hex of ["#000000", "#ffffff", "#808080", "#d32f2f", "#00ff88", "#123456", "#ff00ff", "#fbc02d"]) {
+    assert.equal(hsvToHex(hexToHsv(hex)), hex);
+  }
+  assert.equal(hexToHsv("#808080", 210).h, 210, "a grey keeps the hue in use");
 });

@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  checkUpdate, forgetWallpaperPreview, getAutostart, installUpdate, loadConfig, loadWallpaperPreview, logoPreview, merge,
+  checkUpdate, claudeStatusCommand, forgetWallpaperPreview, getAutostart, installUpdate, keepMoment, loadConfig, loadWallpaperPreview, logoPreview, merge,
   openReleaseNotes, resetConfig, saveConfig, schemePreview,
   type Config, type Palette, type Patch, type UpdateInfo,
 } from "./lib/config";
@@ -19,6 +19,7 @@ import { LookSection } from "./sections/LookSection";
 import { PanelsSection } from "./sections/PanelsSection";
 import { PerformanceSection } from "./sections/PerformanceSection";
 import { QuickActions } from "./components/QuickActions";
+import { ShareSection } from "./sections/ShareSection";
 import { ShortcutsSection } from "./sections/ShortcutsSection";
 import { SoundSection } from "./sections/SoundSection";
 import { StyleSection } from "./sections/StyleSection";
@@ -26,9 +27,9 @@ import { WallpaperSection } from "./sections/WallpaperSection";
 import type { CheckState } from "./lib/types";
 import kromaShellLogo from "./assets/kromashell-logo.png";
 
-export type Section = "wallpaper" | "style" | "look" | "desktop" | "bar" | "panels" | "sound" | "shortcuts" | "performance" | "plugins" | "general" | "about";
+export type Section = "wallpaper" | "share" | "style" | "look" | "desktop" | "bar" | "panels" | "sound" | "shortcuts" | "performance" | "plugins" | "general" | "about";
 
-const SECTIONS: readonly Section[] = ["wallpaper", "style", "look", "desktop", "bar", "panels", "sound", "shortcuts", "performance", "plugins", "general", "about"];
+const SECTIONS: readonly Section[] = ["wallpaper", "share", "style", "look", "desktop", "bar", "panels", "sound", "shortcuts", "performance", "plugins", "general", "about"];
 
 interface SearchEntry {
   section: Section;
@@ -46,6 +47,7 @@ function NavIcon({ section }: { section: Section }) {
     style: <><circle cx="12" cy="12" r="8.5" /><circle cx="8.5" cy="10" r="1.3" /><circle cx="12" cy="7.5" r="1.3" /><circle cx="15.5" cy="10" r="1.3" /><path d="M12 20.5c-1.5 0-2-1.2-1.4-2.3.7-1.3-.1-2.7-1.6-2.7H7" /></>,
     desktop: <><rect x="3.5" y="4.5" width="17" height="12" rx="3" /><path d="M9 20h6M12 16.5V20M7 8.5h3M7 11.5h3" /></>,
     wallpaper: <><rect x="3.5" y="4.5" width="17" height="15" rx="3.5" /><circle cx="9" cy="10" r="1.6" /><path d="m4 17 5-4.5 4 3.5 2.5-2 4.5 3.5" /></>,
+    share: <><path d="M8 4v12M4.5 7.5 8 4l3.5 3.5M16 20V8M12.5 16.5 16 20l3.5-3.5" /></>,
     shortcuts: <><rect x="3" y="6" width="18" height="12" rx="3" /><path d="M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M8.5 14h7" /></>,
     sound: <><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" /><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" /></>,
     bar: <><rect x="3.5" y="3.5" width="17" height="17" rx="4" /><path d="M8.5 3.5v17" /><circle cx="6" cy="7.5" r=".6" /><circle cx="6" cy="10.5" r=".6" /></>,
@@ -61,7 +63,7 @@ function NavIcon({ section }: { section: Section }) {
 
 function sectionLabel(t: Texts, section: Section): string {
   return {
-    style: t.navStyle, look: t.navLook, desktop: t.desktop, wallpaper: t.navWallpaper, shortcuts: t.navShortcuts, bar: t.navBar, panels: t.navPanels,
+    style: t.navStyle, look: t.navLook, desktop: t.desktop, wallpaper: t.navWallpaper, share: t.navShare, shortcuts: t.navShortcuts, bar: t.navBar, panels: t.navPanels,
     sound: t.navSound, performance: t.performance,
     plugins: t.navPlugins, general: t.navGeneral, about: t.navAbout,
   }[section];
@@ -100,7 +102,10 @@ export function App() {
   const [installFailed, setInstallFailed] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [version, setVersion] = useState("");
+  /** How many setups came from a file: the gallery looks again after each. */
+  const [setups, setSetups] = useState(0);
   const [customLogo, setCustomLogo] = useState<string | null>(null);
+  const [claudeCommand, setClaudeCommand] = useState("");
   const pending = useRef<Patch<Config>>({});
   const timer = useRef<number | undefined>(undefined);
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
@@ -140,6 +145,7 @@ export function App() {
       .catch(() => { if (alive) setAutostartState(false); });
     loadWallpaperPreview().then((uri) => { if (alive) setWallpaper(uri); }).catch(() => {});
     getVersion().then((v) => { if (alive) setVersion(v); }).catch(() => {});
+    claudeStatusCommand().then((cmd) => { if (alive) setClaudeCommand(cmd); }).catch((e) => { if (alive) setError(String(e)); });
     return () => { alive = false; };
   }, []);
 
@@ -159,8 +165,10 @@ export function App() {
     return () => { alive = false; stop?.(); };
   }, []);
 
-  // The window's own material (acrylic) is dark or light by Windows' mode:
-  // it follows the shell's instead, or dark glass would look grey.
+  const maximized = useMaximized();
+
+  // The window's own material is dark or light by Windows' mode: it follows
+  // the shell's instead.
   const lightScheme = isLightPalette(palette);
   useEffect(() => {
     if (palette) getCurrentWindow().setTheme(lightScheme ? "light" : "dark").catch(() => {});
@@ -168,12 +176,13 @@ export function App() {
 
   // A preview of the logo the bar shows, when it is the user's own image.
   const logoPath = config?.bar.logo ?? "";
+  const logoFit = config?.bar.logoFit ?? "cover";
   useEffect(() => {
     let alive = true;
     if (!logoPath) { setCustomLogo(null); return; }
-    logoPreview(logoPath).then((uri) => { if (alive) setCustomLogo(uri); }).catch(() => { if (alive) setCustomLogo(null); });
+    logoPreview(logoPath, logoFit === "cover").then((uri) => { if (alive) setCustomLogo(uri); }).catch(() => { if (alive) setCustomLogo(null); });
     return () => { alive = false; };
-  }, [logoPath]);
+  }, [logoPath, logoFit]);
 
   // The window wears the colours the shell will use.
   const theme = config?.theme;
@@ -184,8 +193,6 @@ export function App() {
     schemePreview(theme, liveWallpaper).then((p) => { if (alive) setPalette(p); }).catch(() => {});
     return () => { alive = false; };
   }, [theme, wallpaper, liveWallpaper]);
-
-  const liquid = Boolean(config?.theme.liquidGlass);
 
   const checkForUpdate = useCallback(() => {
     setChecking("checking");
@@ -260,26 +267,44 @@ export function App() {
 
   const flushPending = useCallback(() => {
     window.clearTimeout(timer.current);
-    if (Object.keys(pending.current).length === 0) return;
-    const send = pending.current;
-    const sentRevision = revision.current;
-    pending.current = {};
-    saveQueue.current = saveQueue.current.then(async () => {
-      try {
-        const saved = await saveConfig(send);
-        confirmed.current = saved;
-        if (revision.current === sentRevision) {
-          setConfigState(saved);
+    if (Object.keys(pending.current).length > 0) {
+      const send = pending.current;
+      const sentRevision = revision.current;
+      pending.current = {};
+      saveQueue.current = saveQueue.current.then(async () => {
+        try {
+          const saved = await saveConfig(send);
+          confirmed.current = saved;
+          if (revision.current === sentRevision) {
+            setConfigState(saved);
+          }
+          setError(null);
+        } catch (e) {
+          if (revision.current === sentRevision && confirmed.current) {
+            setConfigState(confirmed.current);
+          }
+          setError(t.saveError.replace("{error}", String(e)));
         }
-        setError(null);
-      } catch (e) {
-        if (revision.current === sentRevision && confirmed.current) {
-          setConfigState(confirmed.current);
-        }
-        setError(t.saveError.replace("{error}", String(e)));
-      }
-    });
+      });
+    }
+    return saveQueue.current;
   }, [t]);
+
+  /** Another setup came from a file: everything shown here is its own. */
+  const setupLoaded = useCallback((loaded: Config) => {
+    confirmed.current = loaded;
+    revision.current += 1;
+    setConfigState(loaded);
+    setSetups((n) => n + 1);
+    forgetWallpaperPreview();
+    loadWallpaperPreview().then((uri) => setWallpaper(uri)).catch(() => {});
+  }, []);
+
+  /** Before a desktop theme: a moment to go back to. One that cannot be kept does not stop it. */
+  const rememberDesktop = useCallback(async (name: string) => {
+    await flushPending();
+    await keepMoment(name).catch(() => {});
+  }, [flushPending]);
 
   useEffect(() => {
     const onUnload = () => flushPending();
@@ -345,8 +370,12 @@ export function App() {
     { section: "style", label: t.resetThemeColour, target: "theme-colour", keywords: "reset colour color restablecer tema" },
     { section: "bar", label: t.barPersistent, hint: t.barPersistentHint, target: "bar-position", keywords: "bar persistent siempre visible" },
     { section: "bar", label: t.barSide, target: "bar-position", keywords: "bar side position izquierda derecha arriba abajo" },
+    { section: "bar", label: t.barSize, target: "bar-position", keywords: "bar size tamano barra" },
     { section: "bar", label: t.barCentered, target: "bar-position", keywords: "bar centered centrada" },
-    { section: "bar", label: t.barLogo, target: "bar-logo", keywords: "logo icon imagen" },
+    { section: "bar", label: t.barIconSize, hint: t.barIconSizeHint, target: "bar-position", keywords: "bar icon size tamaño iconos barra pequeño mediano grande small large" },
+    { section: "bar", label: t.barMonitors, hint: t.barMonitorsHint, target: "bar-position", keywords: "bar monitors monitor pantalla screen principal primary selected elegir" },
+    { section: "bar", label: t.barDefaultTitle, hint: t.barDefaultTitleHint, target: "bar-elements", keywords: "bar name nombre titulo título title default defecto ventana window escritorio activa" },
+    { section: "bar", label: t.barLogo, target: "bar-logo", keywords: "logo icon imagen avatar redondeado circulo rounded circle" },
     { section: "bar", label: t.barEntries, target: "bar-elements", keywords: "bar items elementos iconos" },
     { section: "bar", label: t.workspaces, target: "bar-workspaces", keywords: "workspaces escritorios spaces" },
     { section: "bar", label: t.clock, target: "bar-clock", keywords: "clock reloj hora time" },
@@ -357,6 +386,7 @@ export function App() {
     { section: "bar", label: t.clockDate, target: "bar-clock", keywords: "clock date fecha reloj" },
     { section: "bar", label: t.clockSeconds, target: "bar-clock", keywords: "clock seconds segundos reloj" },
     { section: "bar", label: t.workspacesApps, target: "bar-workspaces", keywords: "workspaces apps iconos espacios" },
+    { section: "bar", label: t.workspacesPerMonitor, target: "bar-workspaces", keywords: "monitor monitors pantalla screen apps" },
     { section: "bar", label: t.workspacesShowWindows, target: "bar-workspaces", keywords: "workspaces windows ventanas espacios" },
     { section: "bar", label: t.scrollWorkspaces, target: "bar-scroll", keywords: "scroll workspaces rueda espacios" },
     { section: "bar", label: t.scrollVolume, target: "bar-scroll", keywords: "scroll volume rueda volumen" },
@@ -367,6 +397,7 @@ export function App() {
     { section: "panels", label: t.dashboardSize, target: "dashboard", keywords: "dashboard size tamano panel" },
     { section: "panels", label: t.showOnHover, target: "dashboard", keywords: "show on hover mostrar al pasar" },
     { section: "panels", label: t.lyricsAnimation, target: "music", keywords: "lyrics animation animacion letras" },
+    { section: "panels", label: t.lyricsSource, target: "music", keywords: "lyrics server source servidor letras netease kugou qq lrclib" },
     { section: "panels", label: t.mediaStyle, target: "music", keywords: "media style estilo multimedia" },
     { section: "panels", label: t.lyricsIsland, hint: t.lyricsIslandHint, target: "music", keywords: "lyrics letras island isla" },
     { section: "panels", label: t.launcher, hint: t.launcherHint, target: "launcher", keywords: "launcher lanzador apps aplicaciones" },
@@ -378,13 +409,16 @@ export function App() {
     { section: "sound", label: t.brightness, target: "osd", keywords: "brightness brillo" },
     { section: "sound", label: t.mixer, hint: t.mixerHint, target: "osd", keywords: "mixer mezclador volumen apps" },
     { section: "sound", label: t.osdPosition, hint: t.osdPositionHint, target: "osd", keywords: "position posición borde edge arriba abajo top bottom" },
+    { section: "sound", label: t.volumeIconOpensMixer, hint: t.volumeIconOpensMixerHint, target: "osd", keywords: "volumen volume mixer mezclador icono icon clic click" },
     { section: "panels", label: t.session, hint: t.sessionHint, target: "session", keywords: "session sesion power apagar control centre centro wifi bluetooth temporizador timer bloquear" },
+    { section: "panels", label: t.confirmPower, hint: t.confirmPowerHint, target: "session", keywords: "confirm confirmation confirmar confirmacion apagar reiniciar shutdown restart reboot power encendido" },
     { section: "desktop", label: t.editDesktop, target: "desktop", keywords: "edit desktop editar escritorio" },
     { section: "desktop", label: t.iconSize, target: "desktop", keywords: "desktop icon size tamaño iconos escritorio" },
     { section: "desktop", label: t.folderStyle, target: "desktop", keywords: "themed glass folders carpetas tema cristal vidrio transparentes" },
     { section: "desktop", label: t.desktopIcons, target: "desktop", keywords: "desktop icons iconos escritorio ocultar hide show" },
     { section: "desktop", label: t.desktopSampleScreen, target: "desktop", keywords: "sample screen colours colores pantalla" },
     { section: "desktop", label: t.hoverEffect, target: "desktop", keywords: "hover effect efecto pasar raton" },
+    { section: "desktop", label: t.claudeQuota, hint: t.claudeQuotaHint, target: "claude-quota", keywords: "claude code limits quota status line limites cuota plan" },
     { section: "look", label: t.border, target: "border", keywords: "border frame marco borde ventana" },
     { section: "look", label: t.borderThickness, target: "border", keywords: "border thickness grosor marco" },
     { section: "look", label: t.borderRounding, target: "border", keywords: "border rounding redondeo marco" },
@@ -395,6 +429,7 @@ export function App() {
     { section: "style", label: t.scalePadding, target: "scale", keywords: "scale padding escala relleno" },
     { section: "style", label: t.scaleFont, target: "scale", keywords: "font size text tamano fuente" },
     { section: "look", label: t.neonFrame, hint: t.neonFrameHint, target: "neon", keywords: "neon neon frame marco neon" },
+    { section: "look", label: t.neonColour, hint: t.neonColourHint, target: "neon", keywords: "neon colour color static fixed fijo estatico" },
     { section: "look", label: t.neonSpeed, hint: t.neonSpeedHint, target: "neon", keywords: "neon speed rhythm ritmo onda wave" },
     { section: "look", label: t.neonWidth, hint: t.neonWidthHint, target: "neon", keywords: "neon width ancho grosor tube" },
     { section: "look", label: t.neonHeight, hint: t.neonHeightHint, target: "neon", keywords: "neon height altura reach glow brillo" },
@@ -416,15 +451,27 @@ export function App() {
     { section: "general", label: t.language, target: "general", keywords: "language idioma idiomas" },
     { section: "general", label: t.autostart, target: "general", keywords: "autostart inicio windows" },
     { section: "bar", label: t.replaceTaskbar, target: "bar-position", keywords: "taskbar barra tareas windows" },
+    { section: "bar", label: t.taskbarOff, hint: t.taskbarOffHint, target: "bar-position", keywords: "taskbar off disable hide barra tareas windows desactivar quitar ocultar doble" },
+    { section: "bar", label: t.hideStart, hint: t.hideStartHint, target: "bar-position", keywords: "start menu windows key ctrl esc menu inicio tecla desactivar activar" },
     { section: "bar", label: t.reserveSpace, target: "bar-position", keywords: "reserve reserve space area trabajo" },
     { section: "sound", label: t.audio, target: "audio", keywords: "audio sound sonido volumen brillo" },
     { section: "sound", label: t.maxVolume, target: "audio", keywords: "volume volumen max" },
     { section: "sound", label: t.audioStep, target: "audio", keywords: "audio step paso volumen" },
     { section: "sound", label: t.brightnessStep, target: "audio", keywords: "brightness step paso brillo" },
     { section: "wallpaper", label: t.wallpaperDir, hint: t.wallpaperDirHint, target: "wallpaper-dir", keywords: "wallpaper folder carpeta fondos" },
+    { section: "share", label: t.setup, hint: t.setupHint, target: "share-export", keywords: "save export backup file computer guardar exportar copia respaldo archivo computadora configuracion" },
+    { section: "share", label: t.setupTheme, hint: t.setupThemeHint, target: "share-export", keywords: "theme look share export tema aspecto compartir exportar crear" },
+    { section: "share", label: t.setupImport, hint: t.setupImportHint, target: "share-import", keywords: "load import restore theme setup cargar importar restaurar tema configuracion" },
+    { section: "share", label: t.history, hint: t.historyHint, target: "share-history", keywords: "history undo restore point back historial deshacer restaurar punto volver cambios" },
+    { section: "share", label: t.setupScreen, hint: t.setupScreenHint, target: "share-export", keywords: "screen monitor template export pantalla plantilla exportar" },
+    { section: "share", label: t.templates, hint: t.templatesHint, target: "share-templates", keywords: "templates gallery community download plantillas galeria descargar" },
+    { section: "wallpaper", label: t.screenWallpapers, hint: t.screenWallpapersHint, target: "wallpaper-screens", keywords: "monitor second screen wallpaper segundo monitor pantalla fondo distinto" },
+    { section: "desktop", label: t.desktopSpread, hint: t.desktopSpreadHint, target: "desktop", keywords: "spread screens monitors overflow repartir pantallas monitores" },
     { section: "wallpaper", label: t.wallpaperAnimated, hint: t.wallpaperAnimatedHint, target: "wallpaper-animated", keywords: "live animated video gif mp4 animado vivo fondo" },
+    { section: "wallpaper", label: t.wallpaperMusic, hint: t.wallpaperMusicHint, target: "wallpaper-music", keywords: "music lyrics words song beat musica musical letra palabra cancion golpes fondo" },
     { section: "shortcuts", label: t.launcher, target: "shortcut-main", keywords: "hotkey shortcut atajo tecla windows super launcher lanzador" },
     { section: "shortcuts", label: t.session, target: "shortcut-main", keywords: "hotkey shortcut atajo sesion session" },
+    { section: "shortcuts", label: t.winNumbers, target: "shortcut-main", keywords: "linux win windows number numero 1 2 3 4 desktop escritorio workspace app ventana atajo shortcut" },
     ...Object.entries(t.commandNames as Record<string, string>).map(([id, label]) => ({
       section: "shortcuts" as Section, label, target: "shortcut-commands", keywords: `shortcut hotkey command atajo tecla comando ${id}`,
     })),
@@ -432,9 +479,9 @@ export function App() {
     { section: "general", label: t.checkUpdates, target: "updates", keywords: "check updates buscar actualizaciones" },
     { section: "general", label: t.autoUpdate, target: "updates", keywords: "auto update actualizar automatico" },
     { section: "general", label: t.reset, target: "reset", keywords: "reset restore restablecer restaurar" },
-    { section: "about", label: t.navAbout, target: "about", keywords: "about version github repository" },
+    { section: "about", label: t.navAbout, target: "about", keywords: "about version license mit licencia" },
+    { section: "about", label: t.aboutEngineTitle, target: "about-engine", keywords: "architecture engine rust tauri arquitectura motor" },
     { section: "general", label: t.checkNow, target: "updates", keywords: "check now buscar actualizacion" },
-    { section: "about", label: t.repository, target: "about", keywords: "github repository repositorio" },
     ...Object.entries(t.entryNames as Record<string, string>).map(([id, label]) => ({
       section: "bar" as Section, label, target: "bar-elements", keywords: `bar item ${id}`,
     })),
@@ -461,11 +508,15 @@ export function App() {
   const pages: Record<Section, ReactNode> = {
     wallpaper: (
       <WallpaperSection t={t} config={config} change={change} palette={palette}
-        wallpaper={wallpaper} setWallpaper={setWallpaper} liveWallpaper={liveWallpaper} />
+        wallpaper={wallpaper} setWallpaper={setWallpaper} liveWallpaper={liveWallpaper} setups={setups} />
     ),
-    style: <StyleSection t={t} config={config} change={change} />,
+    share: <ShareSection t={t} settle={flushPending} onLoaded={setupLoaded} />,
+    style: <StyleSection t={t} config={config} palette={palette} change={change} />,
     look: <LookSection t={t} config={config} change={change} />,
-    desktop: <DesktopSection t={t} config={config} change={change} />,
+    desktop: (
+      <DesktopSection t={t} config={config} change={change}
+        remember={rememberDesktop} claudeCommand={claudeCommand} setError={setError} />
+    ),
     bar: <BarSection t={t} config={config} change={change} customLogo={customLogo} />,
     panels: <PanelsSection t={t} config={config} change={change} />,
     sound: <SoundSection t={t} config={config} change={change} />,
@@ -477,13 +528,12 @@ export function App() {
         checking={checking} checkForUpdate={checkForUpdate} reset={reset} />
     ),
     plugins: <Plugins t={t} />,
-    about: <AboutSection t={t} version={version} />,
+    about: <AboutSection t={t} version={version} checking={checking} checkForUpdate={checkForUpdate} />,
   };
 
   return (
     <div className="app" style={paletteStyle(palette)} data-mode={config.theme.mode}
-      data-scheme={isLightPalette(palette) ? "light" : "dark"}
-      data-glass={liquid ? "liquid" : undefined}>
+      data-scheme={isLightPalette(palette) ? "light" : "dark"}>
       <nav className="nav" aria-label={t.title} data-tauri-drag-region>
         <div className="nav-header" data-tauri-drag-region>
           <img className="nav-logo brand-logo" src={kromaShellLogo} alt="" />
@@ -579,8 +629,18 @@ export function App() {
             ) : null}
           </div>
           <span className="window-buttons">
-            <button type="button" aria-label="Minimize" onClick={() => void getCurrentWindow().minimize()}>—</button>
-            <button type="button" aria-label="Close" onClick={() => void getCurrentWindow().close()}>✕</button>
+            <button type="button" aria-label={t.windowMinimize} title={t.windowMinimize} onClick={() => void getCurrentWindow().minimize()}>
+              <WindowGlyph><path d="M2 6h8" /></WindowGlyph>
+            </button>
+            <button type="button" aria-label={maximized ? t.windowRestore : t.windowMaximize} title={maximized ? t.windowRestore : t.windowMaximize}
+              onClick={() => void getCurrentWindow().toggleMaximize()}>
+              <WindowGlyph>{maximized
+                ? <><rect x="1.5" y="3.5" width="7" height="7" rx="1.2" /><path d="M4 3.5v-1a1 1 0 0 1 1-1h4.5a1 1 0 0 1 1 1V7a1 1 0 0 1-1 1h-1" /></>
+                : <rect x="1.8" y="1.8" width="8.4" height="8.4" rx="1.4" />}</WindowGlyph>
+            </button>
+            <button type="button" aria-label={t.windowClose} title={t.windowClose} onClick={() => void getCurrentWindow().close()}>
+              <WindowGlyph><path d="m2 2 8 8M10 2l-8 8" /></WindowGlyph>
+            </button>
           </span>
         </header>
         {update && !updateHidden ? (
@@ -599,4 +659,33 @@ export function App() {
       </main>
     </div>
   );
+}
+
+const WindowGlyph = ({ children }: { children: ReactNode }) =>
+  <svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>;
+
+/** Whether the window fills the screen. It opens the way it was left. */
+function useMaximized() {
+  const [maximized, setMaximized] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    let stop: (() => void) | undefined;
+    const settings = getCurrentWindow();
+    const read = () => settings.isMaximized().then((now) => {
+      if (!alive) return;
+      setMaximized(now);
+      localStorage.setItem("maximized", String(now));
+    }).catch(() => {});
+    const start = async () => {
+      if (localStorage.getItem("maximized") === "true" && !(await settings.isMaximized())) await settings.toggleMaximize();
+      const unlisten = await settings.onResized(() => {
+        settings.isMinimized().then((hidden) => { if (!hidden) void read(); }).catch(() => {});
+      });
+      if (alive) stop = unlisten; else unlisten();
+      await read();
+    };
+    start().catch(() => {});
+    return () => { alive = false; stop?.(); };
+  }, []);
+  return maximized;
 }

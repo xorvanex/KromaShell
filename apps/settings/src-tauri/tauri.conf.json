@@ -14,21 +14,15 @@
         "label": "main",
         "create": false,
         "title": "KromaShell",
-        "width": 780,
-        "height": 560,
+        "width": 1020,
+        "height": 680,
         "minWidth": 680,
         "minHeight": 480,
         "resizable": true,
         "maximizable": true,
         "decorations": false,
-        "transparent": true,
         "shadow": true,
-        "center": true,
-        "windowEffects": {
-          "effects": [
-            "acrylic"
-          ]
-        }
+        "center": true
       }
     ],
     "security": {
