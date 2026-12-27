@@ -79,6 +79,12 @@ pub(super) const STRINGS: Strings = Strings {
 
 pub(super) fn word(key: &str) -> Option<&'static str> {
     match key {
+        "spread_out" => Some("Distribuir agora entre as telas"),
+        "spread_auto" => Some("Quando uma tela estiver meio cheia, usar a próxima"),
+        "move_to_screen" => Some("Mover para a tela"),
+        "screen_n" => Some("Tela {}"),
+        "screen_wall" => Some("Papel de parede só para esta tela…"),
+        "screen_wall_off" => Some("Usar o mesmo papel de parede das outras"),
         "wall_choose_folder" => Some("Escolher pasta…"),
         "wall_folder_is" => Some("Sua pasta: {}"),
         "wall_folder_unset" => Some("Nenhuma pasta escolhida: estas são suas Imagens"),
@@ -125,7 +131,9 @@ pub(super) fn word(key: &str) -> Option<&'static str> {
             Some("{}: outro programa ou o Windows o usa. Escolha outro em Ajustes.")
         }
         "end_task" => Some("Finalizar tarefa"),
-        "end_task_body" => Some("Fecha na hora e o que não foi salvo é perdido."),
+        "end_task_body" => {
+            Some("Todas as suas janelas fecham na hora e o que não foi salvo é perdido.")
+        }
         "end_task_failed" => Some("Não foi possível finalizar a tarefa"),
         "end_task_failed_body" => Some("O Windows a protege ou ela roda como administrador."),
         "app_menu" => Some("Menu do app"),
@@ -179,11 +187,39 @@ pub(super) fn word(key: &str) -> Option<&'static str> {
         "star_continue" => Some("CONTINUAR?"),
         "star_yes" => Some("SIM"),
         "live_wallpaper" => Some("Fundo animado (GIF ou vídeo)…"),
-        "live_wallpaper_off" => Some("Remover o fundo animado"),
-        "shelf_empty" => {
-            Some("Solte arquivos aqui para tê-los à mão e arraste-os para onde quiser")
+        "music_wall" => Some("Fundo musical"),
+        "music_wall_switch" => Some("Ativado"),
+        "music_wall_song" => Some("Cor da música"),
+        "music_wall_theme" => Some("Cor do tema"),
+        "music_wall_own" => Some("Escolher as cores…"),
+        "music_wall_desc" => Some("A palavra cantada, enorme, no ritmo das batidas"),
+        "music_wall_take_off" => Some("Remover o fundo musical"),
+        "music_wall_on" => Some("Fundo musical ativado"),
+        "music_wall_on_body" => Some(
+            "Seu fundo, os widgets em profundidade e o de letras voltam quando você o remover.",
+        ),
+        "music_wall_off" => Some("Fundo musical removido"),
+        "music_wall_failed" => Some("Não é possível ativar o fundo musical"),
+        "music_wall_engine_body" => {
+            Some("O Wallpaper Engine está ativo. Remova o fundo dele ou feche-o e tente de novo.")
         }
+        "music_wall_waits_body" => Some("Seu fundo musical espera e volta quando ele fechar."),
+        "music_wall_needs_desktop" => {
+            Some("Ative antes a área de trabalho do KromaShell nas configurações.")
+        }
+        "wall_colours" => Some("Cores do fundo musical"),
+        "wall_song" => Some("Música"),
+        "wall_theme" => Some("Tema"),
+        "wall_own" => Some("Próprias"),
+        "wall_left" => Some("Esquerda"),
+        "wall_right" => Some("Direita"),
+        "wall_letters" => Some("As letras usam a cor mais legível."),
+        "live_wallpaper_off" => Some("Remover o fundo animado"),
+        "shelf_empty" => Some("Solte arquivos, imagens ou texto, ou clique para colar"),
+        "shelf_picture" => Some("Imagem"),
         "shelf_drop" => Some("Solte para guardar aqui"),
+        "move_to_monitor" => Some("Mover para o monitor {}"),
+        "bring_here" => Some("Trazer para este monitor"),
         "folder_empty" => {
             Some("Arraste apps para cá do menu, ou clique com o botão direito numa app")
         }
@@ -194,6 +230,10 @@ pub(super) fn word(key: &str) -> Option<&'static str> {
         "folder_add" => Some("Adicionar a {}"),
         "folder_remove" => Some("Remover de {}"),
         "folder_rename" => Some("Renomear"),
+        "rename_type_name" => Some("Escreva o novo nome"),
+        "rename_from" => Some("Renomear “{}”"),
+        "rename_invalid" => Some("Um nome não pode ter nenhum destes: \\ / : * ? \" < > |"),
+        "rename_taken" => Some("Já existe algo com esse nome"),
         "folder_delete" => Some("Excluir a pasta"),
         "star_no" => Some("NAO"),
         "star_auto" => Some("COMECA EM"),
@@ -319,12 +359,37 @@ pub(super) fn word(key: &str) -> Option<&'static str> {
         "color_light" => Some("Brilho"),
         "tilt_x" => Some("Horizontal"),
         "tilt_y" => Some("Vertical"),
-        "date_free" => Some("Mover a data"),
+        "clock_split" => Some("Horas e minutos separados"),
+        "w_date" => Some("Data"),
+        "w_text" => Some("Texto"),
+        "text_write" => Some("Escrever o texto"),
+        "text_hint" => Some("Seu texto"),
+        "plain" => Some("Liso"),
+        "duotone" => Some("Degradê de 2 cores"),
+        "color_from" => Some("Primeira cor"),
+        "color_to" => Some("Segunda cor"),
+        "depth_auto" => Some("Automática"),
+        "depth_custom" => Some("Personalizada"),
+        "depth_edit" => Some("Editar profundidade do fundo"),
+        "depth_choose" => Some("Escolher o que fica na frente…"),
+        "brush_front" => Some("Frente"),
+        "brush_back" => Some("Fundo"),
+        "brush_fit" => Some("Ajustar às bordas"),
+        "brush_undo" => Some("Desfazer"),
+        "brush_clear" => Some("Limpar tudo"),
+        "brush_size_less" => Some("Pincel menor"),
+        "brush_size_more" => Some("Pincel maior"),
+        "tools_expand" => Some("Mostrar os nomes"),
+        "brush_hint" => {
+            Some("Pinte o que ficará na frente dos widgets. A roda muda o tamanho do pincel.")
+        }
         "depth_moving" => Some("Precisa de um fundo parado: o seu se move."),
         "depth_missing" => Some("Não há uma imagem de fundo para olhar."),
         "depth_wait" => Some("Procurando a figura do seu fundo…"),
-        "depth_none" => Some("Este fundo não tem uma figura clara. Tente outro."),
-        "depth_apart" => Some("Arraste o relógio sobre a figura para notar."),
+        "depth_none" => {
+            Some("Este fundo não tem uma figura clara. Pinte a sua em “Personalizada”.")
+        }
+        "depth_apart" => Some("Arraste o widget sobre a figura para notar."),
         "huge" => Some("Enorme"),
         "update_now" => Some("Atualizar agora"),
         "update_later" => Some("Mais tarde"),
@@ -341,8 +406,6 @@ pub(super) fn word(key: &str) -> Option<&'static str> {
         "drip_slow" => Some("Lento"),
         "drip_normal" => Some("Normal"),
         "drip_fast" => Some("Rápido"),
-        "drip_clean" => Some("Limpar o gotejamento"),
-        "drip_clean_short" => Some("Limpar"),
         "record" => Some("Disco"),
         "front" => Some("Capa"),
         "list" => Some("Lista"),
@@ -353,6 +416,7 @@ pub(super) fn word(key: &str) -> Option<&'static str> {
         "tokens_today" => Some("tokens hoje"),
         "last_5h" => Some("5 h"),
         "week" => Some("7 dias"),
+        "resets_in" => Some("reinicia em {}"),
         "reading" => Some("Lendo…"),
         "no_claude" => Some("Nenhum registro do Claude Code neste computador"),
         "digital" => Some("Digital"),
@@ -383,10 +447,40 @@ pub(super) fn word(key: &str) -> Option<&'static str> {
         "wall_failed" => Some("Não foi possível aplicar o papel de parede"),
         "wall_engine" => Some("O Wallpaper Engine controla o papel de parede"),
         "cmd_done" => Some("Pronto"),
+        "eye" => Some("Olho"),
+        "mouth" => Some("Boca"),
+        "peaks" => Some("Picos"),
+        "vis_bars" => Some("Barras"),
+        "vis_flow" => Some("Direção"),
+        "vis_grow" => Some("Cresce de"),
+        "vis_sense" => Some("Movimento"),
+        "vis_tone" => Some("Equalizador"),
+        "vis_0" => Some("Automático"),
+        "vis_right" => Some("Da esquerda à direita"),
+        "vis_left" => Some("Da direita à esquerda"),
+        "vis_center" => Some("Do centro aos lados"),
+        "vis_edges" => Some("Dos lados ao centro"),
+        "vis_look" => Some("Aspecto"),
+        "vis_color" => Some("Em cores"),
+        "vis_blend" => Some("Misturar com o fundo"),
+        "vis_none" => Some("Não"),
+        "vis_soft" => Some("Suave"),
+        "vis_strong" => Some("Forte"),
+        "vis_neon" => Some("Neon"),
+        "vis_line" => Some("Traço"),
+        "vis_bottom" => Some("Baixo"),
+        "vis_middle" => Some("Meio"),
+        "vis_top" => Some("Topo"),
+        "vis_low" => Some("Suave"),
+        "vis_normal" => Some("Normal"),
+        "vis_high" => Some("Intenso"),
+        "vis_even" => Some("Equilibrado"),
+        "vis_bass" => Some("Graves"),
+        "vis_voice" => Some("Voz"),
+        "vis_treble" => Some("Agudos"),
         "fluid" => Some("Fluido"),
         "pulse" => Some("Pulso"),
         "visualizer" => Some("Visualizador"),
-        "date" => Some("Data"),
         "seconds" => Some("Segundos"),
         "title" => Some("Título"),
         "artist" => Some("Artista"),
@@ -421,13 +515,27 @@ pub(super) fn word(key: &str) -> Option<&'static str> {
         "open_desktop_folder" => Some("Abrir a pasta Área de Trabalho"),
         "wallpapers" => Some("Mudar papel de parede"),
         "kromashell_settings" => Some("Configurações do KromaShell"),
+        "widgets_overlap" => Some("Permitir sobrepor widgets"),
+        "widget_front" => Some("Trazer para a frente"),
+        "widget_back" => Some("Enviar para trás"),
         "show_icons" => Some("Mostrar ícones da área de trabalho"),
         "nothing_lyrics" => Some("Sem letra para esta música"),
         "lyrics_source" => Some("Fonte da letra"),
         "lyrics_auto" => Some("Automática ({})"),
         "lyrics_by_word" => Some("{} · palavra por palavra"),
         "lyrics_by_line" => Some("{} · linha por linha"),
+        "lyrics_servers" => Some("Servidores onde procurar"),
+        "lyrics_all" => Some("Todos ao mesmo tempo (automático)"),
         "lyrics_again" => Some("Procurar de novo"),
+        "power_confirm_cancel" => Some("Cancelar"),
+        "power_confirm_shutdown_title" => Some("Desligar o computador?"),
+        "power_confirm_shutdown_body" => {
+            Some("Todos os aplicativos serão fechados e o computador será desligado.")
+        }
+        "power_confirm_restart_title" => Some("Reiniciar o computador?"),
+        "power_confirm_restart_body" => {
+            Some("Todos os aplicativos serão fechados e o computador será reiniciado.")
+        }
         _ => None,
     }
 }

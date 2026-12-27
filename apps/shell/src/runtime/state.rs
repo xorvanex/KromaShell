@@ -134,6 +134,50 @@ pub struct ActiveWindow {
 pub struct DesktopApp {
     pub app_id: String,
     pub windows: Vec<isize>,
+    /// Its windows on other monitors when the bar shows only its own.
+    pub elsewhere: Vec<isize>,
+    /// Pinned to the bar: shown even with no window.
+    pub pinned: bool,
+}
+
+impl DesktopApp {
+    #[must_use]
+    pub fn action(&self, desktop: usize) -> crate::actions::Action {
+        let windows = if self.windows.is_empty() {
+            &self.elsewhere
+        } else {
+            &self.windows
+        };
+        if windows.is_empty() {
+            crate::actions::Action::Launch(self.app_id.clone())
+        } else {
+            crate::actions::Action::ActivateApp {
+                desktop,
+                windows: windows.clone(),
+            }
+        }
+    }
+}
+
+fn on_monitor(
+    apps: &[DesktopApp],
+    monitors: &HashMap<isize, isize>,
+    monitor: isize,
+) -> Vec<DesktopApp> {
+    apps.iter()
+        .filter_map(|app| {
+            let (windows, elsewhere): (Vec<isize>, Vec<isize>) = app
+                .windows
+                .iter()
+                .partition(|hwnd| monitors.get(hwnd).is_none_or(|&m| m == monitor));
+            (app.pinned || !windows.is_empty()).then(|| DesktopApp {
+                app_id: app.app_id.clone(),
+                windows,
+                elsewhere,
+                pinned: app.pinned,
+            })
+        })
+        .collect()
 }
 
 /// The keyboard layouts the user can change between.
@@ -220,8 +264,14 @@ pub struct SystemState {
     pub desktops: Desktops,
     /// App ids of the windows on each desktop, in `desktops.list` order.
     pub desktop_apps: Vec<Vec<DesktopApp>>,
+    /// The monitor each app window is on (`HMONITOR`).
+    pub window_monitors: HashMap<isize, isize>,
+    /// Connected monitors and their Windows display numbers.
+    pub monitors: Vec<(isize, u32)>,
     /// The Windows key is held: the bar's apps show their numbers.
     pub app_numbers: bool,
+    /// The only monitor whose bar shows app numbers; `None` means all.
+    pub numbers_on: Option<isize>,
     pub active: Option<ActiveWindow>,
     pub media: Option<Track>,
     /// Apps running in the background with a tray icon, for the bubble.
@@ -241,6 +291,8 @@ pub struct SystemState {
     pub shelf: crate::shelf::Shelf,
     /// The intro or the Game Over, while one fills the screens.
     pub overlay: Option<crate::modules::overlay::Overlay>,
+    /// A shut down or restart waiting for in-shell confirmation.
+    pub confirm_power: Option<crate::modules::confirm::Confirm>,
     /// The Wi-Fi panel.
     pub wifi: WifiView,
     /// The Bluetooth panel.
@@ -253,18 +305,28 @@ pub struct SystemState {
     pub usage: Usage,
     pub user_name: String,
     pub avatar: Option<Arc<IconImage>>,
-    pub logo: Option<Arc<IconImage>>,
+    /// The bar's logo; the generation changes with each new logo.
+    pub logo: Option<(u32, Arc<Logo>)>,
     /// The wallpaper, small and blurred, for frosted panels; the number
     /// changes with each new one (the image cache key).
     pub backdrop: Option<(u32, Arc<IconImage>)>,
     /// The wallpaper at the screen's size, for KromaShell's own desktop; the
     /// number changes with each new one.
     pub wallpaper: Option<(u32, Arc<IconImage>)>,
+    /// The screen being drawn (0 = main).
+    pub screen: u32,
+    /// While a screen with a wallpaper of its own is drawn: whether it moves.
+    pub own_wall: Option<bool>,
     /// The one it took the place of, while it fades in over it.
     pub wallpaper_before: Option<(u32, Arc<IconImage>, Instant)>,
-    /// What stands out in that wallpaper, for the depth clock, with the
-    /// wallpaper's number; none when nothing does.
+    /// What stands out in that wallpaper, for widgets in depth.
     pub subject: Option<(u32, Option<Arc<kromashell_shell::subject::Subject>>)>,
+    /// How the user wants the foreground selected, with wallpaper generation.
+    pub depth_choice: Option<(u32, kromashell_shell::subject::Choice)>,
+    /// Progress of foreground subject detection.
+    pub depth_search: crate::modules::depth::Search,
+    /// Active brush state while painting the depth foreground.
+    pub brush: Option<crate::modules::depth::Brush>,
     /// The playing song's cover as a soft wash of colour, for the music
     /// widgets' backgrounds: the cover's identity and the wash.
     pub ambient: Option<(usize, Arc<IconImage>)>,
@@ -274,8 +336,16 @@ pub struct SystemState {
     /// The sound playing, analysed, while something shows it (an audio
     /// visualizer or the neon frame).
     pub spectrum: kromashell_shell::spectrum::Frame,
+    /// Pointer offset from the desktop being drawn, for eye visualizers.
+    pub gaze: Option<(f32, f32)>,
+    /// Beat state of the musical wallpaper.
+    pub beats: crate::modules::music_wall::Beats,
+    /// Colour panel state of the musical wallpaper while open.
+    pub wall_panel: Option<crate::modules::music_wall::Panel>,
     /// Claude Code's tokens, for the desktop's Claude widget.
     pub claude: Option<kromashell_shell::claude_usage::Usage>,
+    /// Claude Code's plan quota as saved by `--claude-status`.
+    pub claude_quota: Option<kromashell_config::quota::Quota>,
     pub apps: Arc<Vec<App>>,
     pub icons: Icons,
     /// Brightness per HMONITOR, 0–1, for screens that support DDC/CI.
@@ -504,6 +574,22 @@ impl Icons {
     }
 }
 
+/// The bar's logo: a still picture, or the frames of an animated GIF.
+pub struct Logo {
+    pub frames: Vec<IconImage>,
+    pub delays: Vec<u32>,
+    pub start: Instant,
+    /// KromaShell's own logo renders unrounded; custom images apply `bar.logo_rounding`.
+    pub own: bool,
+}
+
+impl Logo {
+    pub fn frame(&self, now: Instant) -> (usize, u32) {
+        let elapsed = now.saturating_duration_since(self.start).as_millis();
+        kromashell_core::anim::frame_at(&self.delays, u64::try_from(elapsed).unwrap_or(u64::MAX))
+    }
+}
+
 /// A stable cache key for an image identified by text.
 pub fn image_key(text: &str) -> u64 {
     use std::hash::{DefaultHasher, Hash, Hasher};
@@ -512,9 +598,90 @@ pub fn image_key(text: &str) -> u64 {
     hasher.finish()
 }
 
+impl SystemState {
+    #[must_use]
+    pub fn bar_apps(
+        &self,
+        config: &kromashell_config::Config,
+        monitor: isize,
+    ) -> Vec<Vec<DesktopApp>> {
+        if !self.bars_differ(config) {
+            return self.desktop_apps.clone();
+        }
+        self.desktop_apps
+            .iter()
+            .map(|apps| on_monitor(apps, &self.window_monitors, monitor))
+            .collect()
+    }
+
+    #[must_use]
+    pub fn bars_differ(&self, config: &kromashell_config::Config) -> bool {
+        config.bar.workspaces.per_monitor && self.monitors.len() > 1
+    }
+
+    #[must_use]
+    pub fn next_monitor(&self, monitor: isize) -> Option<(isize, u32)> {
+        let at = self.monitors.iter().position(|(m, _)| *m == monitor)?;
+        (self.monitors.len() > 1).then(|| self.monitors[(at + 1) % self.monitors.len()])
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_bar_shows_its_monitors_apps() {
+        let app = |id: &str, windows: &[isize], pinned| DesktopApp {
+            app_id: id.into(),
+            windows: windows.to_vec(),
+            pinned,
+            ..Default::default()
+        };
+        let apps = [
+            app("pin", &[], true),
+            app("both", &[1, 2], false),
+            app("second", &[3], false),
+            app("pin-second", &[4], true),
+            app("unknown", &[5], false),
+        ];
+        let monitors = HashMap::from([(1, 10), (2, 20), (3, 20), (4, 20)]);
+        let ids = |list: &[DesktopApp]| -> Vec<String> {
+            list.iter().map(|a| a.app_id.clone()).collect()
+        };
+        let first = on_monitor(&apps, &monitors, 10);
+        assert_eq!(ids(&first), ["pin", "both", "pin-second", "unknown"]);
+        assert_eq!(
+            (&first[1].windows, &first[1].elsewhere),
+            (&vec![1], &vec![2])
+        );
+        assert!(first[2].windows.is_empty());
+        assert_eq!(
+            first[2].action(0),
+            crate::actions::Action::ActivateApp {
+                desktop: 0,
+                windows: vec![4]
+            }
+        );
+        let second = on_monitor(&apps, &monitors, 20);
+        assert_eq!(
+            ids(&second),
+            ["pin", "both", "second", "pin-second", "unknown"]
+        );
+    }
+
+    #[test]
+    fn the_next_monitor_goes_around() {
+        let mut state = SystemState {
+            monitors: vec![(10, 1)],
+            ..Default::default()
+        };
+        assert_eq!(state.next_monitor(10), None);
+        state.monitors.push((20, 2));
+        assert_eq!(state.next_monitor(10), Some((20, 2)));
+        assert_eq!(state.next_monitor(20), Some((10, 1)));
+        assert_eq!(state.next_monitor(99), None);
+    }
 
     #[test]
     fn keyboards_step_around_and_match_other_countries() {

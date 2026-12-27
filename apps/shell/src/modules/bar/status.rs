@@ -18,11 +18,12 @@ enum Status {
 }
 
 fn statuses(ui: &Ui) -> Vec<Status> {
-    ui.config
-        .bar
-        .status_icons
+    let osd = &ui.config.osd;
+    let force_audio = osd.enabled && osd.enable_mixer && osd.volume_icon_opens_mixer;
+    let icons = &ui.config.bar.status_icons;
+    let mut shown: Vec<Status> = icons
         .iter()
-        .filter(|e| e.enabled)
+        .filter(|e| e.enabled || (force_audio && e.id == "audio"))
         .filter_map(|e| {
             Some(match e.id.as_str() {
                 "lockStatus" if ui.state.caps_lock || ui.state.num_lock => Status::Lock,
@@ -35,11 +36,22 @@ fn statuses(ui: &Ui) -> Vec<Status> {
                 _ => return None,
             })
         })
-        .collect()
+        .collect();
+    if force_audio
+        && !icons.iter().any(|e| e.id == "audio")
+        && !shown.iter().any(|s| matches!(s, Status::Audio))
+    {
+        let at = shown
+            .iter()
+            .position(|s| matches!(s, Status::Lock))
+            .map_or(0, |i| i + 1);
+        shown.insert(at, Status::Audio);
+    }
+    shown
 }
 
 /// Height of one status row; the battery capsule is taller.
-fn status_row(t: &crate::tokens::Tokens, status: Status, along: Along) -> f32 {
+fn status_row(t: &crate::tokens::Tokens, status: Status, along: Along, keyboard_w: f32) -> f32 {
     match (status, along) {
         // Standing: the capsule with the percentage under it.
         (Status::Battery, Along::Vertical) => {
@@ -49,18 +61,39 @@ fn status_row(t: &crate::tokens::Tokens, status: Status, along: Along) -> f32 {
         (Status::Battery, Along::Horizontal) => {
             t.icon.small * 1.1 + 3.0 + t.spacing.extra_small * 2.0 + t.font.small * 1.7
         }
+        (Status::KbLayout, Along::Horizontal) => {
+            t.icon.small.max(keyboard_w + t.padding.small) + t.spacing.small
+        }
         _ => t.icon.small + t.spacing.small,
     }
 }
 
-pub(super) fn status_height(ui: &Ui, along: Along) -> f32 {
+fn keyboard_style(t: &crate::tokens::Tokens, code: &str) -> TextStyle {
+    let size = if code.len() > 2 {
+        t.font.small * 0.95
+    } else {
+        t.font.smaller
+    };
+    TextStyle::new(size).weight(700.0).center()
+}
+
+pub(super) fn keyboard_width(ui: &mut Ui) -> f32 {
+    let code = ui.state.keyboard.code().unwrap_or_default();
+    let (w, _) = ui.p.measure(code, keyboard_style(ui.t, code));
+    w
+}
+
+pub(super) fn status_height(ui: &Ui, along: Along, keyboard_w: f32) -> f32 {
     let t = ui.t;
     let shown = statuses(ui);
     // With nothing to show, the group takes no place.
     if shown.is_empty() {
         return 0.0;
     }
-    let rows: f32 = shown.iter().map(|&s| status_row(t, s, along)).sum();
+    let rows: f32 = shown
+        .iter()
+        .map(|&s| status_row(t, s, along, keyboard_w))
+        .sum();
     rows.max(t.icon.small) + t.padding.medium * 2.0
 }
 
@@ -222,14 +255,20 @@ fn battery_capsule(ui: &mut Ui, area: Rect, percent: u8, charging: bool, along: 
     );
 }
 
-pub(super) fn status_icons(ui: &mut Ui, rect: Rect, state: &mut BarState, along: Along) {
+pub(super) fn status_icons(
+    ui: &mut Ui,
+    rect: Rect,
+    state: &mut BarState,
+    along: Along,
+    keyboard_w: f32,
+) {
     let t = *ui.t;
     let pal = *ui.pal;
     let (a, _) = accents(ui);
     ui.p.rect(rect, t.full, ui.layer);
     let mut pos = along.span(rect).0 + t.padding.medium;
     for status in statuses(ui) {
-        let len = status_row(&t, status, along);
+        let len = status_row(&t, status, along, keyboard_w);
         let (cell, cx, cy) = match along {
             Along::Vertical => (
                 Rect::new(rect.x, pos, rect.w, len),
@@ -252,7 +291,13 @@ pub(super) fn status_icons(ui: &mut Ui, rect: Rect, state: &mut BarState, along:
                     .volume
                     .map_or((0.0, true), |v| (f32::from(v.percent) / 100.0, v.muted));
                 ui.p.icon(volume_icon(percent, muted), cx, cy, t.icon.small, 1.0, a);
-                ui.click(cell, Action::ToggleMute);
+                let osd = &ui.config.osd;
+                let action = if osd.enabled && osd.enable_mixer && osd.volume_icon_opens_mixer {
+                    Action::OpenVolumeMixer
+                } else {
+                    Action::ToggleMute
+                };
+                ui.click(cell, action);
             }
             Status::Microphone => {
                 ui.p.icon(icons::MIC, cx, cy, t.icon.small, 1.0, a);
@@ -260,14 +305,13 @@ pub(super) fn status_icons(ui: &mut Ui, rect: Rect, state: &mut BarState, along:
             }
             Status::KbLayout => {
                 let code = ui.state.keyboard.code().unwrap_or_default();
-                // Three letters fit the same place as two.
-                let size = if code.len() > 2 {
-                    t.font.small * 0.95
-                } else {
-                    t.font.smaller
+                let slot = match along {
+                    Along::Vertical => cell,
+                    Along::Horizontal => {
+                        Rect::new(cell.x, cell.y, cell.w - t.spacing.small, cell.h)
+                    }
                 };
-                let style = TextStyle::new(size).weight(700.0).center();
-                ui.p.text(code, cell, style, a);
+                ui.p.text(code, slot, keyboard_style(&t, code), a);
                 // The languages come out beside it.
                 state.keyboard = Some(cell);
                 ui.click(cell, Action::ToggleKeyboard);
@@ -304,32 +348,8 @@ pub(super) fn status_icons(ui: &mut Ui, rect: Rect, state: &mut BarState, along:
     }
 }
 
-/// Seconds since the first frame, for the ring's light.
-pub(crate) fn avatar_time() -> f32 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    START
-        .get_or_init(std::time::Instant::now)
-        .elapsed()
-        .as_secs_f32()
-}
-
-/// Seconds from one heartbeat to the next.
-pub(crate) const HEARTBEAT: f32 = 3.5;
-/// When, in each heartbeat, the beats and the ripple are over.
-pub(crate) const HEARTBEAT_STILL: f32 = 0.85;
-
-/// A heartbeat: two quick beats ("lub-dub"), then rest. 0 at rest, about
-/// 1 at the top of the first beat.
-pub fn heartbeat() -> f32 {
-    let phase = avatar_time() % HEARTBEAT;
-    let beat = |at: f32, width: f32| (-((phase - at) / width).powi(2)).exp();
-    beat(0.12, 0.07) + 0.6 * beat(0.36, 0.07)
-}
-
-/// The user's picture in a gradient ring that beats like a heart: the
-/// ring and the picture swell a little with each beat, the glow brightens,
-/// and a ripple leaves the ring on the strong beat.
-pub fn pulsing_avatar(
+/// The user's picture in a gradient ring, brighter under the pointer.
+pub fn avatar(
     ui: &mut Ui,
     shape: Rect,
     picture: &kromashell_shell::icons::IconImage,
@@ -337,42 +357,23 @@ pub fn pulsing_avatar(
     hovered: bool,
 ) {
     let side = shape.w;
-    let (cx, cy) = shape.center();
-    let beat = heartbeat();
-    // The ripple of the strong beat, growing out of the ring and fading.
-    let phase = avatar_time() % HEARTBEAT;
-    let ripple = ((phase - 0.1) / 0.6).clamp(0.0, 1.0);
-    if ripple > 0.0 && ripple < 1.0 {
-        ui.p.arc(
-            cx,
-            cy,
-            side / 2.0 + side * 0.16 * ripple,
-            0.0,
-            std::f32::consts::TAU,
-            1.6 * (1.0 - ripple) + 0.4,
-            a.with_alpha(0.55 * (1.0 - ripple)),
-        );
-    }
     ui.p.glow(
         shape,
         side / 2.0,
-        a.with_alpha(if hovered { 0.75 } else { 0.2 + 0.45 * beat }),
-        if hovered { 12.0 } else { 5.0 + 5.0 * beat },
+        a.with_alpha(if hovered { 0.75 } else { 0.2 }),
+        if hovered { 12.0 } else { 5.0 },
     );
-    let scale = 1.0 + 0.06 * beat;
-    ui.p.scaled(scale, cx, cy, |p| {
-        p.rect_gradient(shape, side / 2.0, a, b);
-        let inner = shape.inset((side * 0.07).max(2.0));
-        p.image(
-            crate::state::image_key("avatar"),
-            picture,
-            inner,
-            inner.w / 2.0,
-        );
-    });
+    ui.p.rect_gradient(shape, side / 2.0, a, b);
+    let inner = shape.inset((side * 0.07).max(2.0));
+    ui.p.image(
+        crate::state::image_key("avatar"),
+        picture,
+        inner,
+        inner.w / 2.0,
+    );
 }
 
-/// The power button: the user's picture in a ring that beats, or, without
+/// The power button: the user's picture in a ring, or, without
 /// one, a dark well with the power symbol drawn in. The pointer over it
 /// opens the control centre beside it; a click keeps it open.
 pub fn power_button(ui: &mut Ui, rect: Rect) {
@@ -384,7 +385,7 @@ pub fn power_button(ui: &mut Ui, rect: Rect) {
     let shape = rect.centered(side, side);
     let (cx, cy) = shape.center();
     if let Some(picture) = ui.state.avatar.clone() {
-        pulsing_avatar(ui, shape, &picture, (a, b), hovered);
+        avatar(ui, shape, &picture, (a, b), hovered);
         return;
     }
     // A gradient ring around a dark well; under the pointer the well turns
@@ -415,4 +416,28 @@ pub fn power_button(ui: &mut Ui, rect: Rect) {
         stroke / 2.0,
         ink2,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wide_keyboard_code_widens_its_cell_only_on_a_horizontal_bar() {
+        let t = crate::tokens::Tokens::new(&kromashell_config::Config::default());
+        let icon_cell = t.icon.small + t.spacing.small;
+        let wide = t.icon.small * 2.0;
+        assert_eq!(
+            status_row(&t, Status::KbLayout, Along::Horizontal, 0.0),
+            icon_cell
+        );
+        assert_eq!(
+            status_row(&t, Status::KbLayout, Along::Horizontal, wide),
+            wide + t.padding.small + t.spacing.small
+        );
+        assert_eq!(
+            status_row(&t, Status::KbLayout, Along::Vertical, wide),
+            icon_cell
+        );
+    }
 }

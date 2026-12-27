@@ -4,6 +4,7 @@
 mod cache;
 mod effects;
 mod images;
+mod layers;
 mod shapes;
 mod text;
 
@@ -19,9 +20,9 @@ use windows::{
         Foundation::RECT,
         Graphics::Direct2D::{
             Common::{D2D_RECT_F, D2D1_COLOR_F},
-            D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_CAP_STYLE_ROUND, D2D1_ROUNDED_RECT,
-            D2D1_STROKE_STYLE_PROPERTIES1, ID2D1Bitmap1, ID2D1Image, ID2D1SolidColorBrush,
-            ID2D1StrokeStyle,
+            D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND,
+            D2D1_ROUNDED_RECT, D2D1_STROKE_STYLE_PROPERTIES1, ID2D1Bitmap1, ID2D1Image,
+            ID2D1SolidColorBrush, ID2D1StrokeStyle,
         },
     },
     core::Interface,
@@ -32,6 +33,7 @@ use super::{Gpu, Liquid};
 
 pub use cache::{Cache, forget_image, with_cache};
 pub use effects::turned_point;
+pub use layers::Layer;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Align {
@@ -266,6 +268,7 @@ impl<'a> Painter<'a> {
                             startCap: D2D1_CAP_STYLE_ROUND,
                             endCap: D2D1_CAP_STYLE_ROUND,
                             dashCap: D2D1_CAP_STYLE_ROUND,
+                            lineJoin: D2D1_LINE_JOIN_ROUND,
                             ..Default::default()
                         },
                         None,

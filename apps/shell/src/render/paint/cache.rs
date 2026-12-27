@@ -9,18 +9,22 @@ use kromashell_shell::icons::IconImage;
 use windows::Win32::Graphics::{
     Direct2D::{
         Common::{D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT},
-        D2D1_BITMAP_OPTIONS_NONE, D2D1_BITMAP_PROPERTIES1, ID2D1Bitmap1, ID2D1Geometry,
-        ID2D1GradientStopCollection1, ID2D1SolidColorBrush, ID2D1StrokeStyle,
+        D2D1_BITMAP_OPTIONS_NONE, D2D1_BITMAP_PROPERTIES1, ID2D1Bitmap1, ID2D1Effect,
+        ID2D1Geometry, ID2D1GradientStopCollection1, ID2D1SolidColorBrush, ID2D1StrokeStyle,
     },
     DirectWrite::{IDWriteTextFormat, IDWriteTextLayout},
     Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
 };
 use windows_numerics::Matrix3x2;
 
-use super::{FormatKey, Keep, Painter, d2d_rect, hashed};
+use super::{FormatKey, Keep, Painter, d2d_rect, hashed, layers::Glow};
 
 /// Caches kept across frames.
 pub struct Cache {
+    /// The light around neon lines, and the frame each was last used in.
+    pub(super) glows: Vec<(Glow, u64)>,
+    /// The effects that put a drawing in the wallpaper's light.
+    pub(super) lights: Option<(ID2D1Effect, ID2D1Effect)>,
     pub sans: String,
     pub mono: String,
     pub(super) formats: HashMap<FormatKey, IDWriteTextFormat>,
@@ -66,6 +70,8 @@ impl Default for Cache {
             image_order: VecDeque::new(),
             image_bytes: 0,
             tilt_pool: Vec::new(),
+            glows: Vec::new(),
+            lights: None,
             frame: 0,
             ramps: HashMap::new(),
             brush: None,
@@ -89,12 +95,15 @@ impl Cache {
         self.kept.clear();
         self.ramps.clear();
         self.tilt_pool.clear();
+        self.glows.clear();
+        self.lights = None;
     }
 
     /// A new frame: what has not been drawn for a while goes.
     pub(super) fn next_frame(&mut self) {
         self.frame += 1;
         let now = self.frame;
+        self.glows.retain(|(_, used)| now - used < 600);
         if self.layouts.len() > LAYOUTS_KEPT {
             self.layouts
                 .retain(|_, (_, used)| now - *used < LAYOUT_FRAMES);

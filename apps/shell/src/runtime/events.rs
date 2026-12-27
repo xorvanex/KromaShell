@@ -54,6 +54,9 @@ pub enum Event {
     Timer(usize),
     /// The Windows key was tapped on its own.
     SuperTap,
+    /// Win+digit, if the settings say so: go to this desktop (0-based) while
+    /// the Windows key is still held.
+    Hop(usize),
     /// Ctrl+Win+digit: switch to this workspace (0-based).
     Workspace(usize),
     /// Win+digit: the bar's app with that place (0-based); with Shift,
@@ -75,9 +78,23 @@ pub enum Event {
     PointerMoved,
     /// Files dragged from another program are over the dashboard, or left.
     FilesOver(bool),
-    /// Files were let go on the dashboard.
-    FilesDropped(Vec<std::path::PathBuf>),
+    /// Files, a picture or text were let go on the dashboard.
+    FilesDropped(crate::draft::Taken),
+    /// Something dragged from another program is over a desktop window, at a
+    /// point of it (its pixels); `None`: it left.
+    DeskDragged {
+        hwnd: isize,
+        at: Option<(i32, i32)>,
+    },
+    /// It was let go there, and Windows takes it to the Desktop folder.
+    DeskDropped {
+        hwnd: isize,
+        at: (i32, i32),
+        files: Vec<std::path::PathBuf>,
+    },
     WindowsChanged,
+    /// The order of the windows on the screen changed.
+    Reordered,
     TaskbarCreated,
     /// Time to see whether the graphics card is still there.
     CheckGpu,
@@ -98,7 +115,11 @@ pub fn push(event: Event) {
         {
             q.pop_back();
         }
-        if matches!(event, Event::WindowsChanged | Event::Foreground) && q.contains(&event) {
+        if matches!(
+            event,
+            Event::WindowsChanged | Event::Foreground | Event::Reordered
+        ) && q.contains(&event)
+        {
             return;
         }
         q.push_back(event);

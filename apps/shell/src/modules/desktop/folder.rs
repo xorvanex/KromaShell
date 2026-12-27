@@ -1,6 +1,6 @@
 //! The gallery of an app group from the bar (Games, Office…): its apps as
 //! large icons on soft tiles with their names, opened beside the group's
-//! tile.
+//! tile. The apps the bar has no room for come out as a second, thin bar.
 
 use kromashell_core::geom::Rect;
 
@@ -8,7 +8,7 @@ use crate::{
     actions::Action,
     icons,
     render::paint::TextStyle,
-    state::image_key,
+    state::{DesktopApp, image_key},
     strings::word,
     ui::{Ctx, Ui},
 };
@@ -28,15 +28,11 @@ fn columns(apps: usize) -> usize {
 
 /// An app's place in the grid: its tile and the name under it.
 fn cell(ctx: &Ctx) -> (f32, f32) {
-    let tile = tile_side(ctx);
+    let tile = ctx.t.folder_tile;
     (
         (tile * 1.65).round(),
         (tile + label_height(ctx) + ctx.t.spacing.small).round(),
     )
-}
-
-fn tile_side(ctx: &Ctx) -> f32 {
-    (ctx.t.bar_inner * 1.5).round()
 }
 
 fn label_height(ctx: &Ctx) -> f32 {
@@ -102,7 +98,7 @@ pub fn draw(ui: &mut Ui, rect: Rect, folder: Option<&kromashell_config::BarFolde
     let ctx = ui.ctx();
     let header_h = header_height(&ctx);
     let (cw, ch) = cell(&ctx);
-    let side = tile_side(&ctx);
+    let side = ctx.t.folder_tile;
     let label_h = label_height(&ctx);
     let radius = side * 0.28;
     let area = rect.inset(t.padding.medium);
@@ -170,9 +166,97 @@ pub fn draw(ui: &mut Ui, rect: Rect, folder: Option<&kromashell_config::BarFolde
     }
 }
 
+/// The second bar's size for `apps` apps: a single line along the bar,
+/// beside it. Its tiles are the bar's, smaller only when so many would not
+/// fit in `room`. `upright`: the bar is on the left or the right.
+pub fn strip_size(ctx: &Ctx, apps: usize, room: f32, upright: bool) -> (f32, f32) {
+    let pad = ctx.t.padding.small * 2.0;
+    let (side, gap) = (ctx.t.bar_tile, ctx.t.spacing.extra_small);
+    let apps = apps.max(1) as f32;
+    let line = apps * (side + gap) - gap;
+    let fit = ((room - pad) / line).clamp(0.1, 1.0);
+    let (long, thick) = (line * fit + pad, side * fit + pad);
+    if upright {
+        (thick, long)
+    } else {
+        (long, thick)
+    }
+}
+
+/// The apps the bar has no room for, each with its desktop: a second bar of
+/// the same tiles beside the first, one after another the way that one goes.
+pub fn draw_more(ui: &mut Ui, rect: Rect, apps: &[(usize, DesktopApp)], upright: bool) {
+    let pal = *ui.pal;
+    let area = rect.inset(ui.t.padding.small);
+    // Upright, the first is at the top and the rest go down.
+    let (long, side) = if upright {
+        (area.h, area.w)
+    } else {
+        (area.w, area.h)
+    };
+    let step = (long - side) / (apps.len().max(2) - 1) as f32;
+    let front = ui.state.active.as_ref().map(|w| w.hwnd);
+    let current = ui.state.desktops.current;
+    for (k, (desktop, app)) in apps.iter().enumerate() {
+        let along = k as f32 * step;
+        let (dx, dy) = if upright { (0.0, along) } else { (along, 0.0) };
+        let tile = Rect::new(area.x + dx, area.y + dy, side, side);
+        let radius = side * 0.24;
+        let open = !app.windows.is_empty();
+        if front.is_some_and(|hwnd| app.windows.contains(&hwnd)) {
+            ui.p.rect(tile, radius, pal.primary.with_alpha(0.22));
+            ui.p.outline(tile, radius, 1.5, pal.primary.with_alpha(0.8));
+        } else if open {
+            ui.p.rect(tile, radius, pal.on_surface.with_alpha(0.07));
+        }
+        let over = ui.button(tile, radius, pal.on_surface, app.action(*desktop));
+        // As in the bar: pins that are not open, and other desktops.
+        let opacity = match (open, *desktop == current) {
+            _ if over => 1.0,
+            (true, true) => 1.0,
+            (false, _) => 0.65,
+            (true, false) => 0.5,
+        };
+        if let Some(image) = ui.state.icons.get(&app.app_id) {
+            let icon = tile.inset(side * if over { 0.06 } else { 0.1 });
+            ui.p.faded(opacity, |p| {
+                p.image_fit(image_key(&app.app_id), &image, icon);
+            });
+        } else {
+            let (x, y) = tile.center();
+            ui.p.circle(x, y, side / 6.0, pal.outline);
+        }
+        if app.windows.len() > 1 {
+            crate::modules::bar::windows_badge(ui, tile, app.windows.len());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_second_bar_is_always_a_single_line_that_fits() {
+        let config = kromashell_config::Config::default();
+        let tokens = crate::tokens::Tokens::for_scale(&config, 1.0);
+        let state = crate::state::SystemState::default();
+        let ctx = Ctx {
+            t: &tokens,
+            config: &config,
+            state: &state,
+        };
+        let one = strip_size(&ctx, 1, 900.0, true);
+        for apps in 1..80 {
+            let (w, h) = strip_size(&ctx, apps, 900.0, true);
+            // Never wider than one app, nor past the room.
+            assert!(w <= one.0 && h <= 900.01, "{apps}: {w}x{h}");
+            assert_eq!(strip_size(&ctx, apps, 900.0, false), (h, w));
+        }
+        // Down, at full size, while there is room.
+        let (w, h) = strip_size(&ctx, 5, 900.0, true);
+        assert!(w == one.0 && h > w * 3.0, "{w}x{h}");
+    }
 
     #[test]
     fn the_grid_stays_compact() {

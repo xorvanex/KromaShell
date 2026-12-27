@@ -20,16 +20,8 @@ impl Screen {
         };
         self.layout(&ctx, launcher_state, now);
         let fresh = self.dirty;
-        // Nothing but the picture on the bar, with nothing under it that is
-        // drawn with it (glass, the island).
-        let beat = self
-            .bar_state
-            .power
-            .filter(|_| self.beat && !fresh && !self.tick && !config.bar.centered)
-            .filter(|_| crate::ui::glass(config, palette).is_none());
         self.dirty = false;
         self.tick = false;
-        self.beat = false;
         // Files can be let go anywhere on the open dashboard.
         let zone = self.placements.dashboard.clip.scale(self.scale);
         let (left, top) = (self.rect.left, self.rect.top);
@@ -46,7 +38,11 @@ impl Screen {
         );
 
         let fs = self.fullscreen.value(now);
-        if self.is_fullscreen && fs >= 0.999 && !self.animating(now) {
+        let power_confirm = state.confirm_power.is_some();
+        // What shows over a full-screen app too: the power confirmation, and
+        // the sliders while the volume or the brightness changes.
+        let over = power_confirm || self.osd.wanted;
+        if self.is_fullscreen && fs >= 0.999 && !self.animating(now) && !over {
             if !self.hidden {
                 // SAFETY: Hides our own window so the full-screen app can be
                 // presented directly.
@@ -56,6 +52,22 @@ impl Screen {
                 self.hidden = true;
             }
             return Ok(());
+        }
+        if over && self.hidden {
+            // SAFETY: Shows our own window again without focusing it, over
+            // an app that went topmost after it.
+            unsafe {
+                let _ = SetWindowPos(
+                    self.hwnd,
+                    Some(HWND_TOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+                );
+            }
+            self.hidden = false;
         }
 
         let transparency = &config.appearance.transparency;
@@ -74,18 +86,7 @@ impl Screen {
             look.wallpaper =
                 gpu.wallpaper_picture(&state.wallpaper, self.surface.width, self.surface.height);
         }
-        let layer = if glass.is_some() {
-            palette.surface_container_high
-        } else if state.backdrop.is_some() {
-            // Cards over the glass let it through.
-            palette.surface_container_highest.fade(0.45)
-        } else if transparency.enabled {
-            palette
-                .surface_container
-                .fade(transparency.layers.max(surface_alpha * 0.6))
-        } else {
-            palette.surface_container
-        };
+        let layer = card_layer(config, palette, state.backdrop.is_some(), glass.is_some());
         let s = self.scale;
         let physical = Scene {
             screen: self.scene.screen.scale(s),
@@ -149,33 +150,12 @@ impl Screen {
         if let Some(light) = crate::modules::neon::light(config, state, now)
             && self.scene.inner.w > 0.0
         {
-            blob_scene.neon = light.colour;
+            // It goes with the frame, which a full-screen app has none of.
+            blob_scene.neon = light.colour.fade(1.0 - fs);
             blob_scene.neon_width = (light.width * s).max(1.0);
             blob_scene.neon_reach = light.reach * s;
         }
-        let mut parts = self.music_parts(config, state, &blob_scene, now);
-        // It and the room around it, where its light and its ripple go, in
-        // whole pixels.
-        let beat = beat.filter(|_| !parts.is_empty()).map(|rect| {
-            let reach = rect
-                .inset(-(self.bar_state.power_room - 1.0).clamp(0.0, 14.0))
-                .scale(s);
-            let (wide, tall) = (self.surface.width as i32, self.surface.height as i32);
-            let part = RECT {
-                left: (reach.x.floor() as i32).clamp(0, wide),
-                top: (reach.y.floor() as i32).clamp(0, tall),
-                right: (reach.right().ceil() as i32).clamp(0, wide),
-                bottom: (reach.bottom().ceil() as i32).clamp(0, tall),
-            };
-            parts = vec![part];
-            let clip = Rect::new(
-                part.left as f32 / s,
-                part.top as f32 / s,
-                (part.right - part.left) as f32 / s,
-                (part.bottom - part.top) as f32 / s,
-            );
-            (rect, clip)
-        });
+        let parts = self.music_parts(config, state, &blob_scene, now);
         let in_parts = self.surface.in_parts(fresh, &parts);
         let placements = self.placements;
         // The main monitor sits at the virtual screen's origin.
@@ -183,12 +163,15 @@ impl Screen {
         // The area inside the frame, in logical pixels.
         let scene_inner = self.scene.inner;
         let dash_tokens = Tokens::for_dashboard(config, self.scale);
+        let bar_tokens = Tokens::for_bar(config, self.scale);
         let pointer = self.pointer;
         let pressed = self.pressed.is_some() || self.drag.is_some();
         let mut hits = Vec::new();
         let bar_state = &mut self.bar_state;
         let dash_state = &self.dash_state;
         let monitor = self.monitor;
+        let show_bar = self.show_bar;
+        let is_primary = self.primary;
         let mixer_open = self.mixer.wanted;
         let window_app = self.window_app.clone();
         let open_folder = bar_state
@@ -216,12 +199,6 @@ impl Screen {
                 now,
                 layer,
             };
-            if let Some((rect, clip)) = beat.filter(|_| in_parts) {
-                ui.p.clip(clip);
-                bar::power_button(&mut ui, rect);
-                ui.p.unclip();
-                return;
-            }
             let (w, h) = placements.size;
             let bar_rect = match config.bar.side {
                 Side::Left => Rect::new(0.0, 0.0, placements.bar_width, h),
@@ -229,11 +206,11 @@ impl Screen {
                 Side::Top => Rect::new(0.0, 0.0, w, placements.bar_width),
                 Side::Bottom => Rect::new(0.0, h - placements.bar_width, w, placements.bar_width),
             };
-            if placements.bar_width > config.border.thickness + 1.0 {
+            if show_bar && placements.bar_width > config.border.thickness + 1.0 {
                 let full = bar::width(
-                    tokens.bar_inner,
+                    bar_tokens.bar_inner,
                     config.border.thickness,
-                    tokens.padding.small,
+                    bar_tokens.padding.small,
                 );
                 let reveal = ((placements.bar_width - config.border.thickness)
                     / (full - config.border.thickness).max(1.0))
@@ -247,12 +224,24 @@ impl Screen {
                 };
                 let before = ui.p.opacity;
                 ui.p.opacity = before * reveal;
-                bar::draw(&mut ui, full_rect, bar_state, monitor);
+                let mut bar_ui = Ui {
+                    p: &mut *ui.p,
+                    pal: ui.pal,
+                    t: &bar_tokens,
+                    config: ui.config,
+                    state: ui.state,
+                    hits: &mut *ui.hits,
+                    pointer: ui.pointer,
+                    pressed: ui.pressed,
+                    now: ui.now,
+                    layer: ui.layer,
+                };
+                bar::draw(&mut bar_ui, full_rect, bar_state, monitor);
                 ui.p.opacity = before;
                 ui.p.unclip();
             }
             // An app held over the bar: the bar lights up where it lands.
-            if drop_hint == Some(BarDrop::Pins) {
+            if show_bar && drop_hint == Some(BarDrop::Pins) {
                 let lit = bar_rect.inset(3.0);
                 let radius = lit.w.min(lit.h) / 2.0;
                 ui.p.glow(lit, radius, palette.primary.with_alpha(0.55), 14.0);
@@ -300,10 +289,19 @@ impl Screen {
             );
             let window_app = window_app.as_ref().map(|(_, app)| app);
             drawer(&mut ui, &placements.windows, |ui, r| {
-                window_list::draw(ui, r, window_app);
+                window_list::draw(ui, r, window_app, monitor);
             });
             drawer(&mut ui, &placements.folder, |ui, r| {
-                crate::modules::folder::draw(ui, r, open_folder.as_ref());
+                if bar_state.folder_open == Some(bar::MORE) {
+                    crate::modules::folder::draw_more(
+                        ui,
+                        r,
+                        &bar_state.hidden,
+                        matches!(config.bar.side, Side::Left | Side::Right),
+                    );
+                } else {
+                    crate::modules::folder::draw(ui, r, open_folder.as_ref());
+                }
             });
             // Held over a folder: its tile and its gallery light up.
             if let Some(BarDrop::Folder(k)) = drop_hint {
@@ -352,11 +350,21 @@ impl Screen {
                 let (w, h) = placements.size;
                 crate::modules::overlay::draw(&mut ui, Rect::new(0.0, 0.0, w, h), overlay, now);
             }
+            // The shut down / restart confirmation, over everything and with
+            // the last hits, so it answers before the UI behind it. Every
+            // screen dims; only the main screen shows the card with buttons.
+            if let Some(confirm) = state.confirm_power {
+                let (w, h) = placements.size;
+                crate::modules::confirm::draw(
+                    &mut ui,
+                    Rect::new(0.0, 0.0, w, h),
+                    confirm,
+                    now,
+                    is_primary,
+                );
+            }
         })?;
-        // Of the heart alone, the rest is where it was.
-        if beat.is_none() || !in_parts {
-            self.hits = hits;
-        }
+        self.hits = hits;
         Ok(())
     }
 
@@ -378,6 +386,7 @@ impl Screen {
             || self.desk_ghost.is_some()
             || self.launch_drag.is_some()
             || state.overlay.is_some()
+            || state.confirm_power.is_some()
             || state.notice.is_some()
             || state.timer_done.is_some()
             || state
@@ -446,7 +455,10 @@ impl Screen {
         let Some(panel) = panel.filter(|_| liquid && !self.is_fullscreen) else {
             self.behind = None;
             self.looked = false;
-            self.see_live = None;
+            // The sliders over a full-screen app: it moves, so no picture.
+            self.see_live = panel
+                .filter(|_| liquid)
+                .and_then(|_| crate::ui::live_veil(true, RECT::default()));
             return;
         };
         if !self.looked {

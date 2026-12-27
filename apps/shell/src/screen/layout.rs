@@ -6,14 +6,21 @@ impl Screen {
         let t = ctx.t;
         let (w, h) = self.logical_size();
         let fs = self.fullscreen.value(now).clamp(0.0, 1.0);
-        let border = config.border.thickness * (1.0 - fs);
-        let full_bar = bar::width(t.bar_inner, config.border.thickness, t.padding.small);
-        let bar_target = if config.bar.persistent || self.bar_hovered {
+        let whole = |depth: f32| edge_px(depth, self.scale) as f32 / self.scale;
+        let border = whole(config.border.thickness * (1.0 - fs));
+        if !self.show_bar {
+            // No bar on this monitor: the hole closes to the frame alone
+            // and none of the bar's old hit areas outlive it.
+            self.bar_hovered = false;
+            self.bar_state.clear();
+        }
+        let full_bar = bar::width_for(config, self.scale);
+        let bar_target = if self.show_bar && (config.bar.persistent || self.bar_hovered) {
             full_bar
         } else {
             config.border.thickness
         } * (1.0 - fs);
-        if self.bar_width.target() < 0.0 {
+        if self.bar_width.target() < 0.0 || !self.show_bar {
             self.bar_width.snap(bar_target);
         } else {
             let curve = if bar_target > self.bar_width.target() {
@@ -24,33 +31,8 @@ impl Screen {
             self.bar_width
                 .set(bar_target, curve, config.appearance.anim(), now);
         }
-        let bar_w = self.bar_width.value(now).max(border);
-        let inner = match config.bar.side {
-            Side::Left => Rect::new(
-                bar_w,
-                border,
-                (w - bar_w - border).max(0.0),
-                (h - border * 2.0).max(0.0),
-            ),
-            Side::Right => Rect::new(
-                border,
-                border,
-                (w - bar_w - border).max(0.0),
-                (h - border * 2.0).max(0.0),
-            ),
-            Side::Top => Rect::new(
-                border,
-                bar_w,
-                (w - border * 2.0).max(0.0),
-                (h - bar_w - border).max(0.0),
-            ),
-            Side::Bottom => Rect::new(
-                border,
-                border,
-                (w - border * 2.0).max(0.0),
-                (h - bar_w - border).max(0.0),
-            ),
-        };
+        let bar_w = whole(self.bar_width.value(now)).max(border);
+        let inner = hole(w, h, config.bar.side, bar_w, border);
         let radius = t.rounding.extra_large;
         let k = config.border.smoothing;
         let bar_edge = Edge::from(config.bar.side);
@@ -171,6 +153,58 @@ impl Screen {
             radius,
             k,
         );
+        // At the bar's far end, clear of the frame's corner.
+        let update_place = {
+            let (uw, uh) = update::size(ctx);
+            let along = match bar_edge {
+                Edge::Left | Edge::Right => inner.bottom() - radius - uh / 2.0,
+                Edge::Top | Edge::Bottom => inner.right() - radius - uw / 2.0,
+            };
+            let progress = self.update.progress(now);
+            place(inner, bar_edge, along, uw, uh, progress, radius, k)
+        };
+        // An app folder's gallery, or the second bar.
+        let (folder_place, strip_open) = {
+            let open = self.bar_state.folder_open;
+            let anchor = open
+                .and_then(|k| self.bar_state.folder_tiles.iter().find(|(_, n)| *n == k))
+                .map_or(center_along, |(r, _)| along_of(*r));
+            let progress = self.folder.progress(now);
+            if open == Some(bar::MORE) {
+                let upright = matches!(bar_edge, Edge::Left | Edge::Right);
+                let span = |r: Rect| {
+                    if upright {
+                        (r.y, r.bottom())
+                    } else {
+                        (r.x, r.right())
+                    }
+                };
+                let (start, mut end) = span(inner.inset(radius));
+                let taken = update_place.blob.map(|_| span(update_place.content));
+                if let Some((from, _)) = taken {
+                    end = end.min(from - k);
+                }
+                let apps = self.bar_state.hidden.len();
+                let room = (end - start).max(0.0);
+                let (fw, fh) = crate::modules::folder::strip_size(ctx, apps, room, upright);
+                let (size, thick) = if upright { (fh, fw) } else { (fw, fh) };
+                let from = anchor - thick / 2.0;
+                let along = from.min(end - size).max(start) + size / 2.0;
+                let at = |progress| {
+                    let radius = radius.min(thick / 2.0);
+                    place(inner, bar_edge, along, fw, fh, progress, radius, k)
+                };
+                (at(progress), Some(at(1.0).content))
+            } else {
+                let apps = open
+                    .and_then(|k| config.bar.folders.get(k))
+                    .map_or(0, |f| f.apps.len());
+                let (fw, fh) = crate::modules::folder::size(ctx, apps);
+                let along = anchor - ctx.t.bar_inner * 0.4 + across(fh, fw) / 2.0;
+                let out = place(inner, bar_edge, along, fw, fh, progress, radius, k);
+                (out, None)
+            }
+        };
         self.placements = Placements {
             dashboard: {
                 let edge = Edge::from(config.dashboard.side);
@@ -313,24 +347,7 @@ impl Screen {
                     inner,
                 )
             },
-            update: {
-                let (uw, uh) = update::size(ctx);
-                // At the bar's far end, clear of the frame's corner.
-                let along = match bar_edge {
-                    Edge::Left | Edge::Right => inner.bottom() - radius - uh / 2.0,
-                    Edge::Top | Edge::Bottom => inner.right() - radius - uw / 2.0,
-                };
-                place(
-                    inner,
-                    bar_edge,
-                    along,
-                    uw,
-                    uh,
-                    self.update.progress(now),
-                    radius,
-                    k,
-                )
-            },
+            update: update_place,
             lyrics: place(
                 inner,
                 Edge::Top,
@@ -372,40 +389,7 @@ impl Screen {
                     k,
                 )
             },
-            folder: {
-                let open = self.bar_state.folder_open;
-                let anchor = open.and_then(|k| {
-                    self.bar_state
-                        .folder_tiles
-                        .iter()
-                        .find(|(_, n)| *n == k)
-                        .map(|(r, _)| *r)
-                });
-                let apps = open
-                    .and_then(|k| config.bar.folders.get(k))
-                    .map_or(0, |f| f.apps.len());
-                let (fw, fh) = crate::modules::folder::size(ctx, apps);
-                let along = match bar_edge {
-                    Edge::Left | Edge::Right => {
-                        anchor.map_or(center_along, |r| r.center().1) - ctx.t.bar_inner * 0.4
-                            + fh / 2.0
-                    }
-                    Edge::Top | Edge::Bottom => {
-                        anchor.map_or(center_along, |r| r.center().0) - ctx.t.bar_inner * 0.4
-                            + fw / 2.0
-                    }
-                };
-                place(
-                    inner,
-                    bar_edge,
-                    along,
-                    fw,
-                    fh,
-                    self.folder.progress(now),
-                    radius,
-                    k,
-                )
-            },
+            folder: folder_place,
             osd: osd_place,
             mixer: mixer_place,
             dashboard_open: match Edge::from(config.dashboard.side) {
@@ -430,6 +414,11 @@ impl Screen {
                 mw,
                 mh,
             ),
+            lyrics_open: {
+                let lw = yw.min(inner.w * 0.6);
+                Rect::new(center_x - lw / 2.0, inner.y, lw, yh)
+            },
+            strip_open,
             bar_width: bar_w,
             border,
             size: (w, h),

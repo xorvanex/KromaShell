@@ -38,6 +38,8 @@ pub enum Action {
     ShelfRemove(std::path::PathBuf),
     /// Takes every file off the shelf.
     ShelfClear,
+    /// Puts what is on the clipboard on the shelf.
+    ShelfPaste,
     /// Shows the shelf's next files (the wheel gives the direction).
     ShelfScroll(i32),
     /// Windows' screen snip overlay.
@@ -49,6 +51,12 @@ pub enum Action {
     /// Opens a web search for this text.
     WebSearch(String),
     Session(session::Action),
+    /// Confirms the shut down or restart the confirmation modal asks about.
+    ConfirmPower,
+    /// Dismisses the shut down or restart confirmation without doing it.
+    CancelPower,
+    /// A hit that only absorbs a click inside a modal card.
+    IgnoreClick,
     /// Starts the control centre's timer for this many minutes.
     TimerStart(u32),
     /// Gives the running timer more minutes.
@@ -79,6 +87,8 @@ pub enum Action {
     MixerMute(u64),
     /// Opens or closes the volume mixer beside the volume slider.
     ToggleMixer,
+    /// The bar's volume icon when it is set to open the mixer.
+    OpenVolumeMixer,
     /// Makes this sound device (an endpoint id) Windows' default.
     SetAudioDevice(String),
     /// Starts or stops listening to the microphone in the mixer.
@@ -105,9 +115,6 @@ pub enum Action {
     /// Brings the app that is playing to the front (opens it if it has no
     /// window): a click on a song's cover.
     OpenPlayer,
-    /// Cleans up the liquid the drip music widget left on this screen
-    /// (by number).
-    CleanDrip(u32),
     /// Opens or closes the Bluetooth panel beside the bar's Bluetooth icon.
     ToggleBluetooth,
     /// Opens or closes the battery panel beside the bar's battery icon.
@@ -135,6 +142,8 @@ pub enum Action {
     /// Closes a background app from the tray bubble.
     CloseTrayApp(String),
     OpenNetworkSettings,
+    /// Windows' VPN page: its connections, to turn on or off.
+    OpenVpnSettings,
     OpenBluetoothSettings,
     OpenSoundSettings,
     OpenPowerSettings,
@@ -152,6 +161,11 @@ pub enum Action {
     /// Puts the update bubble away until a newer version still.
     DismissUpdate,
     FocusWindow(isize),
+    /// Takes these windows to this monitor, and forward.
+    MoveWindows {
+        windows: Vec<isize>,
+        monitor: isize,
+    },
     /// Asks a window to close, as its own close button does.
     CloseWindow(isize),
     /// Pins an app to the bar, or unpins it (an app's id or a window's).
@@ -162,6 +176,8 @@ pub enum Action {
     OpenFolder(usize),
     /// Makes an app folder with this name (or renames the one asked for).
     CreateFolder(String),
+    /// Gives this name to the desktop item being renamed.
+    RenameItem(String),
     /// Something done to the desktop's widgets.
     Desk(Desk),
     CalendarMonth(i32),
@@ -173,6 +189,8 @@ pub enum Action {
     PickLiveWallpaper,
     /// Takes the animated wallpaper off.
     StopLiveWallpaper,
+    /// Puts the musical wallpaper on, or takes it off.
+    ToggleMusicWall,
     /// Asks for the folder the wallpaper gallery lists.
     ChooseWallpaperFolder,
     /// Shows or hides the desktop's icons.
@@ -193,12 +211,14 @@ pub enum Action {
 /// What can be done to the desktop's widgets.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Desk {
+    /// Something chosen in the musical wallpaper's panel of colours.
+    Wall(crate::modules::music_wall::Choose),
     /// Starts or ends editing the desktop.
     Edit(bool),
     /// Adds a widget of this kind on this screen (0 = main).
     Add(String, u32),
     Remove(usize),
-    /// Starts writing in this notes widget.
+    /// Starts writing in this notes or text widget.
     WriteNote(usize),
     /// Shows this kept note in this notes widget, to go on writing it.
     OpenNote(usize, u64),
@@ -213,7 +233,8 @@ pub enum Desk {
     /// Picks the widget the editor's inspector shows (`None`: none).
     Select(Option<usize>),
     SetStyle(usize, String),
-    /// A theme role (`primary`…) or a colour of the user's (`#rrggbb`).
+    /// A theme role (`primary`…) or a colour of the user's (`#rrggbb`);
+    /// the widget's number plus `inspector::SECOND` is its second colour.
     SetColor(usize, String),
     SetBackground(usize, String),
     /// Degrees of tilt.
@@ -222,12 +243,18 @@ pub enum Desk {
     SetTiltY(usize, i32),
     SetFont(usize, String),
     TogglePart(usize, String),
+    /// How a widget shows the sound.
+    SetVisual(usize, kromashell_config::Visual, &'static str),
     /// Back to the style's designed size.
     ResetSize(usize),
-    /// Puts a clock behind the wallpaper's subject, or back in front.
+    /// Puts a widget behind the wallpaper's subject, or back in front.
     ToggleDepth(usize),
-    /// Takes a clock's date out of it, to be moved, or puts it back.
-    ToggleDate(usize),
+    /// The wallpaper's front as it was found, or painted by hand.
+    DepthByHand(bool, u32),
+    /// A tool of the brush that paints it.
+    Pick(Pick),
+    /// Puts a clock's hours and minutes apart, or back together.
+    ToggleSplit(usize),
     /// Opens a list of the inspector, scrolled this far.
     OpenList(DeskList, i32),
     CloseList,
@@ -236,10 +263,25 @@ pub enum Desk {
     ScrollList(i32),
 }
 
+/// The tools that choose the wallpaper's front by hand.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Pick {
+    Hold,
+    Compact,
+    Front(bool),
+    Fit,
+    Size(i32),
+    Undo,
+    Auto,
+    Clear,
+    Done,
+}
+
 /// The inspector's lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeskList {
     Style,
     Font,
     Background,
+    Visual(kromashell_config::Visual),
 }

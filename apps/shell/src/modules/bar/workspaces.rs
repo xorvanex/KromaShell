@@ -1,49 +1,60 @@
 use kromashell_core::{anim::Curve, geom::Rect};
 use kromashell_theme::Color;
 
-use crate::{actions::Action, render::paint::TextStyle, state::image_key, ui::Ui};
+use crate::{
+    actions::Action,
+    render::paint::TextStyle,
+    state::{DesktopApp, image_key},
+    ui::Ui,
+};
 
-use super::{Along, BarState, Fit, accents, group_radius};
+use super::{Along, Apps, BarState, Fit, MORE, accents, group_radius};
 
-fn visible_desktops(ui: &Ui) -> Vec<usize> {
-    ui.state
-        .desktop_apps
-        .iter()
+fn visible_desktops(apps: &Apps) -> Vec<usize> {
+    apps.iter()
         .enumerate()
         .filter(|(_, apps)| !apps.is_empty())
         .map(|(i, _)| i)
         .collect()
 }
 
-/// Side of one app tile in a workspace.
-pub(super) fn app_cell(t: &crate::tokens::Tokens) -> f32 {
-    (t.bar_inner * 0.72).round()
-}
-
-pub(super) fn apps_shown(ui: &Ui, index: usize, fit: Fit) -> usize {
+pub(super) fn apps_shown(ui: &Ui, apps: &Apps, index: usize, fit: Fit) -> usize {
     if !ui.config.bar.workspaces.show_windows {
         return 0;
     }
-    ui.state
-        .desktop_apps
-        .get(index)
+    apps.get(index)
         .map_or(0, |apps| apps.len().min(fit.max_tiles))
 }
 
-pub(super) fn item_height(ui: &Ui, index: usize, fit: Fit) -> f32 {
-    let apps = apps_shown(ui, index, fit) as f32;
-    (apps * (app_cell(ui.t) + 2.0) - 2.0).max(0.0)
+/// The apps that do not fit, each with its desktop.
+fn apps_hidden(ui: &Ui, apps: &Apps, fit: Fit) -> Vec<(usize, DesktopApp)> {
+    if !ui.config.bar.workspaces.show_windows {
+        return Vec::new();
+    }
+    let rest = |(i, list): (usize, &Vec<DesktopApp>)| {
+        let rest = list.iter().skip(fit.max_tiles);
+        rest.map(|app| (i, app.clone())).collect::<Vec<_>>()
+    };
+    apps.iter().enumerate().flat_map(rest).collect()
 }
 
-pub(super) fn workspaces_height(ui: &Ui, fit: Fit) -> f32 {
+pub(super) fn item_height(ui: &Ui, apps: &Apps, index: usize, fit: Fit) -> f32 {
+    let shown = apps_shown(ui, apps, index, fit) as f32;
+    (shown * (ui.t.bar_tile + 2.0) - 2.0).max(0.0)
+}
+
+pub(super) fn workspaces_height(ui: &Ui, apps: &Apps, fit: Fit) -> f32 {
     let t = ui.t;
-    let groups: Vec<f32> = visible_desktops(ui)
+    let groups: Vec<f32> = visible_desktops(apps)
         .iter()
-        .map(|&i| item_height(ui, i, fit))
+        .map(|&i| item_height(ui, apps, i, fit))
         .filter(|&h| h > 0.0)
         .collect();
-    // The app folders and the + after the apps.
-    let folders = folders_length(ui);
+    // The app folders and the + after the apps, and the button for those
+    // that do not fit.
+    let more =
+        apps.iter().any(|list| list.len() > fit.max_tiles) && ui.config.bar.workspaces.show_windows;
+    let folders = folders_length(ui, more);
     if groups.is_empty() {
         return folders + t.padding.small * 2.0;
     }
@@ -53,10 +64,11 @@ pub(super) fn workspaces_height(ui: &Ui, fit: Fit) -> f32 {
         + t.padding.small * 2.0
 }
 
-/// The length the app folders and the + take along the bar.
-pub(super) fn folders_length(ui: &Ui) -> f32 {
-    let n = ui.config.bar.folders.len() + 1;
-    n as f32 * (app_cell(ui.t) + 2.0) - 2.0
+/// The length the app folders, the + and (with `more`) the button of the
+/// hidden apps take along the bar.
+pub(super) fn folders_length(ui: &Ui, more: bool) -> f32 {
+    let n = ui.config.bar.folders.len() + 1 + usize::from(more);
+    n as f32 * (ui.t.bar_tile + 2.0) - 2.0
 }
 
 /// Space between two workspaces' apps, with a divider in it.
@@ -64,7 +76,15 @@ pub(super) fn group_gap(t: &crate::tokens::Tokens) -> f32 {
     t.spacing.medium
 }
 
-pub(super) fn workspaces(ui: &mut Ui, rect: Rect, state: &mut BarState, fit: Fit, along: Along) {
+pub(super) fn workspaces(
+    ui: &mut Ui,
+    rect: Rect,
+    state: &mut BarState,
+    apps: &Apps,
+    fit: Fit,
+    along: Along,
+    monitor: isize,
+) {
     let t = *ui.t;
     let pal = *ui.pal;
     let (a, b) = accents(ui);
@@ -76,16 +96,16 @@ pub(super) fn workspaces(ui: &mut Ui, rect: Rect, state: &mut BarState, fit: Fit
     }
     let current = ui.state.desktops.current;
     let front = ui.state.active.as_ref().map(|w| w.hwnd);
-    let side = app_cell(&t);
+    let side = t.bar_tile;
     let (cx, cy) = rect.center();
     let start = along.span(rect).0;
 
     // Lay out each workspace's apps, a divider between workspaces.
-    let mut tiles: Vec<(usize, Rect, crate::state::DesktopApp)> = Vec::new();
+    let mut tiles: Vec<(usize, Rect, DesktopApp)> = Vec::new();
     let mut pos = start + t.padding.small;
     let mut first = true;
-    for i in visible_desktops(ui) {
-        let shown = apps_shown(ui, i, fit);
+    for i in visible_desktops(apps) {
+        let shown = apps_shown(ui, apps, i, fit);
         if shown == 0 {
             continue;
         }
@@ -103,8 +123,7 @@ pub(super) fn workspaces(ui: &mut Ui, rect: Rect, state: &mut BarState, fit: Fit
             pos += gap;
         }
         first = false;
-        let apps = ui.state.desktop_apps.get(i).cloned().unwrap_or_default();
-        for app in apps.into_iter().take(shown) {
+        for app in apps[i].iter().take(shown).cloned() {
             let tile = match along {
                 Along::Vertical => Rect::new(cx - side / 2.0, pos, side, side),
                 Along::Horizontal => Rect::new(pos, cy - side / 2.0, side, side),
@@ -114,7 +133,9 @@ pub(super) fn workspaces(ui: &mut Ui, rect: Rect, state: &mut BarState, fit: Fit
         }
         pos -= 2.0;
     }
-    // The app folders and the +, after a divider.
+    state.hidden = apps_hidden(ui, apps, fit);
+    let more = (!state.hidden.is_empty()).then_some(MORE);
+    // The app folders and the +, after a divider, then the hidden apps'.
     let mut folder_tiles: Vec<(usize, Rect)> = Vec::new();
     {
         if !first {
@@ -130,7 +151,7 @@ pub(super) fn workspaces(ui: &mut Ui, rect: Rect, state: &mut BarState, fit: Fit
             ui.p.rect(divider, 0.75, pal.outline_variant);
             pos += gap;
         }
-        for k in 0..=ui.config.bar.folders.len() {
+        for k in (0..=ui.config.bar.folders.len()).chain(more) {
             let tile = match along {
                 Along::Vertical => Rect::new(cx - side / 2.0, pos, side, side),
                 Along::Horizontal => Rect::new(pos, cy - side / 2.0, side, side),
@@ -145,7 +166,14 @@ pub(super) fn workspaces(ui: &mut Ui, rect: Rect, state: &mut BarState, fit: Fit
     let target = tiles
         .iter()
         .find(|(_, _, app)| front.is_some_and(|hwnd| app.windows.contains(&hwnd)))
-        .map(|(_, tile, _)| match along {
+        .map(|(_, tile, _)| *tile)
+        .or_else(|| {
+            // It is one of those with no room: their button.
+            let hidden = |hwnd| state.hidden.iter().any(|(_, a)| a.windows.contains(&hwnd));
+            let more = folder_tiles.last().filter(|(k, _)| *k == MORE)?;
+            front.is_some_and(hidden).then_some(more.1)
+        })
+        .map(|tile| match along {
             Along::Vertical => tile.y - rect.y,
             Along::Horizontal => tile.x - rect.x,
         });
@@ -173,6 +201,8 @@ pub(super) fn workspaces(ui: &mut Ui, rect: Rect, state: &mut BarState, fit: Fit
         ui.p.rect_gradient(accent, 1.5, a, b);
     }
 
+    // The numbers show on the bar whose apps the keys open.
+    let numbers = ui.state.app_numbers && ui.state.numbers_on.is_none_or(|shown| shown == monitor);
     let mut number = 0;
     for (i, tile, app) in tiles {
         let here = i == current;
@@ -181,14 +211,7 @@ pub(super) fn workspaces(ui: &mut Ui, rect: Rect, state: &mut BarState, fit: Fit
             state.app_tiles.push((tile, app.clone()));
         }
         // A pinned app with no window opens it.
-        let action = if app.windows.is_empty() {
-            Action::Launch(app.app_id.clone())
-        } else {
-            Action::ActivateApp {
-                desktop: i,
-                windows: app.windows.clone(),
-            }
-        };
+        let action = app.action(i);
         let open = !app.windows.is_empty();
         // An open app stands on a tile of its own; a pinned one does not.
         if open && !is_front && here {
@@ -221,28 +244,22 @@ pub(super) fn workspaces(ui: &mut Ui, rect: Rect, state: &mut BarState, fit: Fit
             ui.p.rect(dot, 1.5, pal.on_surface_variant.with_alpha(opacity * 0.8));
         }
         // How many windows it has, unless the numbers of the keys show.
-        if app.windows.len() > 1 && !ui.state.app_numbers {
-            let text = count_label(app.windows.len());
-            ui.p.faded(if here { 1.0 } else { 0.6 }, |p| {
-                corner_badge(
-                    p,
-                    tile,
-                    Corner::Bottom,
-                    &text,
-                    (pal.primary, pal.on_primary),
-                );
-            });
+        if app.windows.len() > 1 && !numbers {
+            let before = ui.p.opacity;
+            ui.p.opacity = before * if here { 1.0 } else { 0.6 };
+            windows_badge(ui, tile, app.windows.len());
+            ui.p.opacity = before;
         }
         // The Windows key is held: the number that opens it.
         if here {
             number += 1;
-            if ui.state.app_numbers && number <= 9 {
+            if numbers && number <= 9 {
                 let ink = (pal.inverse_surface, pal.inverse_on_surface);
                 corner_badge(ui.p, tile, Corner::Top, &number.to_string(), ink);
             }
         }
     }
-    folders(ui, state, &folder_tiles, side, a);
+    folders(ui, state, &folder_tiles, side, a, along);
 }
 
 /// What the badge of an app with `windows` windows says.
@@ -252,6 +269,12 @@ pub(super) fn count_label(windows: usize) -> String {
     } else {
         windows.to_string()
     }
+}
+
+/// How many windows an app has, on its tile's lower corner.
+pub fn windows_badge(ui: &mut Ui, tile: Rect, windows: usize) {
+    let ink = (ui.pal.primary, ui.pal.on_primary);
+    corner_badge(ui.p, tile, Corner::Bottom, &count_label(windows), ink);
 }
 
 /// Which of a tile's right corners a badge sits on.
@@ -287,9 +310,43 @@ fn corner_badge(
     p.text(text, badge, style, ink);
 }
 
+/// The button of the apps there is no room for: an arrow to where their
+/// bubble comes out, and how many they are.
+fn more_button(ui: &mut Ui, tile: Rect, side: f32, hidden: usize, along: Along) {
+    let pal = *ui.pal;
+    ui.button(tile, side * 0.24, pal.on_surface, Action::OpenFolder(MORE));
+    ui.p.rect(
+        tile.inset(side * 0.1),
+        side * 0.22,
+        pal.surface_container_highest.fade(0.85),
+    );
+    // Down is the arrow up turned: the font has only that one.
+    let (glyph, turn) = match (along, ui.config.bar.side) {
+        (Along::Vertical, kromashell_config::Side::Right) => (crate::icons::CHEVRON_LEFT, false),
+        (Along::Vertical, _) => (crate::icons::CHEVRON_RIGHT, false),
+        (Along::Horizontal, side) => (
+            crate::icons::EXPAND_LESS,
+            matches!(side, kromashell_config::Side::Top),
+        ),
+    };
+    let (x, y) = tile.center();
+    let size = side * 0.62;
+    ui.p.rotated(if turn { 180.0 } else { 0.0 }, x, y, |p| {
+        p.icon(glyph, x, y, size, 0.0, pal.on_surface);
+    });
+    windows_badge(ui, tile, hidden);
+}
+
 /// The app folders' tiles (up to four of their apps' icons in a square)
 /// and the + that makes one.
-fn folders(ui: &mut Ui, state: &mut BarState, tiles: &[(usize, Rect)], side: f32, a: Color) {
+fn folders(
+    ui: &mut Ui,
+    state: &mut BarState,
+    tiles: &[(usize, Rect)],
+    side: f32,
+    a: Color,
+    along: Along,
+) {
     let pal = *ui.pal;
     let count = ui.config.bar.folders.len();
     for &(k, tile) in tiles {
@@ -314,6 +371,10 @@ fn folders(ui: &mut Ui, state: &mut BarState, tiles: &[(usize, Rect)], side: f32
             continue;
         }
         state.folder_tiles.push((tile, k));
+        if k == MORE {
+            more_button(ui, tile, side, state.hidden.len(), along);
+            continue;
+        }
         let open = state.folder_open == Some(k) && ui.hovered(tile);
         ui.button(tile, side * 0.24, pal.on_surface, Action::OpenFolder(k));
         let square = tile.inset(side * 0.1);
@@ -381,15 +442,37 @@ fn app_label(ui: &Ui, active: &crate::state::ActiveWindow) -> String {
 }
 
 /// What the active-window entry reads: the active app's name, or the
-/// project's name on the bare desktop, so the bar is never left empty there.
+/// configured desktop title on the bare desktop, so the bar is never left
+/// empty there.
 pub(super) fn active_label(ui: &Ui) -> String {
-    ui.state
-        .active
-        .as_ref()
-        .map_or_else(|| DESKTOP_LABEL.to_string(), |active| app_label(ui, active))
+    ui.state.active.as_ref().map_or_else(
+        || desktop_label(&ui.config.bar.default_title),
+        |active| app_label(ui, active),
+    )
 }
 
-const DESKTOP_LABEL: &str = "KromaShell";
+/// The desktop title, trimmed; blank falls back to KromaShell's own name.
+fn desktop_label(configured: &str) -> String {
+    let title = configured.trim();
+    if title.is_empty() {
+        kromashell_config::DEFAULT_BAR_TITLE.to_string()
+    } else {
+        title.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_desktop_label_uses_the_configured_title() {
+        assert_eq!(desktop_label("My PC"), "My PC");
+        assert_eq!(desktop_label("  Mi escritorio  "), "Mi escritorio");
+        assert_eq!(desktop_label(""), kromashell_config::DEFAULT_BAR_TITLE);
+        assert_eq!(desktop_label("   "), kromashell_config::DEFAULT_BAR_TITLE);
+    }
+}
 
 pub(super) fn active_window(ui: &mut Ui, rect: Rect, along: Along) {
     let active = ui.state.active.clone();

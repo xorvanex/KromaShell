@@ -17,7 +17,7 @@ pub use desktop::{categories, clocks, drip, folder, gallery, neon, shelf, widget
 pub use drawers::{dashboard, launcher, osd, session, weather};
 pub use editor::inspector;
 pub use media::{lyric_fx, lyrics};
-pub use overlays::start_play as overlay;
+pub use overlays::{confirm, start_play as overlay};
 pub use popouts::{battery, bluetooth, keyboard, mixer, notice, update, wifi};
 
 use std::time::Instant;

@@ -9,7 +9,7 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED, D2D1_COLOR_SPACE_SRGB, D2D1_ELLIPSE,
     D2D1_EXTEND_MODE_CLAMP, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
     D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES, D2D1_SWEEP_DIRECTION_CLOCKWISE, ID2D1Brush,
-    ID2D1GradientStopCollection1, ID2D1LinearGradientBrush,
+    ID2D1GradientStopCollection1, ID2D1LinearGradientBrush, ID2D1PathGeometry1,
 };
 use windows_numerics::Vector2;
 
@@ -252,6 +252,41 @@ impl<'a> Painter<'a> {
         };
     }
 
+    /// `r` filled from `from` at its left to `to` at its right.
+    pub fn rect_hgradient(&mut self, r: Rect, radius: f32, from: Color, to: Color) {
+        let Some(brush) = self.gradient((r.x, r.y), (r.right(), r.y), from, to) else {
+            return;
+        };
+        // SAFETY: Drawing between BeginDraw and EndDraw.
+        unsafe {
+            self.gpu
+                .dc
+                .FillRoundedRectangle(&rounded(r, radius), &brush)
+        };
+    }
+
+    /// Many bars, each filled from `from` at its top to `to` at its bottom,
+    /// with one brush for all of them.
+    pub fn bars_vgradient(&mut self, bars: &[Rect], from: Color, to: Color) {
+        let Some(brush) = self.gradient((0.0, 0.0), (0.0, 1.0), from, to) else {
+            return;
+        };
+        for r in bars.iter().filter(|r| r.w > 0.0 && r.h > 0.0) {
+            // SAFETY: Drawing between BeginDraw and EndDraw; each draw takes
+            // the brush as it is at that moment.
+            unsafe {
+                brush.SetStartPoint(Vector2 { X: r.x, Y: r.y });
+                brush.SetEndPoint(Vector2 {
+                    X: r.x,
+                    Y: r.bottom(),
+                });
+                self.gpu
+                    .dc
+                    .FillRoundedRectangle(&rounded(*r, r.w / 2.0), &brush);
+            }
+        }
+    }
+
     /// `r` filled from `from` at its top-left corner to `to` at its
     /// bottom-right one.
     pub fn rect_gradient(&mut self, r: Rect, radius: f32, from: Color, to: Color) {
@@ -400,6 +435,41 @@ impl<'a> Painter<'a> {
                 .dc
                 .DrawGeometry(&path, &brush, width, style.as_ref())
         };
+    }
+
+    /// Many lines drawn as one, once for each width and colour: where they
+    /// meet or cross, their colour does not add up.
+    pub fn polylines(&mut self, lines: &[Vec<(f32, f32)>], strokes: &[(f32, Color)]) {
+        let Some(path) = self.lines_path(lines) else {
+            return;
+        };
+        let style = self.round_stroke();
+        for &(width, c) in strokes.iter().filter(|(_, c)| c.a > 0.0) {
+            let Some(brush) = self.brush(c) else { return };
+            // SAFETY: Drawing between BeginDraw and EndDraw.
+            unsafe {
+                self.gpu
+                    .dc
+                    .DrawGeometry(&path, &brush, width, style.as_ref())
+            };
+        }
+    }
+
+    pub(super) fn lines_path(&self, lines: &[Vec<(f32, f32)>]) -> Option<ID2D1PathGeometry1> {
+        let to = |&(x, y): &(f32, f32)| Vector2 { X: x, Y: y };
+        // SAFETY: Geometry is built within this frame.
+        unsafe {
+            let path = self.gpu.d2d_factory.CreatePathGeometry().ok()?;
+            let sink = path.Open().ok()?;
+            for line in lines.iter().filter(|l| l.len() > 1) {
+                sink.BeginFigure(to(&line[0]), D2D1_FIGURE_BEGIN_HOLLOW);
+                let rest: Vec<Vector2> = line[1..].iter().map(to).collect();
+                sink.AddLines(&rest);
+                sink.EndFigure(D2D1_FIGURE_END_OPEN);
+            }
+            sink.Close().ok()?;
+            Some(path)
+        }
     }
 
     /// A soft glow around `r`: stacked, fading outlines.

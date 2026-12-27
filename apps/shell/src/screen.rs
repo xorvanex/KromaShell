@@ -15,11 +15,10 @@ use kromashell_core::{
     geom::Rect,
     sdf::{Blob, Scene},
 };
-use kromashell_theme::Palette;
+use kromashell_theme::{Color, Palette};
 use windows::{
     Win32::{
-        Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM},
-        Graphics::Gdi::HMONITOR,
+        Foundation::{COLORREF, HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM},
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             Input::KeyboardAndMouse::{
@@ -28,12 +27,13 @@ use windows::{
             },
             WindowsAndMessaging::{
                 CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow,
-                GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOPMOST, IDC_ARROW, LWA_ALPHA, LoadCursorW,
-                MA_NOACTIVATE, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-                SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-                WA_INACTIVE, WM_ACTIVATE, WM_CHAR, WM_CLOSE, WM_KEYDOWN, WM_LBUTTONDOWN,
-                WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN,
-                WM_RBUTTONUP, WM_SYSKEYDOWN, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+                GWL_EXSTYLE, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, IDC_ARROW, LWA_ALPHA,
+                LoadCursorW, MA_NOACTIVATE, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE,
+                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetLayeredWindowAttributes,
+                SetPropW, SetWindowLongPtrW, SetWindowPos, ShowWindow, WA_INACTIVE, WM_ACTIVATE,
+                WM_CHAR, WM_CLOSE, WM_DPICHANGED, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
+                WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP,
+                WM_SYSKEYDOWN, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
                 WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
                 WS_POPUP,
             },
@@ -66,6 +66,45 @@ pub(crate) const CLASS: windows::core::PCWSTR = w!("KromaShellSurface");
 /// Not in `WindowsAndMessaging` (it lives with the common controls).
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
+/// Tells Windows that a window covering its whole monitor is not a
+/// full-screen app. Otherwise it reports one (SHQueryUserNotificationState)
+/// for as long as the shell runs, and wallpaper programs such as Wallpaper
+/// Engine pause themselves for that. Set it before the window is shown.
+fn not_a_full_screen_app(hwnd: HWND) {
+    // SAFETY: Sets a property on our own window; Windows drops it with the
+    // window.
+    if let Err(e) = unsafe { SetPropW(hwnd, w!("NonRudeHWND"), Some(HANDLE(1 as _))) } {
+        eprintln!("kromashell: the shell may count as a full-screen app: {e}");
+    }
+}
+
+/// `depth` (logical) of the frame or the bar in whole pixels of a screen at
+/// `scale`. What is drawn and what is reserved for the windows both use it.
+pub(crate) fn edge_px(depth: f32, scale: f32) -> i32 {
+    (depth * scale).round() as i32
+}
+
+/// The hole for the windows in a `w`×`h` screen, with a bar `bar` deep on
+/// `side` and a frame of `border` on the other edges.
+fn hole(w: f32, h: f32, side: Side, bar: f32, border: f32) -> Rect {
+    let on = |edge: Side| if side == edge { bar } else { border };
+    let (left, top) = (on(Side::Left), on(Side::Top));
+    Rect::new(
+        left,
+        top,
+        (w - left - on(Side::Right)).max(0.0),
+        (h - top - on(Side::Bottom)).max(0.0),
+    )
+}
+
+/// Whether Windows has `hwnd` somewhere other than `rect`: it moves and
+/// resizes windows by itself as displays come, go, sleep or change scale.
+pub(crate) fn out_of_place(hwnd: HWND, rect: RECT) -> bool {
+    let mut now = RECT::default();
+    // SAFETY: Reads our own window's rectangle into a local.
+    unsafe { GetWindowRect(hwnd, &raw mut now) }.is_ok() && now != rect
+}
+
 fn lo(lparam: LPARAM) -> i32 {
     i32::from((lparam.0 & 0xffff) as u16 as i16)
 }
@@ -82,6 +121,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         return result;
     }
     match msg {
+        // The size comes from the monitor, not from what Windows suggests.
+        WM_DPICHANGED => {
+            events::push(Event::DisplayChange);
+            LRESULT(0)
+        }
         WM_MOUSEMOVE => {
             let mut track = TRACKMOUSEEVENT {
                 cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
@@ -319,10 +363,20 @@ pub struct Screen {
     pub left_shared: bool,
     /// Since when the pointer rests on the shared edge the sliders use.
     pub osd_dwell: Option<Instant>,
+    /// The app the pointer rests on, and since when, before its windows' card.
+    pub preview_dwell: Option<(String, Instant)>,
     pub top_shared: bool,
     /// The bar's width while it slides in and out (non-persistent bar).
     bar_width: Anim,
     pub bar_hovered: bool,
+    /// Stable id of the monitor (device interface path), for `bar.monitors`.
+    pub monitor_id: String,
+    /// Whether Windows reports this as its main monitor.
+    pub primary: bool,
+    /// Whether this screen shows the bar (`bar.monitors`): without it, the
+    /// frame fills the bar's edge and nothing of the bar is drawn or takes
+    /// drops.
+    pub show_bar: bool,
     /// 1 while a full-screen app is in front: the frame folds away.
     fullscreen: Anim,
     pub is_fullscreen: bool,
@@ -348,8 +402,6 @@ pub struct Screen {
     /// Only what follows the music (the neon frame, the bar) has to be
     /// drawn again.
     pub tick: bool,
-    /// Only the user's picture on the bar, beating, has to.
-    pub beat: bool,
     transparent: bool,
     activatable: bool,
     hidden: bool,
@@ -375,6 +427,10 @@ pub struct Placements {
     pub dashboard_open: Rect,
     pub osd_open: Rect,
     pub mixer_open: Rect,
+    /// The same for the lyrics island, and for the second bar (the apps that
+    /// do not fit) while it is the one to open.
+    pub lyrics_open: Rect,
+    pub strip_open: Option<Rect>,
     pub bar_width: f32,
     pub border: f32,
     pub size: (f32, f32),
@@ -385,6 +441,9 @@ impl Screen {
     /// dragged app is pinned. A bar that slides away still takes drops on
     /// its edge.
     pub fn over_bar(&self, x: f32, y: f32, side: kromashell_config::Side) -> bool {
+        if !self.show_bar {
+            return false;
+        }
         let (w, h) = self.placements.size;
         let depth = self.placements.bar_width.max(32.0);
         match side {
@@ -395,34 +454,49 @@ impl Screen {
         }
     }
 
+    /// Whether the second bar, fully out, would be over `other`.
+    pub fn strip_over(&self, other: Rect) -> bool {
+        let gap = self.scene.smoothing;
+        self.placements
+            .strip_open
+            .is_some_and(|strip| strip.intersects(other.inset(-gap)))
+    }
+
+    /// Whether a panel that is out leaves no place for the second bar.
+    pub fn strip_blocked(&self) -> bool {
+        let p = &self.placements;
+        [
+            (&self.dashboard, p.dashboard_open),
+            (&self.osd, p.osd_open),
+            (&self.mixer, p.mixer_open),
+        ]
+        .iter()
+        .any(|(drawer, at)| drawer.wanted && self.strip_over(*at))
+    }
+
     /// Where something let go at a logical point lands: a folder when over
-    /// its tile or its open gallery, else the bar's pins.
+    /// its tile or its open gallery, else the bar's pins. Nothing lands on
+    /// a screen whose bar is hidden.
     pub fn drop_at(&self, x: f32, y: f32, side: Side) -> Option<BarDrop> {
+        if !self.show_bar {
+            return None;
+        }
         let tile = self
             .bar_state
             .folder_tiles
             .iter()
-            .find(|(r, _)| r.inset(-4.0).contains(x, y))
+            .find(|(r, k)| *k != bar::MORE && r.inset(-4.0).contains(x, y))
             .map(|(_, k)| *k);
-        let gallery = self
-            .bar_state
-            .folder_open
-            .filter(|_| self.folder.wanted && self.placements.folder.clip.contains(x, y));
+        let gallery = self.bar_state.folder_open.filter(|&k| {
+            k != bar::MORE && self.folder.wanted && self.placements.folder.clip.contains(x, y)
+        });
         tile.or(gallery)
             .map(BarDrop::Folder)
             .or_else(|| self.over_bar(x, y, side).then_some(BarDrop::Pins))
     }
 
     pub fn new(gpu: &Gpu, monitor: isize, rect: RECT, scale: f32) -> Result<Self> {
-        // One pixel short on the right edge of the primary monitor only
-        // (the one at the virtual screen's origin). A window covering it
-        // exactly makes Windows report a full-screen app
-        // (SHQueryUserNotificationState), and wallpaper programs such as
-        // Wallpaper Engine pause themselves for that; measured, only the
-        // primary monitor decides it. `rect` itself stays the monitor's for
-        // everything that maps coordinates or reserves space.
-        let primary = rect.left == 0 && rect.top == 0;
-        let width = rect.right - rect.left - i32::from(primary);
+        let width = rect.right - rect.left;
         let height = rect.bottom - rect.top;
         // SAFETY: Creates a top-level popup of our registered class; the
         // handle is destroyed in Drop.
@@ -450,6 +524,7 @@ impl Screen {
             // Layered (needed for click-through) at full opacity: what
             // shows is the composition swap chain's own alpha.
             SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
+            not_a_full_screen_app(hwnd);
             hwnd
         };
         let surface = gpu.surface(hwnd, width as u32, height as u32)?;
@@ -495,9 +570,13 @@ impl Screen {
             right_shared: false,
             left_shared: false,
             osd_dwell: None,
+            preview_dwell: None,
             top_shared: false,
             bar_width: Anim::new(-1.0),
             bar_hovered: false,
+            monitor_id: String::new(),
+            primary: false,
+            show_bar: true,
             fullscreen: Anim::new(0.0),
             is_fullscreen: false,
             hits: Vec::new(),
@@ -514,7 +593,6 @@ impl Screen {
             desk_ghost: None,
             dirty: true,
             tick: false,
-            beat: false,
             transparent: true,
             activatable: false,
             hidden: false,
@@ -571,6 +649,13 @@ impl Screen {
             now,
         );
         if fullscreen {
+            // The pointer is the game's from now on, not once the frame has
+            // folded away: over a window of ours it would keep our arrow,
+            // which a game that hides the pointer never takes off again.
+            self.pressed = None;
+            self.drag = None;
+            self.update_transparency(None);
+            self.set_activatable(false);
             self.dashboard.set(false, anim_scale, now);
             self.launcher.set(false, anim_scale, now);
             self.session.set(false, anim_scale, now);
@@ -594,6 +679,37 @@ impl Screen {
             self.hidden = false;
         }
         self.dirty = true;
+    }
+
+    /// Whether a panel is open. The lyrics and the update's bubble do not
+    /// count: they may stay for hours.
+    pub fn panel_wanted(&self) -> bool {
+        [
+            &self.dashboard,
+            &self.launcher,
+            &self.session,
+            &self.osd,
+            &self.mixer,
+            &self.tray,
+            &self.wifi,
+            &self.bluetooth,
+            &self.battery,
+            &self.keyboard,
+            &self.windows,
+            &self.folder,
+        ]
+        .iter()
+        .any(|drawer| drawer.wanted)
+    }
+
+    /// Whether the window is still up over a full-screen app with nothing left
+    /// to show: one more draw hides it, and the app is presented directly.
+    pub fn lingers(&self, state: &SystemState, now: Instant) -> bool {
+        self.is_fullscreen
+            && !self.hidden
+            && !self.osd.wanted
+            && state.confirm_power.is_none()
+            && !self.animating(now)
     }
 
     pub fn animating(&self, now: Instant) -> bool {
@@ -632,8 +748,11 @@ impl Screen {
 
     /// Whether the pointer at logical `(x, y)` belongs to the shell.
     pub fn owns(&self, x: f32, y: f32) -> bool {
-        // The intro or the Game Over covers the whole screen.
-        self.covered || self.scene.contains(x, y) || self.hits.iter().any(|h| h.rect.contains(x, y))
+        // The intro or the Game Over covers the whole screen. Under a
+        // full-screen app nothing is the shell's.
+        self.covered
+            || !self.is_fullscreen
+                && (self.scene.contains(x, y) || self.hits.iter().any(|h| h.rect.contains(x, y)))
     }
 
     /// Lets the mouse through everywhere except where the shell is.
@@ -757,6 +876,27 @@ impl Screen {
 fn is_dark(palette: &Palette) -> bool {
     let s = palette.surface;
     0.2126 * s.r + 0.7152 * s.g + 0.0722 * s.b < 0.5
+}
+
+/// The colour of the cards inside drawers: opaque under liquid glass, faded
+/// by the card opacity setting while transparency is on, and a little
+/// see-through over the blurred wallpaper otherwise.
+fn card_layer(config: &Config, palette: &Palette, backdrop: bool, glass: bool) -> Color {
+    let transparency = &config.appearance.transparency;
+    if glass {
+        palette.surface_container_high
+    } else if transparency.enabled {
+        let card = if backdrop {
+            palette.surface_container_highest
+        } else {
+            palette.surface_container
+        };
+        card.fade(transparency.layers)
+    } else if backdrop {
+        palette.surface_container_highest.fade(0.45)
+    } else {
+        palette.surface_container
+    }
 }
 
 /// Keeps a side bubble of height `h` centred at `along` inside the frame

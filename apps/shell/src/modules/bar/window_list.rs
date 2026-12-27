@@ -1,11 +1,12 @@
 //! The panel listing an app's open windows, out of the bar beside the app's
 //! tile while the pointer rests on it: a picture of each window (taken when
 //! the panel opens) and its title. Click a row to bring that window
-//! forward, or its ✕ to close it. When the app is the one playing music,
-//! the window pictures give way to a small player (the cover, the song, its
-//! bars and the buttons), with the ✕ beside the app's name.
+//! forward, or its ✕ to close it. When the app is the one playing music, a
+//! small player (the cover, the song, its bars and the buttons) follows the
+//! rows, taking one row's place in the cap.
 
 use kromashell_core::geom::Rect;
+use kromashell_theme::Color;
 
 use crate::{
     actions::Action,
@@ -45,6 +46,18 @@ fn playing<'a>(state: &'a SystemState, app: &DesktopApp) -> Option<&'a Track> {
         .filter(|track| !track.app.is_empty() && crate::app::plays_from(&app.app_id, &track.app))
 }
 
+fn row_count(windows: usize, player: bool) -> usize {
+    windows.clamp(1, MAX_ROWS - usize::from(player))
+}
+
+fn player_top(rows: usize, row_h: f32, gap: f32) -> f32 {
+    rows as f32 * row_h + gap
+}
+
+fn body_height(rows: usize, row_h: f32, gap: f32, player: Option<f32>) -> f32 {
+    player.map_or(rows as f32 * row_h, |h| player_top(rows, row_h, gap) + h)
+}
+
 pub fn size(ui: &Ctx, app: Option<&DesktopApp>) -> (f32, f32) {
     let t = ui.t;
     // Narrower out of a top or bottom bar: it rises over the windows, and
@@ -55,17 +68,33 @@ pub fn size(ui: &Ctx, app: Option<&DesktopApp>) -> (f32, f32) {
     );
     let base = if horizontal { 310.0 } else { 380.0 };
     let w = base * (t.bar_inner / 44.0) + t.padding.medium * 2.0;
-    // The playing app: its name and the player, no window pictures.
-    let body = if app.and_then(|a| playing(ui.state, a)).is_some() {
-        controls_height(ui) + t.spacing.small
-    } else {
-        app.map_or(1, |a| a.windows.len().clamp(1, MAX_ROWS)) as f32 * row_height(ui)
-    };
+    let player = app.is_some_and(|a| playing(ui.state, a).is_some());
+    let rows = row_count(app.map_or(1, |a| a.windows.len()), player);
+    let body = body_height(
+        rows,
+        row_height(ui),
+        t.spacing.small,
+        player.then_some(controls_height(ui)),
+    );
     let h = t.padding.medium * 2.0 + header_height(ui) + body;
     (w, h)
 }
 
-pub fn draw(ui: &mut Ui, rect: Rect, app: Option<&DesktopApp>) {
+/// The button that takes a window to monitor `number`: a little screen with
+/// its number.
+fn monitor_button(ui: &mut Ui, r: Rect, number: u32, ink: Color, action: Action) {
+    ui.button(r, r.w / 2.0, ink, action);
+    let (x, y) = r.center();
+    let (w, h) = (r.w * 0.62, r.h * 0.46);
+    let screen = Rect::new(x - w / 2.0, y - h / 2.0 - r.h * 0.05, w, h);
+    ui.p.outline(screen, h * 0.22, 1.3, ink);
+    let foot = Rect::new(x - w * 0.22, screen.bottom() + h * 0.16, w * 0.44, 1.5);
+    ui.p.rect(foot, 0.75, ink);
+    let text = TextStyle::new(h * 0.78).weight(700.0).center();
+    ui.p.text(&number.to_string(), screen, text, ink);
+}
+
+pub fn draw(ui: &mut Ui, rect: Rect, app: Option<&DesktopApp>, monitor: isize) {
     let Some(app) = app else { return };
     let t = *ui.t;
     let pal = *ui.pal;
@@ -103,41 +132,12 @@ pub fn draw(ui: &mut Ui, rect: Rect, app: Option<&DesktopApp>) {
         a,
     );
 
-    // The playing app: the ✕ beside its name and the player under it.
-    if let Some(track) = playing(ui.state, app) {
-        if let Some(&hwnd) = app.windows.first() {
-            let side = t.bar_inner * 0.6;
-            let close = Rect::new(
-                area.right() - side - t.padding.small,
-                area.y + (header_h - side) / 2.0,
-                side,
-                side,
-            );
-            ui.icon_button(
-                close,
-                icons::CLOSE,
-                side * 0.6,
-                0.0,
-                None,
-                pal.on_surface_variant,
-                Action::CloseWindow(hwnd),
-            );
-        }
-        let card = Rect::new(
-            area.x,
-            area.y + header_h + t.spacing.small,
-            area.w,
-            controls_h,
-        );
-        ui.p.rect(card, t.rounding.large, pal.surface_container_high);
-        crate::modules::widgets::player_card(ui, track, card.inset(t.padding.small * 1.5));
-        return;
-    }
-
+    let track = playing(ui.state, app);
+    let rows = row_count(app.windows.len(), track.is_some());
     // One row per window.
     let front = ui.state.active.as_ref().map(|w| w.hwnd);
     let mut y = area.y + header_h;
-    for &hwnd in app.windows.iter().take(MAX_ROWS) {
+    for &hwnd in app.windows.iter().take(rows) {
         let row = Rect::new(area.x, y, area.w, row_h - 2.0);
         let is_front = front == Some(hwnd);
         if is_front {
@@ -177,6 +177,29 @@ pub fn draw(ui: &mut Ui, rect: Rect, app: Option<&DesktopApp>) {
             },
             Action::CloseWindow(hwnd),
         );
+        // With several monitors: to the next one.
+        let mut free = close.x;
+        let next = ui.state.next_monitor(
+            ui.state
+                .window_monitors
+                .get(&hwnd)
+                .copied()
+                .unwrap_or(monitor),
+        );
+        if let Some((to, number)) = next {
+            let button = Rect::new(close.x - close_side, close.y, close_side, close_side);
+            let ink = if hovered || is_front {
+                pal.on_surface
+            } else {
+                pal.on_surface_variant.with_alpha(0.6)
+            };
+            let action = Action::MoveWindows {
+                windows: vec![hwnd],
+                monitor: to,
+            };
+            monitor_button(ui, button, number, ink, action);
+            free = button.x;
+        }
         // The window's picture, or the app's icon until there is one (and
         // for minimized windows, which cannot draw themselves).
         let thumb = Rect::new(row.x + t.padding.medium, row.y + (row.h - th) / 2.0, tw, th);
@@ -212,7 +235,7 @@ pub fn draw(ui: &mut Ui, rect: Rect, app: Option<&DesktopApp>) {
             Rect::new(
                 text_x,
                 row.y + t.padding.small,
-                close.x - text_x - t.spacing.small,
+                free - text_x - t.spacing.small,
                 row.h - t.padding.small * 2.0,
             ),
             TextStyle::new(t.font.smaller)
@@ -225,5 +248,47 @@ pub fn draw(ui: &mut Ui, rect: Rect, app: Option<&DesktopApp>) {
             },
         );
         y += row_h;
+    }
+
+    if let Some(track) = track {
+        let card = Rect::new(
+            area.x,
+            area.y + header_h + player_top(rows, row_h, t.spacing.small),
+            area.w,
+            controls_h,
+        );
+        ui.p.rect(card, t.rounding.large, pal.surface_container_high);
+        crate::modules::widgets::player_card(ui, track, card.inset(t.padding.small * 1.5));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_player_takes_one_row_of_the_cap() {
+        assert_eq!(row_count(0, false), 1);
+        assert_eq!(row_count(1, false), 1);
+        assert_eq!(row_count(1, true), 1);
+        assert_eq!(row_count(2, true), 2);
+        assert_eq!(row_count(MAX_ROWS, false), MAX_ROWS);
+        assert_eq!(row_count(MAX_ROWS, true), MAX_ROWS - 1);
+        assert_eq!(row_count(MAX_ROWS + 4, true), MAX_ROWS - 1);
+    }
+
+    #[test]
+    fn the_player_follows_the_rows() {
+        let (row_h, gap, player) = (92.5, 8.0, 110.0);
+        assert_eq!(body_height(2, row_h, gap, None), 2.0 * row_h);
+        for windows in 1..=MAX_ROWS + 2 {
+            let rows = row_count(windows, true);
+            let top = player_top(rows, row_h, gap);
+            assert!(top >= rows as f32 * row_h, "{windows}");
+            assert_eq!(body_height(rows, row_h, gap, Some(player)), top + player);
+        }
+        let list = body_height(row_count(MAX_ROWS, false), row_h, gap, None);
+        let both = body_height(row_count(MAX_ROWS, true), row_h, gap, Some(player));
+        assert!(both - list < row_h / 2.0);
     }
 }

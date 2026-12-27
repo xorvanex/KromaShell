@@ -202,6 +202,69 @@ impl<'a> Painter<'a> {
         })
     }
 
+    /// `text` as large as `area` lets it be, its ink (not its line) right in
+    /// the middle. Letters that reach both sides first may be up to
+    /// `stretch` times taller than drawn; a mark lower than a letter stays as
+    /// low as it is. `rim` goes around them, if any.
+    pub fn text_filling(
+        &mut self,
+        text: &str,
+        style: TextStyle,
+        area: Rect,
+        stretch: f32,
+        c: Color,
+        rim: Option<Color>,
+    ) {
+        let size = style.size;
+        let room = Rect::new(0.0, 0.0, 100_000.0, size * 2.0);
+        let ink = |shapes: &[ID2D1Geometry]| {
+            shapes
+                .iter()
+                // SAFETY: Read-only query on a closed geometry.
+                .filter_map(|shape| unsafe { shape.GetBounds(None) }.ok())
+                .filter(|b| b.right > b.left && b.bottom > b.top)
+                .reduce(|a, b| D2D_RECT_F {
+                    left: a.left.min(b.left),
+                    top: a.top.min(b.top),
+                    right: a.right.max(b.right),
+                    bottom: a.bottom.max(b.bottom),
+                })
+        };
+        let shapes = self.letters(text, room, style);
+        let Some(b) = ink(&shapes) else { return };
+        let letter = ink(&self.letters("H", room, style)).map_or(0.0, |b| b.bottom - b.top);
+        let (w, h) = (b.right - b.left, b.bottom - b.top);
+        let tall = area.h / h.max(letter);
+        let across = (area.w / w).min(tall);
+        let down = (across * stretch).min(tall);
+        let (cx, cy) = area.center();
+        let next = Matrix3x2::translation(-(b.left + w / 2.0), -(b.top + h / 2.0))
+            * Matrix3x2::scale(across, down)
+            * Matrix3x2::translation(cx, cy)
+            * self.current();
+        self.transforms.push(next);
+        self.apply();
+        if let Some(rim) = rim.and_then(|rim| self.brush(rim)) {
+            let style = self.round_stroke();
+            for shape in &shapes {
+                // SAFETY: Drawing between BeginDraw and EndDraw.
+                unsafe {
+                    self.gpu
+                        .dc
+                        .DrawGeometry(shape, &rim, size * 0.05, style.as_ref())
+                };
+            }
+        }
+        // After the rim's: both are the same brush, in another colour.
+        let brush = self.brush(c);
+        for shape in &shapes {
+            let Some(brush) = &brush else { break };
+            // SAFETY: Drawing between BeginDraw and EndDraw.
+            unsafe { self.gpu.dc.FillGeometry(shape, brush, None) };
+        }
+        self.pop_transform();
+    }
+
     /// `text` in letters of clear glass: what is under them shows through
     /// (or `wall`, a picture of it laid over a rectangle, when there is
     /// one), their rounded edge lit from the top left and shaded at the
@@ -443,13 +506,27 @@ impl<'a> Painter<'a> {
         from: Color,
         to: Color,
     ) {
+        self.text_gradient_within(text, rect, style, (rect.y, rect.bottom()), from, to);
+    }
+
+    /// Text filled with a gradient from `from` at `top` to `to` at `bottom`,
+    /// which may be only part of `rect`.
+    pub fn text_gradient_within(
+        &mut self,
+        text: &str,
+        rect: Rect,
+        style: TextStyle,
+        (top, bottom): (f32, f32),
+        from: Color,
+        to: Color,
+    ) {
         if text.is_empty() {
             return;
         }
         let Some(layout) = self.layout(text, style, rect.w, rect.h) else {
             return;
         };
-        let Some(brush) = self.gradient((rect.x, rect.y), (rect.x, rect.bottom()), from, to) else {
+        let Some(brush) = self.gradient((rect.x, top), (rect.x, bottom), from, to) else {
             return;
         };
         let brush: ID2D1Brush = brush.into();

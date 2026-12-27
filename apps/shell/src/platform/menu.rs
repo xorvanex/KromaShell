@@ -53,6 +53,8 @@ pub struct Ctx<'a> {
     pub glass: Option<(f32, kromashell_theme::Color)>,
     /// The desktop moves: the glass shows it live.
     pub moving: bool,
+    /// The rounding scale every corner's radius is multiplied by.
+    pub rounding: f32,
 }
 
 /// Shows the menu at the screen point (`x`, `y`) and waits for a choice:
@@ -81,6 +83,7 @@ pub fn show_entries(ctx: Ctx, owner: HWND, x: i32, y: i32, entries: &[Entry]) ->
             palette: ctx.palette,
             glass: ctx.glass,
             moving: ctx.moving,
+            rounding: ctx.rounding,
         },
         &mut |_| Vec::new(),
     )
@@ -187,11 +190,7 @@ pub fn show_shell(
     // menu object live until the end of this function.
     unsafe {
         let shell: Option<IContextMenu> = match target {
-            ShellTarget::Item(id) => {
-                SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(*id), None)
-                    .and_then(|item| item.BindToHandler(None, &BHID_SFUIObject))
-                    .ok()
-            }
+            ShellTarget::Item(id) => single(id),
             ShellTarget::Items(ids) => several(ids),
             ShellTarget::Background => SHGetDesktopFolder()
                 .and_then(|folder| folder.CreateViewObject(owner))
@@ -223,6 +222,7 @@ pub fn show_shell(
                 palette: ctx.palette,
                 glass: ctx.glass,
                 moving: ctx.moving,
+                rounding: ctx.rounding,
             },
             &mut |sub| {
                 // A Windows submenu fills in as it opens ("Open with").
@@ -238,13 +238,23 @@ pub fn show_shell(
         let result = match (chosen, &shell) {
             (None, _) | (Some(0), _) => ShellChoice::Done,
             (Some(id), _) if id >= OURS => ShellChoice::Ours(id - OURS),
-            (Some(id), Some(shell)) => invoke(shell, owner, id - 1, POINT { x, y }),
+            (Some(id), Some(shell)) => invoke(shell, target, owner, id - 1, POINT { x, y }),
             (Some(_), None) => ShellChoice::Done,
         };
         if let Some(menu) = windows_menu {
             let _ = DestroyMenu(menu);
         }
         result
+    }
+}
+
+/// The shell's menu for one item.
+unsafe fn single(id: &str) -> Option<IContextMenu> {
+    // SAFETY: Documented shell calls; the string lives for the call.
+    unsafe {
+        SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(id), None)
+            .and_then(|item| item.BindToHandler(None, &BHID_SFUIObject))
+            .ok()
     }
 }
 
@@ -270,17 +280,66 @@ unsafe fn several(ids: &[String]) -> Option<IContextMenu> {
         for list in lists {
             ILFree(Some(list));
         }
-        array?.BindToHandler(None, &BHID_SFUIObject).ok()
+        array
+            .and_then(|array| array.BindToHandler(None, &BHID_SFUIObject).ok())
+            .or_else(|| on_the_desktop(ids))
     }
 }
 
-/// Runs a Windows command (its offset in the shell's menu).
-unsafe fn invoke(shell: &IContextMenu, owner: HWND, command: u32, at: POINT) -> ShellChoice {
-    let command = command as usize;
-    let mut verb = [0u16; 64];
-    // SAFETY: The buffer has the length passed; the command is the shell's.
+/// The menu of several desktop items spanning user and public Desktop folders.
+unsafe fn on_the_desktop(ids: &[String]) -> Option<IContextMenu> {
+    use windows::Win32::UI::Shell::{
+        Common::ITEMIDLIST, IEnumIDList, ILFree, SHCONTF_FOLDERS, SHCONTF_INCLUDEHIDDEN,
+        SHCONTF_NONFOLDERS, SHGDN_FORPARSING, StrRetToStrW,
+    };
+    // SAFETY: Every ID list and string returned by the shell is freed here.
     unsafe {
-        let named = shell
+        let desktop = SHGetDesktopFolder().ok()?;
+        let mut children: Option<IEnumIDList> = None;
+        let what = SHCONTF_FOLDERS.0 | SHCONTF_NONFOLDERS.0 | SHCONTF_INCLUDEHIDDEN.0;
+        desktop
+            .EnumObjects(HWND::default(), what as u32, &mut children)
+            .ok()
+            .ok()?;
+        let children = children?;
+        let mut wanted: Vec<*const ITEMIDLIST> = Vec::new();
+        loop {
+            let mut one = [std::ptr::null_mut::<ITEMIDLIST>()];
+            if children.Next(&mut one, None).0 != 0 || one[0].is_null() {
+                break;
+            }
+            let mut name = Default::default();
+            let mut text = PWSTR::null();
+            let found = desktop
+                .GetDisplayNameOf(one[0], SHGDN_FORPARSING, &mut name)
+                .and_then(|()| StrRetToStrW(&mut name, Some(one[0]), &mut text))
+                .is_ok_and(|()| {
+                    let path = text.to_string().unwrap_or_default();
+                    windows::Win32::System::Com::CoTaskMemFree(Some(text.0.cast()));
+                    ids.iter().any(|id| id.eq_ignore_ascii_case(&path))
+                });
+            if found {
+                wanted.push(one[0]);
+            } else {
+                ILFree(Some(one[0]));
+            }
+        }
+        let menu = (wanted.len() == ids.len())
+            .then(|| desktop.GetUIObjectOf(HWND::default(), &wanted, None).ok())
+            .flatten();
+        for list in wanted {
+            ILFree(Some(list));
+        }
+        menu
+    }
+}
+
+/// The language-independent verb of a shell menu command, if any.
+unsafe fn verb_of(shell: &IContextMenu, command: usize) -> Option<String> {
+    let mut verb = [0u16; 64];
+    // SAFETY: Buffer has the length passed; command belongs to the shell menu.
+    unsafe {
+        shell
             .GetCommandString(
                 command,
                 GCS_VERBW,
@@ -288,11 +347,80 @@ unsafe fn invoke(shell: &IContextMenu, owner: HWND, command: u32, at: POINT) -> 
                 PSTR(verb.as_mut_ptr().cast()),
                 verb.len() as u32,
             )
-            .is_ok();
-        let verb =
-            String::from_utf16_lossy(&verb[..verb.iter().position(|&c| c == 0).unwrap_or(0)]);
-        if named && verb.eq_ignore_ascii_case("rename") {
+            .ok()?;
+    }
+    let end = verb.iter().position(|&c| c == 0).unwrap_or(0);
+    Some(String::from_utf16_lossy(&verb[..end]))
+}
+
+fn starts_program(verb: &str) -> bool {
+    ["open", "runas", "runasuser"]
+        .iter()
+        .any(|known| verb.eq_ignore_ascii_case(known))
+}
+
+fn invoke_detached(ids: Vec<String>, verb: String, at: POINT) {
+    let what = ids.join(", ");
+    kromashell_shell::launcher::off_thread(&what, move || {
+        // SAFETY: Menu is built, invoked, and destroyed on this STA thread.
+        unsafe {
+            let shell = match ids.as_slice() {
+                [id] => single(id),
+                ids => several(ids),
+            };
+            let (Some(shell), Ok(menu)) = (shell, CreatePopupMenu()) else {
+                return;
+            };
+            let _ = shell.QueryContextMenu(menu, 0, 1, 0x7FFF, CMF_NORMAL);
+            let asker = verb
+                .eq_ignore_ascii_case("runas")
+                .then(kromashell_shell::elevation::Asker::new)
+                .flatten();
+            let wide = HSTRING::from(verb.as_str());
+            let narrow = std::ffi::CString::new(verb).unwrap_or_default();
+            let info = CMINVOKECOMMANDINFOEX {
+                cbSize: size_of::<CMINVOKECOMMANDINFOEX>() as u32,
+                fMask: 0x4000 | 0x100 | CMIC_MASK_PTINVOKE,
+                hwnd: asker.as_ref().map(|a| a.hwnd()).unwrap_or_default(),
+                lpVerb: PCSTR(narrow.as_ptr().cast()),
+                lpVerbW: PCWSTR(wide.as_ptr()),
+                nShow: SW_SHOWNORMAL.0,
+                ptInvoke: at,
+                ..Default::default()
+            };
+            if let Err(error) = shell.InvokeCommand((&raw const info).cast()) {
+                kromashell_shell::log::line(&format!("menu command failed: {error}"));
+            }
+            let _ = DestroyMenu(menu);
+        }
+    });
+}
+
+/// Runs a Windows command (its offset in the shell's menu for `target`).
+unsafe fn invoke(
+    shell: &IContextMenu,
+    target: &ShellTarget,
+    owner: HWND,
+    command: u32,
+    at: POINT,
+) -> ShellChoice {
+    let command = command as usize;
+    // SAFETY: The command belongs to `shell`.
+    unsafe {
+        let verb = verb_of(shell, command).unwrap_or_default();
+        if verb.eq_ignore_ascii_case("rename") {
             return ShellChoice::Rename;
+        }
+        if starts_program(&verb) {
+            let ids = match target {
+                ShellTarget::Item(id) => vec![(*id).to_string()],
+                ShellTarget::Items(ids) => ids.to_vec(),
+                ShellTarget::Background => Vec::new(),
+            };
+            if !ids.is_empty() {
+                invoke_detached(ids, verb, at);
+                return ShellChoice::Done;
+            }
         }
         let info = CMINVOKECOMMANDINFOEX {
             cbSize: size_of::<CMINVOKECOMMANDINFOEX>() as u32,
@@ -385,6 +513,69 @@ fn clean(label: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_programs_menu_names_run_as_administrator() {
+        use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+        let program = format!(
+            "{}\\System32\\cmd.exe",
+            std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into())
+        );
+        // SAFETY: Only builds and reads a menu on this thread.
+        let verbs: Vec<String> = unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let (Some(shell), Ok(menu)) = (single(&program), CreatePopupMenu()) else {
+                panic!("Windows gives a menu for a program");
+            };
+            let _ = shell.QueryContextMenu(menu, 0, 1, 0x7FFF, CMF_NORMAL);
+            let verbs = read(menu)
+                .iter()
+                .filter(|node| node.id > 0 && node.lazy.is_none())
+                .filter_map(|node| verb_of(&shell, node.id as usize - 1))
+                .collect();
+            let _ = DestroyMenu(menu);
+            verbs
+        };
+        assert!(verbs.iter().any(|v| v == "runas"), "{verbs:?}");
+        assert!(starts_program("RunAs") && starts_program("open"));
+        assert!(!starts_program("delete") && !starts_program(""));
+    }
+
+    #[test]
+    fn items_of_both_desktops_have_a_menu_together() {
+        use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+        // SAFETY: Initializes COM for this test thread.
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        let one_each: Vec<String> = kromashell_shell::desktop_items::folders()
+            .iter()
+            .filter_map(|folder| {
+                std::fs::read_dir(folder)
+                    .ok()?
+                    .flatten()
+                    .map(|entry| entry.path().display().to_string())
+                    .find(|path| path.to_lowercase().ends_with(".lnk"))
+            })
+            .collect();
+        if one_each.len() < 2 {
+            return;
+        }
+        // SAFETY: Only builds and reads a menu on this thread.
+        let verbs: Vec<String> = unsafe {
+            let (Some(shell), Ok(menu)) = (several(&one_each), CreatePopupMenu()) else {
+                panic!("no menu for {one_each:?}");
+            };
+            let _ = shell.QueryContextMenu(menu, 0, 1, 0x7FFF, CMF_NORMAL);
+            let verbs = read(menu)
+                .iter()
+                .filter(|node| node.id > 0 && node.lazy.is_none())
+                .filter_map(|node| verb_of(&shell, node.id as usize - 1))
+                .collect();
+            let _ = DestroyMenu(menu);
+            verbs
+        };
+        assert!(verbs.iter().any(|v| v == "delete"), "{verbs:?}");
+        assert!(verbs.iter().any(|v| v == "copy"), "{verbs:?}");
+    }
 
     #[test]
     fn labels_lose_their_keys_and_shortcuts() {

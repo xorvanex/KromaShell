@@ -44,9 +44,9 @@ use windows::Win32::{
             GetAsyncKeyState, HOT_KEY_MODIFIERS, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS,
             KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
             MOD_SHIFT, MOD_WIN, RegisterHotKey, SendInput, UnregisterHotKey, VIRTUAL_KEY,
-            VK_CAPITAL, VK_CONTROL, VK_DOWN, VK_LEFT, VK_LWIN, VK_MENU, VK_NUMLOCK, VK_RETURN,
-            VK_RIGHT, VK_RWIN, VK_SHIFT, VK_SPACE, VK_UP, VK_VOLUME_DOWN, VK_VOLUME_MUTE,
-            VK_VOLUME_UP,
+            VK_CAPITAL, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_LWIN, VK_MENU, VK_NUMLOCK,
+            VK_RETURN, VK_RIGHT, VK_RWIN, VK_SHIFT, VK_SPACE, VK_UP, VK_VOLUME_DOWN,
+            VK_VOLUME_MUTE, VK_VOLUME_UP,
         },
         WindowsAndMessaging::{
             CallNextHookEx, GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowTextW,
@@ -62,6 +62,10 @@ use crate::events::{self, Event};
 const MASK_KEY: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
 
 static SUPER_TAP: AtomicBool = AtomicBool::new(false);
+/// See [`set_start_off`].
+static START_OFF: AtomicBool = AtomicBool::new(false);
+/// Ctrl+Esc never reaches Windows while Start is off.
+static CTRL_ESC: AtomicBool = AtomicBool::new(false);
 /// Star Play waits for PLAY: Enter and Space press it.
 static STAR_PLAY: AtomicBool = AtomicBool::new(false);
 
@@ -73,6 +77,8 @@ pub fn set_star_play(waiting: bool) {
 static VOLUME_KEYS: AtomicBool = AtomicBool::new(false);
 /// Win+Space changes the keyboard language through the shell.
 static LANGUAGE_KEY: AtomicBool = AtomicBool::new(false);
+/// See [`set_number_desktops`].
+static NUMBER_DESKTOPS: AtomicBool = AtomicBool::new(false);
 /// See [`set_numbers_shown`].
 static NUMBERS_SHOWN: AtomicBool = AtomicBool::new(false);
 static WIN_DOWN: AtomicBool = AtomicBool::new(false);
@@ -90,6 +96,22 @@ pub const HOTKEY_SESSION: i32 = 2;
 /// Shortcuts of launcher commands have ids from here on, in the order they
 /// were given to [`Hooks::configure`].
 pub const HOTKEY_COMMANDS: i32 = 100;
+
+/// Whether Windows' Start menu never opens: neither the Windows key nor
+/// Ctrl+Esc (unless a command binds Ctrl+Esc).
+pub fn set_start_off(off: bool, commands: &[&str]) {
+    let own = [MOD_CONTROL.0 | MOD_NOREPEAT.0, u32::from(VK_ESCAPE.0)];
+    let free = !commands
+        .iter()
+        .any(|spec| parse(spec).is_some_and(|(m, key)| [m.0, key] == own));
+    START_OFF.store(off, Ordering::Relaxed);
+    CTRL_ESC.store(off && free, Ordering::Relaxed);
+}
+
+/// See [`set_start_off`].
+pub fn start_off() -> bool {
+    START_OFF.load(Ordering::Relaxed)
+}
 
 /// Whether the shell takes the volume keys from Windows.
 pub fn set_volume_keys(enabled: bool) {
@@ -109,6 +131,20 @@ pub fn language_key() -> bool {
 /// Whether the Windows key alone opens the shell's launcher.
 pub fn super_opens_launcher() -> bool {
     SUPER_TAP.load(Ordering::Relaxed)
+}
+
+/// Whether Win+digit switches desktops and Ctrl+Win+digit targets bar apps.
+pub fn set_number_desktops(enabled: bool) {
+    NUMBER_DESKTOPS.store(enabled, Ordering::Relaxed);
+}
+
+/// See [`set_number_desktops`].
+pub fn number_desktops() -> bool {
+    NUMBER_DESKTOPS.load(Ordering::Relaxed)
+}
+
+fn to_desktop(swapped: bool, ctrl: bool, shift: bool) -> bool {
+    if swapped { !ctrl && !shift } else { ctrl }
 }
 
 /// The bar's apps show their numbers: the Windows key was held to see them,
@@ -431,9 +467,9 @@ unsafe fn keyboard_inner(code: i32, wparam: WPARAM, lparam: LPARAM) -> (LRESULT,
                     events::push(Event::Workspace(workspace - 1));
                     true
                 } else if WIN_ALONE.swap(false, Ordering::Relaxed)
-                    && SUPER_TAP.load(Ordering::Relaxed)
+                    && (super_opens_launcher() || start_off())
                 {
-                    if !NUMBERS_SHOWN.load(Ordering::Relaxed) {
+                    if super_opens_launcher() && !NUMBERS_SHOWN.load(Ordering::Relaxed) {
                         events::push(Event::SuperTap);
                     }
                     true
@@ -466,8 +502,25 @@ unsafe fn keyboard_inner(code: i32, wparam: WPARAM, lparam: LPARAM) -> (LRESULT,
                         return (LRESULT(1), true);
                     }
                 }
+                if vk == VK_ESCAPE && CTRL_ESC.load(Ordering::Relaxed) {
+                    // SAFETY: Reads key states.
+                    let held = |key: VIRTUAL_KEY| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0;
+                    let start =
+                        held(VK_CONTROL) && !held(VK_SHIFT) && !held(VK_MENU) && !win_held();
+                    let repeat = SWALLOWED.load(Ordering::Relaxed) == vk.0;
+                    if start && !repeat {
+                        SWALLOWED.store(vk.0, Ordering::Relaxed);
+                        send_mask();
+                        if super_opens_launcher() {
+                            events::push(Event::SuperTap);
+                        }
+                    }
+                    if start || repeat {
+                        return (LRESULT(1), true);
+                    }
+                }
                 // Win+1 … Win+9: the bar's apps, as on Windows' taskbar, which
-                // is hidden. With Ctrl, workspaces.
+                // is hidden. With Ctrl, workspaces (or swapped in settings).
                 if (0x31..=0x39).contains(&vk.0) {
                     let repeat = SWALLOWED.load(Ordering::Relaxed) == vk.0;
                     // SAFETY: Reads key states.
@@ -476,7 +529,12 @@ unsafe fn keyboard_inner(code: i32, wparam: WPARAM, lparam: LPARAM) -> (LRESULT,
                         if !repeat {
                             let number = usize::from(vk.0 - 0x30);
                             SWALLOWED.store(vk.0, Ordering::Relaxed);
-                            if held(VK_CONTROL) {
+                            let linux = number_desktops();
+                            let desktop = to_desktop(linux, held(VK_CONTROL), held(VK_SHIFT));
+                            if desktop && linux {
+                                send_mask();
+                                events::push(Event::Hop(number - 1));
+                            } else if desktop {
                                 PENDING_WORKSPACE.store(number, Ordering::Relaxed);
                             } else {
                                 // Explorer never sees the digit: the release
@@ -639,6 +697,28 @@ impl Drop for Hooks {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn number_keys_go_to_apps_or_desktops() {
+        assert!(!to_desktop(false, false, false));
+        assert!(to_desktop(false, true, false));
+        assert!(!to_desktop(false, false, true));
+        assert!(to_desktop(true, false, false));
+        assert!(!to_desktop(true, true, false));
+        assert!(!to_desktop(true, false, true));
+    }
+
+    #[test]
+    fn ctrl_esc_is_the_shells_while_start_is_off() {
+        let takes = |off, commands: &[&str]| {
+            set_start_off(off, commands);
+            CTRL_ESC.load(Ordering::Relaxed)
+        };
+        assert!(takes(true, &["ctrl+shift+esc", "alt+k"]));
+        assert!(!takes(true, &["alt+k", "ctrl+esc"]));
+        assert!(start_off());
+        assert!(!takes(false, &[]) && !start_off());
+    }
 
     #[test]
     fn parses_shortcuts() {

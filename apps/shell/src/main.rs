@@ -15,6 +15,8 @@
 //! - `kromashell --recover`            replaces a stuck shell with a fresh one
 //! - `kromashell --autostart on|off`   starts the shell with Windows, or not
 //! - `kromashell --guard <pid>`        internal watchdog process
+//! - `kromashell --claude-status [--tee]` saves the Claude Code plan quota from
+//!   the status-line input; `--tee` passes the input through unchanged
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -31,7 +33,7 @@ mod ui;
 pub use data::{notes, shelf};
 pub use kromashell_shell::{bluetooth_watch as bluetooth, lyrics, media, weather};
 pub use platform::{
-    backdrop, desktop_layer as desktop, dragdrop, exclusive, flyouts, menu, picker, popup,
+    backdrop, desktop_layer as desktop, draft, dragdrop, exclusive, flyouts, menu, picker, popup,
     previews, tray_host,
 };
 pub use runtime::{actions, events, guard, hotkeys, pace, state};
@@ -39,12 +41,13 @@ pub use services::live_wallpaper;
 pub use ui::{icons, layout, strings, tokens};
 
 use std::{
-    env,
+    env, io,
     sync::atomic::{AtomicU32, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result, bail};
-use kromashell_shell::{autostart, shell_link, taskbar, workarea};
+use kromashell_shell::{autostart, shell_link, start_menu, taskbar, workarea};
 use windows::{
     Win32::{
         Foundation::{ERROR_ALREADY_EXISTS, GetLastError},
@@ -108,6 +111,7 @@ fn main() -> Result<()> {
         Some("--restore") => {
             workarea::restore_all();
             taskbar::give_back();
+            start_menu::give_back();
             desktop::hide_windows_icons(false);
             return Ok(());
         }
@@ -131,6 +135,21 @@ fn main() -> Result<()> {
                 Some(_) => bail!("the shell does not know `{command}`"),
                 None => bail!("KromaShell is not running"),
             };
+        }
+        Some("--claude-status") => {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |since| since.as_secs() as i64);
+            let tee = args.get(1).is_some_and(|arg| arg == "--tee");
+            let path = kromashell_config::quota::default_path();
+            let stdin = io::stdin().lock();
+            if let Err(error) =
+                kromashell_config::quota::capture(stdin, &mut io::stdout().lock(), tee, &path, now)
+            {
+                kromashell_shell::log::line(&format!("claude status: {error}"));
+                kromashell_shell::log::flush();
+            }
+            return Ok(());
         }
         Some(RECOVERED_FLAG) => {
             // A graphics driver that restarted needs a moment: without it the
@@ -223,8 +242,8 @@ fn run(recovered: Option<u32>) -> Result<()> {
         if let Some(files) = app.drag_out.take() {
             let shell: *mut app::App = &mut app;
             // SAFETY: `app` is only used through `shell` until it returns.
-            unsafe { dragdrop::drag_files(&files, step, shell.cast()) };
-            app.drag_ended();
+            let nowhere = unsafe { dragdrop::drag_files(&files, step, shell.cast()) };
+            app.drag_ended(nowhere);
             continue;
         }
         app.keep_polling();

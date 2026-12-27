@@ -11,20 +11,26 @@ pub mod tray;
 pub mod window_list;
 
 mod clock;
+mod quota;
 mod status;
 mod workspaces;
 
-use self::clock::{clock, clock_height};
-pub(crate) use self::status::{HEARTBEAT, HEARTBEAT_STILL, avatar_time};
-pub use self::status::{network_icon, power_button, pulsing_avatar, volume_icon};
-use self::status::{status_height, status_icons};
+use self::clock::{clock, clock_height, clock_length};
+use self::quota::{claude_quota, quota_label, quota_length, quota_style};
+pub use self::status::{avatar, network_icon, power_button, volume_icon};
+use self::status::{keyboard_width, status_height, status_icons};
 #[cfg(test)]
 use self::workspaces::count_label;
+pub use self::workspaces::windows_badge;
 use self::workspaces::{active_label, active_window, workspaces, workspaces_height};
 
 use std::time::Instant;
 
-use kromashell_core::{anim::Anim, geom::Rect};
+use kromashell_config::Config;
+use kromashell_core::{
+    anim::{Anim, logo_key},
+    geom::Rect,
+};
 use kromashell_theme::Color;
 
 use crate::{
@@ -32,7 +38,7 @@ use crate::{
     icons,
     layout::{self, Item, Justify},
     render::paint::TextStyle,
-    state::image_key,
+    state::{DesktopApp, image_key},
     ui::Ui,
 };
 
@@ -43,7 +49,7 @@ pub struct BarState {
     pub(super) selector: Anim,
     pub(super) selector_shown: bool,
     /// The current workspace's app tiles last frame, for the windows panel.
-    pub app_tiles: Vec<(Rect, crate::state::DesktopApp)>,
+    pub app_tiles: Vec<(Rect, DesktopApp)>,
     /// The tray button last frame, for the background apps bubble.
     pub tray: Option<Rect>,
     /// The network icon last frame, for the Wi-Fi panel.
@@ -57,15 +63,25 @@ pub struct BarState {
     /// The power button (the user's picture) last frame, for the session
     /// bubble.
     pub power: Option<Rect>,
-    /// How much room there is around it, to the items beside it.
-    pub power_room: f32,
+    /// The logo last frame, which an animated GIF redraws as it moves.
+    pub logo: Option<Rect>,
     /// The app folders' tiles last frame (with each folder's place), and
     /// the + that makes one.
     pub folder_tiles: Vec<(Rect, usize)>,
     pub add_folder: Option<Rect>,
-    /// The folder whose bubble is open (or closing).
+    /// The folder whose bubble is open (or closing), or [`MORE`].
     pub folder_open: Option<usize>,
+    /// The apps there was no room for, each with its desktop: the [`MORE`]
+    /// bubble shows them.
+    pub hidden: Vec<(usize, DesktopApp)>,
 }
+
+/// The place, among the app folders', of the button that shows the apps the
+/// bar has no room for.
+pub const MORE: usize = usize::MAX;
+
+/// Each desktop's apps as this bar shows them.
+pub(super) type Apps = [Vec<DesktopApp>];
 
 impl Default for BarState {
     fn default() -> Self {
@@ -79,10 +95,11 @@ impl Default for BarState {
             keyboard: None,
             battery: None,
             power: None,
-            power_room: 0.0,
+            logo: None,
             folder_tiles: Vec::new(),
             add_folder: None,
             folder_open: None,
+            hidden: Vec::new(),
         }
     }
 }
@@ -91,11 +108,34 @@ impl BarState {
     pub fn animating(&self, now: Instant) -> bool {
         self.selector.animating(now)
     }
+
+    /// Forgets where its items were last drawn: for a screen whose bar is
+    /// hidden, so none of its hover spots or drop targets linger.
+    pub fn clear(&mut self) {
+        self.app_tiles.clear();
+        self.tray = None;
+        self.network = None;
+        self.bluetooth = None;
+        self.keyboard = None;
+        self.battery = None;
+        self.power = None;
+        self.folder_tiles.clear();
+        self.add_folder = None;
+        self.folder_open = None;
+        self.hidden.clear();
+    }
 }
 
 /// The bar's full width for these tokens and border.
 pub fn width(ui_inner: f32, border: f32, padding_small: f32) -> f32 {
     ui_inner + padding_small.max(border) * 2.0
+}
+
+/// The bar's full width on a screen Windows scales by `screen_scale`, at
+/// the user's size for it.
+pub fn width_for(config: &Config, screen_scale: f32) -> f32 {
+    let t = crate::tokens::Tokens::for_bar(config, screen_scale);
+    width(t.bar_inner, config.border.thickness, t.padding.small)
 }
 
 enum Entry {
@@ -105,6 +145,7 @@ enum Entry {
     ActiveWindow,
     Tray,
     Weather,
+    ClaudeQuota,
     Clock,
     StatusIcons,
     Power,
@@ -119,6 +160,7 @@ fn entry(id: &str) -> Option<Entry> {
         "activeWindow" => Entry::ActiveWindow,
         "tray" => Entry::Tray,
         "weather" => Entry::Weather,
+        "claudeQuota" => Entry::ClaudeQuota,
         "clock" => Entry::Clock,
         "statusIcons" => Entry::StatusIcons,
         "power" => Entry::Power,
@@ -168,9 +210,19 @@ impl Fit {
     }
 }
 
-/// The two accent colours every gradient runs between.
+/// The bar's two accents, for its gradients: the main colour and the
+/// tertiary, each as it is whenever it stands out on the bar. A tertiary that
+/// does not (a dark grey on a black bar) gives way to a lighter main colour,
+/// so a gradient never fades into the bar.
 pub(super) fn accents(ui: &Ui) -> (Color, Color) {
-    (ui.pal.primary, ui.pal.tertiary)
+    let ground = ui.pal.surface;
+    let a = ui.pal.primary.legible_large_on(ground);
+    let b = if ui.pal.tertiary.stands_out_on(ground) {
+        ui.pal.tertiary
+    } else {
+        a.towards_ink_of(ground, 0.4)
+    };
+    (a, b)
 }
 
 /// The bar's long axis: vertical on the left and right edges, horizontal on
@@ -208,9 +260,35 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
     } else {
         0.0
     };
+    let quota = match &ui.state.claude_quota {
+        Some(quota) if entries.iter().any(|e| matches!(e, Entry::ClaudeQuota)) => quota.bar_rows(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_secs() as i64),
+        ),
+        _ => Vec::new(),
+    };
+    let quota_widths: Vec<f32> = quota
+        .iter()
+        .map(|(name, percent, _)| {
+            if vertical {
+                0.0
+            } else {
+                ui.p.measure(&quota_label(name, percent), quota_style(&t)).0
+            }
+        })
+        .collect();
+    let quota_len = quota_length(&t, vertical, &quota_widths);
+    let clock_len = if !vertical && entries.iter().any(|e| matches!(e, Entry::Clock)) {
+        clock_length(ui)
+    } else {
+        0.0
+    };
+    let keyboard_w = if vertical { 0.0 } else { keyboard_width(ui) };
     let spacing = t.spacing.medium;
     let centered = ui.config.bar.centered;
     let v_padding = t.padding.large;
+    let apps = ui.state.bar_apps(ui.config, monitor);
     let music_len = if entries.iter().any(|e| matches!(e, Entry::Music)) {
         music_length(ui, vertical)
     } else {
@@ -225,11 +303,16 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
                 Entry::Spacer | Entry::ActiveWindow => None,
                 Entry::Music => Some(music_len),
                 Entry::Logo => Some(inner),
-                Entry::Workspaces => Some(workspaces_height(ui, fit)),
+                Entry::Workspaces => Some(workspaces_height(ui, &apps, fit)),
                 Entry::Tray => Some(if fit.no_tray { 0.0 } else { inner * 0.6 }),
                 Entry::Weather => Some(weather_len),
-                Entry::Clock => Some(clock_height(ui, fit)),
-                Entry::StatusIcons => Some(status_height(ui, along)),
+                Entry::ClaudeQuota => Some(quota_len),
+                Entry::Clock => Some(if vertical {
+                    clock_height(ui, fit)
+                } else {
+                    clock_len
+                }),
+                Entry::StatusIcons => Some(status_height(ui, along, keyboard_w)),
                 Entry::Power => Some(inner),
             })
             .collect()
@@ -324,6 +407,7 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
 
     state.app_tiles.clear();
     state.folder_tiles.clear();
+    state.hidden.clear();
     state.add_folder = None;
     state.tray = None;
     state.network = None;
@@ -331,14 +415,20 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
     state.keyboard = None;
     state.battery = None;
     state.power = None;
+    state.logo = None;
     // The items sit in the frame itself, whole or gathered in the middle:
     // the bar is one with it, with no pane, edge or island of its own.
     for (entry, slot) in entries.iter().zip(&slots) {
         let Some(slot) = *slot else { continue };
         let rect = along.rect(slot, (cross, inner));
         match entry {
-            Entry::Logo => logo(ui, rect),
-            Entry::Workspaces => workspaces(ui, rect, state, fit, along),
+            Entry::Logo => {
+                state.logo = Some(rect);
+                logo(ui, rect);
+            }
+            Entry::Workspaces => {
+                workspaces(ui, rect, state, &apps, fit, along, monitor);
+            }
             Entry::Spacer => {}
             Entry::ActiveWindow => active_window(ui, rect, along),
             Entry::Tray => {
@@ -346,11 +436,11 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
                 tray(ui, rect);
             }
             Entry::Weather => crate::modules::weather::chip(ui, rect, vertical),
+            Entry::ClaudeQuota => claude_quota(ui, rect, &quota, &quota_widths, along),
             Entry::Clock => clock(ui, rect, fit, along),
-            Entry::StatusIcons => status_icons(ui, rect, state, along),
+            Entry::StatusIcons => status_icons(ui, rect, state, along, keyboard_w),
             Entry::Power => {
                 state.power = Some(rect);
-                state.power_room = spacing;
                 power_button(ui, rect);
             }
             Entry::Music => music(ui, rect, along),
@@ -388,7 +478,7 @@ pub fn equalizer(ui: &mut Ui, eq: Rect, main: Color, playing: bool) {
         let v = if !playing {
             0.2
         } else if sound.level > 0.01 {
-            sound.bands[[3, 14, 30][k]].clamp(0.15, 1.0)
+            sound.bands[[6, 28, 60][k]].clamp(0.15, 1.0)
         } else {
             0.35 + 0.3 * (clock * (5.0 + k as f32 * 1.7) + k as f32).sin().abs()
         };
@@ -493,6 +583,8 @@ fn music(ui: &mut Ui, rect: Rect, along: Along) {
         Rect::new(rect.x, rect.y, previous.x - rect.x, rect.h),
         Action::OpenPlayer,
     );
+    // The wheel moves between the apps playing (music, a video in a browser).
+    ui.scroll(rect, Action::Media(crate::media::Control::Source(0)));
     // Skipping back and forward, dimmed when the player can't.
     for (r, glyph, can, control) in [
         (
@@ -573,14 +665,23 @@ fn music(ui: &mut Ui, rect: Rect, along: Along) {
 static EQ_START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 
 /// The logo, on its own (no background): the image set in `bar.logo`, or
-/// KromaShell's. It grows a little under the pointer. Click: the launcher.
+/// KromaShell's, with the corners set in `bar.logo_rounding`. It grows a little under the pointer. Click: the launcher.
 fn logo(ui: &mut Ui, rect: Rect) {
     let hovered = ui.hovered(rect);
     ui.click(rect, Action::ToggleLauncher);
     let side = rect.w.min(rect.h) * if hovered { 0.92 } else { 0.82 };
     let image = rect.centered(side, side);
-    if let Some(logo) = ui.state.logo.clone() {
-        ui.p.image_fit(image_key(&format!("logo:{}", logo.width)), &logo, image);
+    if let Some((n, logo)) = ui.state.logo.clone() {
+        let rounding = if logo.own {
+            0.0
+        } else {
+            ui.config.bar.logo_rounding as f32 / 100.0
+        };
+        let (i, _) = logo.frame(ui.now);
+        if let Some(frame) = logo.frames.get(i) {
+            let key = image_key(&logo_key(n, i));
+            ui.p.image(key, frame, image, side / 2.0 * rounding);
+        }
     } else {
         let (cx, cy) = rect.center();
         let colour = ui.pal.primary;

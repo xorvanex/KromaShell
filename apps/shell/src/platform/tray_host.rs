@@ -678,6 +678,50 @@ pub enum Click {
     Menu,
 }
 
+/// The apps running in the background: those Windows keeps a tray icon of,
+/// then those that registered with the shell without a registry entry.
+pub fn background_apps() -> Vec<kromashell_shell::tray_apps::TrayApp> {
+    let mut apps = kromashell_shell::tray_apps::running();
+    let received = ICONS.lock().map_or_else(
+        |_| Vec::new(),
+        |icons| {
+            icons
+                .iter()
+                .filter(|icon| !icon.hidden && icon.callback != 0)
+                .map(|icon| icon.path.clone())
+                .collect()
+        },
+    );
+    let known: Vec<&str> = apps.iter().map(|app| app.path.as_str()).collect();
+    let missing = unlisted(&known, received);
+    apps.extend(missing.into_iter().map(|path| {
+        kromashell_shell::tray_apps::TrayApp {
+            name: std::path::Path::new(&path)
+                .file_stem()
+                .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned()),
+            path,
+            icon: None,
+        }
+    }));
+    apps
+}
+
+fn unlisted(known: &[&str], received: Vec<String>) -> Vec<String> {
+    let mut missing: Vec<String> = Vec::new();
+    for path in received {
+        let same = |other: &str| other.eq_ignore_ascii_case(&path);
+        let explorer = path.to_ascii_lowercase().ends_with(r"\explorer.exe");
+        if !path.is_empty()
+            && !explorer
+            && !known.iter().any(|k| same(k))
+            && !missing.iter().any(|m| same(m))
+        {
+            missing.push(path);
+        }
+    }
+    missing
+}
+
 /// Whether the program at `path` has a tray icon the shell can press.
 pub fn has_icon(path: &str) -> bool {
     ICONS.lock().is_ok_and(|icons| {
@@ -687,22 +731,49 @@ pub fn has_icon(path: &str) -> bool {
     })
 }
 
-/// Presses the tray icon of the program at `path` as Explorer would;
-/// returns false when it has none the shell knows.
+static LAST_MENU: Mutex<Option<(isize, u32)>> = Mutex::new(None);
+
+/// Presses the tray icons of the program at `path` as Explorer would.
 pub fn click(path: &str, click: Click) -> bool {
     let Ok(icons) = ICONS.lock() else {
         return false;
     };
-    let Some(icon) = icons
+    let matching: Vec<&Icon> = icons
         .iter()
-        .find(|icon| !icon.hidden && icon.callback != 0 && icon.path.eq_ignore_ascii_case(path))
-    else {
+        .filter(|icon| !icon.hidden && icon.callback != 0 && icon.path.eq_ignore_ascii_case(path))
+        .collect();
+    if matching.is_empty() {
         return false;
-    };
+    }
+    match click {
+        Click::Open => {
+            for icon in matching {
+                press(icon, click);
+            }
+        }
+        Click::Menu => {
+            let Ok(mut last) = LAST_MENU.lock() else {
+                return false;
+            };
+            let next = (*last)
+                .and_then(|(hwnd, id)| {
+                    matching
+                        .iter()
+                        .position(|icon| icon.hwnd == hwnd && icon.id == id)
+                })
+                .map_or(0, |at| (at + 1) % matching.len());
+            let icon = matching[next];
+            *last = Some((icon.hwnd, icon.id));
+            press(icon, click);
+        }
+    }
+    true
+}
+
+fn press(icon: &Icon, click: Click) {
     let hwnd = HWND(icon.hwnd as *mut _);
     let mut point = POINT::default();
-    // SAFETY: Out-pointer is a valid local; lets the app take the
-    // foreground for the window or menu it opens.
+    // SAFETY: Out-pointer is a valid local; lets the app take the foreground.
     unsafe {
         let _ = GetCursorPos(&raw mut point);
         let _ = AllowSetForegroundWindow(icon.pid);
@@ -718,8 +789,7 @@ pub fn click(path: &str, click: Click) -> bool {
         } else {
             (icon.id as usize, event as usize)
         };
-        // SAFETY: Posts the app's own callback message to its window, as
-        // Explorer does, without waiting for it.
+        // SAFETY: Posts the app's callback message without waiting for it.
         unsafe {
             let _ =
                 SendNotifyMessageW(hwnd, icon.callback, WPARAM(wparam), LPARAM(lparam as isize));
@@ -743,7 +813,6 @@ pub fn click(path: &str, click: Click) -> bool {
             }
         }
     }
-    true
 }
 
 #[cfg(test)]
@@ -761,6 +830,23 @@ mod tests {
         bytes.resize(8 + 24 + 256 + 8 + 512, 0);
         bytes.extend_from_slice(&version.to_le_bytes());
         bytes
+    }
+
+    #[test]
+    fn apps_windows_has_not_listed_are_added_once() {
+        let received = [
+            r"C:\Discord\app-2\Discord.exe",
+            r"C:\DISCORD\app-2\discord.exe",
+            r"C:\Steam\Steam.exe",
+            r"C:\Windows\Explorer.EXE",
+            "",
+        ]
+        .map(String::from)
+        .to_vec();
+        assert_eq!(
+            unlisted(&[r"c:\steam\steam.exe"], received),
+            [r"C:\Discord\app-2\Discord.exe"]
+        );
     }
 
     #[test]

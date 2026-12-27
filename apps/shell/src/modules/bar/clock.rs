@@ -1,4 +1,5 @@
 use kromashell_core::geom::Rect;
+use kromashell_theme::Color;
 
 use crate::{actions::Action, render::paint::TextStyle, ui::Ui};
 
@@ -6,6 +7,19 @@ use super::{Along, Fit, accents};
 
 fn digit_line(t: &crate::tokens::Tokens) -> f32 {
     t.font.large * 1.12
+}
+
+/// The weight of the bar clock's digits, hours and minutes alike.
+const CLOCK_WEIGHT: f32 = 650.0;
+
+enum ClockPiece {
+    Text {
+        text: String,
+        style: TextStyle,
+        line: f32,
+        colour: Color,
+    },
+    Dots,
 }
 
 pub(super) fn clock_height(ui: &Ui, fit: Fit) -> f32 {
@@ -24,12 +38,86 @@ pub(super) fn clock_height(ui: &Ui, fit: Fit) -> f32 {
     h
 }
 
+fn clock_pieces(ui: &Ui, weekday: bool, along: Along) -> Vec<ClockPiece> {
+    let t = ui.t;
+    let pal = ui.pal;
+    let (hour_colour, _) = accents(ui);
+    let c = &ui.config.bar.clock;
+    let clock = ui.state.clock;
+    let mut pieces = Vec::new();
+    if weekday && c.show_icon && matches!(along, Along::Vertical) {
+        let day = crate::state::format_date(clock.year, clock.month, clock.day, "ddd")
+            .trim_end_matches('.')
+            .to_uppercase();
+        pieces.push(ClockPiece::Text {
+            text: day.chars().take(3).collect(),
+            style: TextStyle::new(t.font.small * 0.85).weight(700.0).center(),
+            line: t.font.small * 1.25,
+            colour: hour_colour,
+        });
+    }
+    if c.show_date {
+        pieces.push(ClockPiece::Text {
+            text: clock.day.to_string(),
+            style: TextStyle::new(t.font.normal).weight(500.0).center(),
+            line: t.font.normal * 1.4,
+            colour: pal.on_surface_variant,
+        });
+    }
+    let twelve = ui.config.services.use_twelve_hour_clock;
+    let size = t.font.large * 1.0;
+    pieces.push(ClockPiece::Text {
+        text: clock.hour_text(twelve),
+        style: TextStyle::new(size).weight(CLOCK_WEIGHT).center(),
+        line: digit_line(t),
+        colour: hour_colour,
+    });
+    pieces.push(ClockPiece::Dots);
+    pieces.push(ClockPiece::Text {
+        text: format!("{:02}", clock.minute),
+        style: TextStyle::new(size).weight(CLOCK_WEIGHT).center(),
+        line: digit_line(t),
+        colour: pal.on_surface,
+    });
+    if c.show_seconds {
+        pieces.push(ClockPiece::Text {
+            text: format!("{:02}", clock.second),
+            style: TextStyle::new(t.font.normal).center(),
+            line: t.font.normal * 1.2,
+            colour: pal.on_surface_variant,
+        });
+    }
+    pieces
+}
+
+fn clock_piece_length(ui: &mut Ui, piece: &ClockPiece, along: Along) -> f32 {
+    let (text, style, line) = match piece {
+        ClockPiece::Text {
+            text, style, line, ..
+        } => (text, *style, *line),
+        ClockPiece::Dots => return ui.t.spacing.extra_small,
+    };
+    let (tw, _) = ui.p.measure(text, style);
+    match along {
+        Along::Vertical => line,
+        Along::Horizontal => tw.max(line) + 8.0,
+    }
+}
+
+pub(super) fn clock_length(ui: &mut Ui) -> f32 {
+    let pieces = clock_pieces(ui, false, Along::Horizontal);
+    let len: f32 = pieces
+        .iter()
+        .map(|piece| clock_piece_length(ui, piece, Along::Horizontal))
+        .sum();
+    ui.t.padding.small * 2.0 + len
+}
+
 pub(super) fn clock(ui: &mut Ui, rect: Rect, fit: Fit, along: Along) {
     let t = *ui.t;
     let pal = *ui.pal;
-    let (a, b) = accents(ui);
-    let c = ui.config.bar.clock.clone();
-    let clock = ui.state.clock;
+    let (hour_colour, _) = accents(ui);
+    let minute_colour = pal.on_surface;
     ui.button(
         rect,
         t.rounding.large,
@@ -37,7 +125,6 @@ pub(super) fn clock(ui: &mut Ui, rect: Rect, fit: Fit, along: Along) {
         Action::ToggleDashboard,
     );
     let mut pos = along.span(rect).0 + t.padding.small;
-    // A piece of the clock, `len` long along the bar.
     let segment = |pos: &mut f32, len: f32| -> Rect {
         let r = match along {
             Along::Vertical => Rect::new(rect.x, *pos, rect.w, len),
@@ -46,78 +133,29 @@ pub(super) fn clock(ui: &mut Ui, rect: Rect, fit: Fit, along: Along) {
         *pos += len;
         r
     };
-    // A text piece's length along the bar: its line on a side bar, its
-    // measured width (with slack, or the text is ellipsised) on a top or
-    // bottom one.
-    let fit_len = |measured: f32, line: f32| match along {
-        Along::Vertical => line,
-        Along::Horizontal => measured.max(line) + 8.0,
-    };
-    // Weekday, date and seconds only on a side bar: a horizontal one shows
-    // the compact hour and minute.
-    let stacked = matches!(along, Along::Vertical);
-    if stacked && c.show_icon && !fit.no_weekday {
-        let h = t.font.small * 1.25;
-        let day = crate::state::format_date(clock.year, clock.month, clock.day, "ddd")
-            .trim_end_matches('.')
-            .to_uppercase();
-        let short: String = day.chars().take(3).collect();
-        let style = TextStyle::new(t.font.small * 0.85).weight(700.0).center();
-        let (tw, _) = ui.p.measure(&short, style);
-        ui.p.text(&short, segment(&mut pos, fit_len(tw, h)), style, b);
-    }
-    if c.show_date {
-        let h = t.font.normal * 1.4;
-        let date = clock.day.to_string();
-        let style = TextStyle::new(t.font.normal).weight(500.0).center();
-        let (tw, _) = ui.p.measure(&date, style);
-        ui.p.text(
-            &date,
-            segment(&mut pos, fit_len(tw, h)),
-            style,
-            pal.on_surface_variant,
-        );
-    }
-    // Big gradient hours over light minutes, with two dots between.
-    let line = digit_line(&t);
-    let twelve = ui.config.services.use_twelve_hour_clock;
-    let size = t.font.large * 1.0;
-    let hours = clock.hour_text(twelve);
-    let style = TextStyle::new(size).weight(700.0).center();
-    let (tw, _) = ui.p.measure(&hours, style);
-    ui.p.text(&hours, segment(&mut pos, fit_len(tw, line)), style, a);
-    let dots = segment(&mut pos, t.spacing.extra_small);
     let (cx, cy) = rect.center();
-    match along {
-        Along::Vertical => {
-            let dot_y = dots.y + dots.h / 2.0;
-            ui.p.circle(cx - 4.0, dot_y, 1.8, a);
-            ui.p.circle(cx + 4.0, dot_y, 1.8, b);
+    for piece in clock_pieces(ui, !fit.no_weekday, along) {
+        let len = clock_piece_length(ui, &piece, along);
+        let slot = segment(&mut pos, len);
+        match piece {
+            ClockPiece::Text {
+                text,
+                style,
+                colour,
+                ..
+            } => ui.p.text(&text, slot, style, colour),
+            ClockPiece::Dots => match along {
+                Along::Vertical => {
+                    let dot_y = slot.y + slot.h / 2.0;
+                    ui.p.circle(cx - 4.0, dot_y, 1.8, hour_colour);
+                    ui.p.circle(cx + 4.0, dot_y, 1.8, minute_colour);
+                }
+                Along::Horizontal => {
+                    let dot_x = slot.x + slot.w / 2.0;
+                    ui.p.circle(dot_x, cy - 4.0, 1.8, hour_colour);
+                    ui.p.circle(dot_x, cy + 4.0, 1.8, minute_colour);
+                }
+            },
         }
-        Along::Horizontal => {
-            let dot_x = dots.x + dots.w / 2.0;
-            ui.p.circle(dot_x, cy - 4.0, 1.8, a);
-            ui.p.circle(dot_x, cy + 4.0, 1.8, b);
-        }
-    }
-    let minutes = format!("{:02}", clock.minute);
-    let style = TextStyle::new(size).weight(700.0).center();
-    let (tw, _) = ui.p.measure(&minutes, style);
-    ui.p.text(
-        &minutes,
-        segment(&mut pos, fit_len(tw, line)),
-        style,
-        pal.on_surface,
-    );
-    if c.show_seconds {
-        let seconds = format!("{:02}", clock.second);
-        let style = TextStyle::new(t.font.normal).center();
-        let (tw, _) = ui.p.measure(&seconds, style);
-        ui.p.text(
-            &seconds,
-            segment(&mut pos, fit_len(tw, t.font.normal * 1.2)),
-            style,
-            pal.on_surface_variant,
-        );
     }
 }
