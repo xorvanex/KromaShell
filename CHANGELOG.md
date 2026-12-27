@@ -17,6 +17,24 @@ copia la sección de la versión que se publica a la release de GitHub.
 > historial anterior para conservar únicamente las versiones publicadas en
 > KromaShell.
 
+## [1.2.0]
+
+### English
+
+- **Lighter, solid Settings UI**: removed the WebGL2 glass lens overlay (`lens.ts`) so Settings stays crisp, readable, and uses far less memory while preserving CSS `backdrop-filter` liquid glass and accent glow themes.
+- **Live wallpaper sleep & cleaner RAM**: animated video wallpapers now close their Media Foundation player (`MFShutdown` RAII) after being covered for 10 seconds while keeping their last frame, resuming where they left off when shown again; idle memory is trimmed above 96 MB (`trim_memory_over`).
+- **Smoother pacing & background workers**: `pace` now measures only the drawing thread (`GetThreadTimes`) instead of the entire process, and heavy background workers (`catalogue`, `shelf-thumbs`) run at below-normal thread priority so UI rendering never stutters.
+- **Taskbar, Start menu, AppBar, virtual desktops & lyrics fixes**: added empty-region taskbar hiding helpers and instant `EVENT_OBJECT_SHOW` repair, `start_menu::give_back()` crash/exit recovery, exact AppBar work-area equality with stale-registration reset on `force`, virtual desktop `hop` tracking, tray helper process cleanup on quit, and exponential backoff (5s–60s) when offline in lyrics fetching.
+- **Readability & engineering quality**: solid clock hours/active window text on the bar, bounded `brightness`/`mixer` worker queues, system directory resolution (`GetSystemDirectoryW`/`GetWindowsDirectoryW`), ESLint 9 enforced as its own strict CI step with stricter TypeScript (`noUncheckedIndexedAccess`, `noFallthroughCasesInSwitch`), CSS RTL logical properties, updated stale i18n keys with regression tests, and modular splits keeping all source files under 860 lines.
+
+### Español
+
+- **Ajustes sólidos y más ligeros**: se eliminó la lente WebGL2 (`lens.ts`) para mantener el panel de Ajustes nítido, legible y con mucho menos consumo de RAM, conservando el cristal líquido CSS (`backdrop-filter`) y el brillo de acento.
+- **Suspensión de fondos en video y menor RAM**: los fondos animados de video cierran su reproductor de Media Foundation (`MFShutdown` RAII) tras 10 segundos cubiertos manteniendo su último fotograma y reanudando donde quedaron al mostrarse de nuevo; se libera memoria inactiva por encima de 96 MB (`trim_memory_over`).
+- **Mejor fluidez y hilos en segundo plano**: `pace` ahora mide solo el hilo de dibujo (`GetThreadTimes`) en lugar de todo el proceso, y los workers pesados (`catalogue`, `shelf-thumbs`) corren con prioridad inferior a la normal para no frenar la interfaz.
+- **Barra de tareas, Inicio, AppBar, escritorios virtuales y letras**: soporte de región vacía y reparación instantánea en `EVENT_OBJECT_SHOW` para la barra de tareas, restauración `start_menu::give_back()` al salir o tras fallo, igualdad exacta de área reservada AppBar con reinicio en `force`, salto rastreado (`hop`) entre escritorios virtuales, cierre de procesos auxiliares de bandeja al salir y retroceso exponencial (5s–60s) en errores de red de letras.
+- **Legibilidad y calidad de ingeniería**: texto sólido en reloj y ventana activa de la barra, colas acotadas en `brightness`/`mixer`, rutas seguras del sistema (`GetSystemDirectoryW`/`GetWindowsDirectoryW`), ESLint 9 como paso estricto separado en CI junto con TypeScript más estricto (`noUncheckedIndexedAccess`, `noFallthroughCasesInSwitch`), propiedades lógicas RTL en CSS, claves i18n actualizadas con tests de regresión y división modular que deja todos los archivos por debajo de 860 líneas.
+
 ## [1.1.1]
 
 ### English
