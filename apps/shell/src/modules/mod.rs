@@ -13,7 +13,10 @@ pub mod overlays;
 pub mod popouts;
 
 pub use bar::{tray, window_list};
-pub use desktop::{categories, clocks, drip, folder, gallery, neon, shelf, widgets};
+pub use desktop::{
+    categories, clocks, depth, drip, folder, gallery, mouth, music_wall, neon, shelf, text,
+    visualizer, widgets,
+};
 pub use drawers::{dashboard, launcher, osd, session, weather};
 pub use editor::inspector;
 pub use media::{lyric_fx, lyrics};

@@ -13,6 +13,7 @@ use crate::app::WM_APPS;
 use crate::app::WM_APPS_SHELL;
 use crate::app::WM_AUDIO;
 use crate::app::WM_BLUETOOTH;
+use crate::app::WM_BRIGHTNESS;
 use crate::app::WM_CONFIG;
 use crate::app::WM_DESKTOPS;
 use crate::app::WM_LANGUAGE;
@@ -47,6 +48,7 @@ use crate::render::Gpu;
 use crate::render::paint;
 use crate::screen;
 use crate::screen::Screen;
+use crate::state::Logo;
 use crate::state::SystemState;
 use crate::strings;
 use crate::tokens::Tokens;
@@ -57,7 +59,9 @@ use kromashell_config::Side;
 use kromashell_shell::desktops;
 use kromashell_shell::desktops::WindowDesktops;
 use kromashell_shell::icons::IconImage;
+use kromashell_shell::monitors as displays;
 use kromashell_shell::shell_link;
+use kromashell_shell::start_menu;
 use kromashell_shell::status::AudioWatch;
 use kromashell_shell::status::NetworkWatch;
 use kromashell_shell::sysinfo::Sampler;
@@ -69,6 +73,7 @@ use kromashell_shell::workarea;
 use kromashell_shell::workarea::Reserve;
 use kromashell_theme::Theme;
 use kromashell_theme::Variant;
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -81,9 +86,7 @@ use windows::Win32::Foundation::LPARAM;
 use windows::Win32::Foundation::LRESULT;
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Foundation::WPARAM;
-use windows::Win32::Graphics::Gdi::EnumDisplayMonitors;
 use windows::Win32::Graphics::Gdi::GetMonitorInfoW;
-use windows::Win32::Graphics::Gdi::HDC;
 use windows::Win32::Graphics::Gdi::HMONITOR;
 use windows::Win32::Graphics::Gdi::MONITORINFO;
 use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
@@ -92,18 +95,20 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Accessibility::HWINEVENTHOOK;
 use windows::Win32::UI::Accessibility::SetWinEventHook;
 use windows::Win32::UI::Accessibility::UnhookWinEvent;
-use windows::Win32::UI::HiDpi::GetDpiForMonitor;
-use windows::Win32::UI::HiDpi::MDT_EFFECTIVE_DPI;
 use windows::Win32::UI::WindowsAndMessaging::CreateWindowExW;
 use windows::Win32::UI::WindowsAndMessaging::DefWindowProcW;
 use windows::Win32::UI::WindowsAndMessaging::EVENT_OBJECT_CREATE;
 use windows::Win32::UI::WindowsAndMessaging::EVENT_OBJECT_DESTROY;
 use windows::Win32::UI::WindowsAndMessaging::EVENT_OBJECT_HIDE;
+use windows::Win32::UI::WindowsAndMessaging::EVENT_OBJECT_LOCATIONCHANGE;
 use windows::Win32::UI::WindowsAndMessaging::EVENT_OBJECT_NAMECHANGE;
+use windows::Win32::UI::WindowsAndMessaging::EVENT_OBJECT_REORDER;
 use windows::Win32::UI::WindowsAndMessaging::EVENT_OBJECT_SHOW;
 use windows::Win32::UI::WindowsAndMessaging::EVENT_SYSTEM_FOREGROUND;
 use windows::Win32::UI::WindowsAndMessaging::EVENT_SYSTEM_MINIMIZEEND;
 use windows::Win32::UI::WindowsAndMessaging::EVENT_SYSTEM_MINIMIZESTART;
+use windows::Win32::UI::WindowsAndMessaging::EVENT_SYSTEM_MOVESIZEEND;
+use windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow;
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 use windows::Win32::UI::WindowsAndMessaging::OBJID_WINDOW;
 use windows::Win32::UI::WindowsAndMessaging::PostQuitMessage;
@@ -224,11 +229,28 @@ pub(in crate::app) unsafe extern "system" fn win_event(
     _thread: u32,
     _time: u32,
 ) {
+    // The order of the windows changed (told of the desktop window that
+    // holds them all): Win+D may have put Windows' desktop over ours, with no
+    // other window opening, closing or coming to the front.
+    if event == EVENT_OBJECT_REORDER {
+        // SAFETY: Plain query.
+        if hwnd == unsafe { GetDesktopWindow() } {
+            events::push(Event::Reordered);
+        }
+        return;
+    }
     if object != OBJID_WINDOW.0 || child != 0 || hwnd.is_invalid() {
         return;
     }
-    if event == EVENT_OBJECT_SHOW {
+    if matches!(event, EVENT_OBJECT_SHOW | EVENT_OBJECT_LOCATIONCHANGE) {
         kromashell_shell::taskbar::repair_if_shown(hwnd);
+    }
+    if event == EVENT_OBJECT_LOCATIONCHANGE {
+        return;
+    }
+    // An administrator prompt left in the taskbar KromaShell hides.
+    if matches!(event, EVENT_OBJECT_SHOW | EVENT_SYSTEM_MINIMIZESTART) {
+        kromashell_shell::elevation::raise_if_prompt(hwnd);
     }
     match event {
         // Windows' volume or brightness indicator: hidden at once, and
@@ -250,44 +272,48 @@ pub(in crate::app) unsafe extern "system" fn win_event(
     }
 }
 
-pub(in crate::app) fn monitors() -> Vec<(isize, RECT, f32)> {
-    unsafe extern "system" fn each(
-        monitor: HMONITOR,
-        _: HDC,
-        _: *mut RECT,
-        data: LPARAM,
-    ) -> windows::core::BOOL {
-        // SAFETY: `data` is the Vec passed below, alive for the enumeration.
-        let list = unsafe { &mut *(data.0 as *mut Vec<(isize, RECT, f32)>) };
-        let mut info = MONITORINFO {
-            cbSize: size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        // SAFETY: Read-only queries with valid out-pointers.
-        unsafe {
-            if GetMonitorInfoW(monitor, &mut info).as_bool() {
-                let (mut x, mut y) = (96u32, 96u32);
-                let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut x, &mut y);
-                list.push((
-                    screen::monitor_key(monitor),
-                    info.rcMonitor,
-                    x as f32 / 96.0,
-                ));
-            }
-        }
-        true.into()
-    }
-    let mut list: Vec<(isize, RECT, f32)> = Vec::new();
-    // SAFETY: The callback only writes into `list`.
-    unsafe {
-        let _ = EnumDisplayMonitors(
-            None,
-            None,
-            Some(each),
-            LPARAM(std::ptr::from_mut(&mut list) as isize),
-        );
+/// The monitors with their numbers, 1 on, in the order Windows names them
+/// (`\\.\DISPLAY1`…).
+pub(in crate::app) fn numbered(monitors: impl Iterator<Item = isize>) -> Vec<(isize, u32)> {
+    let mut list: Vec<(isize, u32)> = monitors
+        .map(|monitor| {
+            let mut info = windows::Win32::Graphics::Gdi::MONITORINFOEXW::default();
+            info.monitorInfo.cbSize =
+                size_of::<windows::Win32::Graphics::Gdi::MONITORINFOEXW>() as u32;
+            // SAFETY: The structure says its full size and outlives the call.
+            let found = unsafe {
+                GetMonitorInfoW(
+                    HMONITOR(monitor as *mut _),
+                    (&raw mut info).cast::<MONITORINFO>(),
+                )
+            };
+            let name = String::from_utf16_lossy(&info.szDevice);
+            let digits: String = name.chars().filter(char::is_ascii_digit).collect();
+            let number = digits.parse().unwrap_or(u32::MAX);
+            (monitor, if found.as_bool() { number } else { u32::MAX })
+        })
+        .collect();
+    list.sort_by_key(|(_, number)| *number);
+    for (place, (_, number)) in list.iter_mut().enumerate() {
+        *number = place as u32 + 1;
     }
     list
+}
+
+/// Notes a screen's size and scale, to tell from the log what someone has.
+pub(in crate::app) fn log_screen(rect: RECT, scale: f32) {
+    kromashell_shell::log::line(&format!(
+        "screen: {}x{} at {},{}, scale {:.0} %",
+        rect.right - rect.left,
+        rect.bottom - rect.top,
+        rect.left,
+        rect.top,
+        scale * 100.0
+    ));
+}
+
+pub(in crate::app) fn monitors() -> Vec<displays::Monitor> {
+    displays::list()
 }
 
 /// The wallpaper file and when it was written, to notice a new wallpaper
@@ -303,65 +329,57 @@ pub(in crate::app) fn wallpaper_result_is_current(current: u64, received: u64) -
 }
 
 /// The bar's logo: the image at `path` (any format Windows decodes, PNG
-/// with transparency included), or KromaShell's own when empty or unreadable.
-/// Requires COM on the calling thread.
-pub(in crate::app) fn load_logo(path: &str) -> Option<IconImage> {
+/// with transparency included) as a square, filled with `cover` or else whole;
+/// KromaShell's own when empty or unreadable. Requires COM on the calling thread.
+pub(in crate::app) fn load_logo(path: &str, cover: bool) -> Option<Logo> {
     static BUNDLED: &[u8] = include_bytes!("../../../../../assets/brand/kromashell-1024.png");
-    let path = path.trim();
-    if !path.is_empty()
-        && let Some(image) = kromashell_shell::wallpaper::thumbnail(std::path::Path::new(path), 256)
-    {
-        return Some(trim_transparent(image));
-    }
-    kromashell_shell::imagery::decode(BUNDLED, 128, 4_000_000)
+    let path = Path::new(path.trim());
+    let (frames, delays): (Vec<IconImage>, Vec<u32>) = if path.as_os_str().is_empty() {
+        (Vec::new(), Vec::new())
+    } else if let Some(frames) = crate::live_wallpaper::logo_frames(path, 128) {
+        frames
+            .into_iter()
+            .map(|(image, delay)| (image, delay.as_millis() as u32))
+            .unzip()
+    } else {
+        if kromashell_shell::wallpaper::media(path) == Some(kromashell_shell::wallpaper::Media::Gif)
+        {
+            kromashell_shell::log::line(&format!(
+                "logo: {} will not animate (unreadable, a single frame, or too large or long)",
+                path.file_name().unwrap_or_default().display()
+            ));
+        }
+        let still = kromashell_shell::wallpaper::thumbnail(path, 512);
+        (still.into_iter().collect(), Vec::new())
+    };
+    let own = frames.is_empty();
+    let frames = if own {
+        vec![kromashell_shell::imagery::decode(BUNDLED, 128, 4_000_000)?]
+    } else {
+        kromashell_shell::imagery::squared(frames, cover)
+    };
+    Some(Logo {
+        own,
+        frames,
+        delays,
+        start: Instant::now(),
+    })
 }
 
-/// Crops transparent margins (logos often come with a wide empty border),
-/// keeping the result square so it centres in its slot.
-pub(in crate::app) fn trim_transparent(image: IconImage) -> IconImage {
-    let (w, h) = (image.width as usize, image.height as usize);
-    let alpha = |x: usize, y: usize| image.bgra[(y * w + x) * 4 + 3];
-    let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
-    for y in 0..h {
-        for x in 0..w {
-            if alpha(x, y) > 24 {
-                x0 = x0.min(x);
-                y0 = y0.min(y);
-                x1 = x1.max(x);
-                y1 = y1.max(y);
-            }
-        }
-    }
-    if x0 > x1 || y0 > y1 {
-        return image;
-    }
-    // Square around the content's centre.
-    let side = (x1 - x0 + 1).max(y1 - y0 + 1);
-    let cx = (x0 + x1) / 2;
-    let cy = (y0 + y1) / 2;
-    let left = cx.saturating_sub(side / 2);
-    let top = cy.saturating_sub(side / 2);
-    let mut bgra = vec![0u8; side * side * 4];
-    for y in 0..side {
-        for x in 0..side {
-            let (sx, sy) = (left + x, top + y);
-            if sx < w && sy < h {
-                let from = (sy * w + sx) * 4;
-                let to = (y * side + x) * 4;
-                bgra[to..to + 4].copy_from_slice(&image.bgra[from..from + 4]);
-            }
-        }
-    }
-    IconImage {
-        width: side as u32,
-        height: side as u32,
-        bgra,
-    }
+pub(in crate::app) fn shows_logo(screen: &Screen, border: f32) -> bool {
+    !screen.is_fullscreen
+        && screen.bar_state.logo.is_some()
+        && screen.placements.bar_width > border + 1.0
 }
 
 impl Drop for App {
     fn drop(&mut self) {
-        for hook in self.win.win_hooks.drain(..) {
+        for hook in self
+            .win
+            .win_hooks
+            .drain(..)
+            .chain(self.win.taskbar_hook.take())
+        {
             // SAFETY: Removes hooks installed in `install_win_events`.
             unsafe {
                 let _ = UnhookWinEvent(hook);
@@ -372,6 +390,7 @@ impl Drop for App {
         crate::flyouts::restore();
         // Windows' desktop icons, if KromaShell's desktop hid them.
         crate::desktop::hide_windows_icons(false);
+        start_menu::give_back();
         // Work area first: giving the taskbar back then lets Explorer
         // reserve the taskbar's strip itself.
         workarea::restore_all();
@@ -542,14 +561,21 @@ impl App {
                 anim: false,
                 anim_ms: 0,
                 drip_last: None,
-                drip_saved: Instant::now(),
                 claude: Arc::default(),
                 claude_busy: Arc::default(),
+                carried_out: None,
+                desk_keys: None,
+                desk_landing: None,
+                desk_visitor: None,
+                eye_target: (0.0, 0.0),
+                eye_look: (0.0, 0.0),
+                wall_moved: false,
             },
             wall: WallpaperState {
                 source: None,
                 generation: 0,
-                subject_wanted: None,
+                logo_generation: 0,
+                target: None,
                 forced: false,
                 stamp: wallpaper_stamp(),
                 watch: RegistryWatch::new(
@@ -562,12 +588,19 @@ impl App {
                 engine_wallpaper: None,
                 engine_checked: Instant::now(),
                 live: None,
+                screen_walls: crate::app::screen_walls::ScreenWalls::new(),
+                screen_wall_count: 0,
                 setting: None,
                 reading: None,
             },
             playback: PlaybackState {
                 audio: AudioWatch::new(control.0 as isize, WM_AUDIO),
                 _network: NetworkWatch::new(control.0 as isize, WM_NETWORK),
+                _brightness: kromashell_shell::power::BrightnessWatch::new(
+                    control.0 as isize,
+                    WM_BRIGHTNESS,
+                ),
+                brightness_key: None,
                 bluetooth: bluetooth::Monitor::new(control.0 as isize, WM_BLUETOOTH).ok(),
                 media: media::Watch::start(control, WM_MEDIA),
                 lyrics: crate::lyrics::Fetcher::start(
@@ -585,6 +618,7 @@ impl App {
                 mic_test: None,
                 wifi_scanned: None,
                 weather_error_logged: None,
+                claude_quota_error_logged: None,
                 bluetooth_looked: None,
                 music_tick: Instant::now(),
             },
@@ -599,8 +633,7 @@ impl App {
                 pointer_polled: None,
                 pointer_timer: false,
                 poll_running: false,
-                avatar_running: false,
-                avatar_rests: false,
+                logo_running: false,
                 dashboard_tick: Instant::now(),
                 rest_at: Some(Instant::now() + REST_AFTER),
                 shortcuts: Vec::new(),
@@ -627,6 +660,7 @@ impl App {
                 sampler: Sampler::default(),
                 hooks: Hooks::new(control),
                 win_hooks: Vec::new(),
+                taskbar_hook: None,
                 tray_host: None,
                 pins: Vec::new(),
                 first_seen: std::collections::HashMap::new(),
@@ -635,6 +669,7 @@ impl App {
                 preview_counter: 0,
                 captured_at: Instant::now(),
                 reservation_repaired: None,
+                screens_repaired: None,
                 reservation_repairs: Vec::new(),
                 reservation_paused: None,
             },
@@ -653,7 +688,9 @@ impl App {
         app.configure_hotkeys();
         crate::flyouts::set_enabled(app.config.osd.enabled);
         hotkeys::set_volume_keys(app.config.osd.enabled && app.playback.audio.is_some());
+        hotkeys::set_number_desktops(app.config.launcher.win_numbers == "desktops");
         app.update_language_key();
+        taskbar::set_off(app.config.general.taskbar_off);
         if app.config.general.replace_taskbar {
             taskbar::take_over();
             app.win.tray_host = crate::tray_host::TrayHost::start();
@@ -670,8 +707,6 @@ impl App {
         }
         listen_to_mouse(control);
         app.reserve_space();
-        // The liquid the drip widget left last time is still there.
-        app.state.drip.levels = crate::modules::drip::load();
         // Notes live apart from their widgets; widgets' text joins them.
         app.state.notes = crate::notes::Notes::load();
         app.adopt_notes();

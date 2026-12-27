@@ -4,10 +4,13 @@ use kromashell_config::widget_min_size;
 use kromashell_core::geom::Rect;
 
 use crate::{
-    actions::{Action, Desk},
+    actions::{Action, Desk, Pick},
     app::App,
     desktop::{Drag, Grab},
-    modules::widgets::{self, GRID},
+    modules::{
+        music_wall::{Choose, WALL},
+        widgets::{self, GRID},
+    },
     screen::BarDrop,
     ui::HitKind,
 };
@@ -43,19 +46,39 @@ impl App {
             self.desk.desks[i].dirty = true;
         }
         self.desk.desks[i].pointer = Some((lx, ly));
+        if self.state.brush.is_some() {
+            if !self.painting_on(i) {
+                return;
+            }
+            if !self.move_tools(i, (lx, ly)) {
+                self.follow_stroke(i, (lx, ly));
+            }
+            return;
+        }
         if self.drag_band(i, (lx, ly)) || self.drag_fence(i, (lx, ly)) {
             return;
+        }
+        // Over another screen, that one draws what is held.
+        let (over, there) = self.over_layer(i, (lx, ly));
+        if over != i {
+            self.desk.desks[i].pointer = None;
+            self.desk.desks[over].pointer = Some(there);
         }
         if let Some(drag) = &mut self.desk.icon_drag
             && drag.layer == i
         {
+            if std::mem::replace(&mut drag.over, over) != over {
+                for desk in &mut self.desk.desks {
+                    desk.dirty = true;
+                }
+            }
             let (dx, dy) = (lx - drag.from.0, ly - drag.from.1);
             if drag.moved || dx * dx + dy * dy > 36.0 {
                 if !drag.moved {
                     drag.since = Some(Instant::now());
                 }
                 drag.moved = true;
-                self.desk.desks[i].dirty = true;
+                self.desk.desks[over].dirty = true;
             }
             let held = drag.moved.then(|| (drag.ids.clone(), drag.anchor.clone()));
             // Over the bar or a folder (another window): it lights up where
@@ -66,6 +89,7 @@ impl App {
                     .any(|id| crate::app::lands(drop, id))
                     .then_some((n, drop, (anchor, at)))
             });
+            let out = over.is_none();
             for (n, screen) in self.screens.iter_mut().enumerate() {
                 let (drop, ghost) = match &over {
                     Some((s, drop, ghost)) if *s == n => (Some(*drop), Some(ghost.clone())),
@@ -77,6 +101,16 @@ impl App {
                     screen.dirty = true;
                 }
             }
+            if out {
+                self.carry_out(i, x, y);
+            }
+            return;
+        }
+        if let Some(panel) = &mut self.state.wall_panel
+            && let Some((dx, dy)) = panel.held
+        {
+            panel.at = Some((lx - dx, ly - dy));
+            self.desk.desks[i].dirty = true;
             return;
         }
         let Some(mut drag) = self.desk.desks[i].drag else {
@@ -98,7 +132,10 @@ impl App {
                 self.desk.desks[i].dirty = true;
             }
         }
-        let (bounds, safe) = self.widget_space(&self.desk.desks[i]);
+        // A widget moves to the screen the pointer is over.
+        let on = if drag.grab == Grab::Move { over } else { i };
+        let number = self.desk_number(on);
+        let (bounds, safe) = self.widget_space(&self.desk.desks[on]);
         let Some(widget) = self.config.desktop.widgets.get_mut(drag.widget) else {
             return;
         };
@@ -106,6 +143,13 @@ impl App {
         let snap = |v: f32| (v / GRID).round() * GRID;
         match drag.grab {
             Grab::Move => {
+                let (dx, dy) = (there.0 - drag.from.0, there.1 - drag.from.1);
+                if widget.screen != number {
+                    widget.screen = number;
+                    for desk in &mut self.desk.desks {
+                        desk.dirty = true;
+                    }
+                }
                 // Never under the bar or the frame, on any edge.
                 let x = snap(drag.start.x + dx)
                     .clamp(safe.x, (safe.right() - drag.start.w).max(safe.x));
@@ -121,36 +165,39 @@ impl App {
                 widget.height =
                     snap(drag.start.h + dy).clamp(min_h, (safe.bottom() - drag.start.y).max(min_h));
             }
-            Grab::Date => {
+            Grab::Minutes => {
                 let x = snap(drag.start.x + dx)
                     .clamp(safe.x, (safe.right() - drag.start.w).max(safe.x));
                 let y = snap(drag.start.y + dy)
                     .clamp(safe.y, (safe.bottom() - drag.start.h).max(safe.y));
-                widget.date_x = x / bounds.w;
-                widget.date_y = y / bounds.h;
+                widget.minutes_x = x / bounds.w;
+                widget.minutes_y = y / bounds.h;
             }
-            Grab::DateSize => {
+            Grab::MinutesSize => {
                 // Its corner stays where it is.
-                widget.date_x = drag.start.x / bounds.w;
-                widget.date_y = drag.start.y / bounds.h;
-                widget.date_size = ((drag.start.h + dy) / 1.5).clamp(10.0, 160.0);
+                widget.minutes_x = drag.start.x / bounds.w;
+                widget.minutes_y = drag.start.y / bounds.h;
+                widget.minutes_w =
+                    snap(drag.start.w + dx).clamp(60.0, (safe.right() - drag.start.x).max(60.0));
+                widget.minutes_h =
+                    snap(drag.start.h + dy).clamp(40.0, (safe.bottom() - drag.start.y).max(40.0));
             }
             Grab::Wheel(_) | Grab::Shade(..) => {}
         }
-        self.desk.desks[i].dirty = true;
+        self.desk.desks[on].dirty = true;
     }
 
-    /// What a press at `at` takes hold of on a widget, or on its date when
-    /// `r`, the place pressed, is the date's own.
+    /// What a press at `at` takes hold of on a widget, or on a clock's
+    /// minutes when `r`, the place pressed, is theirs.
     fn grab_at(&self, i: usize, widget: usize, r: Rect, at: (f32, f32)) -> Grab {
         let whole = self.desk.desks[i].placed.iter().find(|(n, _)| *n == widget);
-        let date = whole.is_some_and(|(_, first)| *first != r);
+        let minutes = whole.is_some_and(|(_, first)| *first != r);
         let grip = self.desk.editing && widgets::grip(r).contains(at.0, at.1);
-        match (date, grip) {
+        match (minutes, grip) {
             (false, false) => Grab::Move,
             (false, true) => Grab::Resize,
-            (true, false) => Grab::Date,
-            (true, true) => Grab::DateSize,
+            (true, false) => Grab::Minutes,
+            (true, true) => Grab::MinutesSize,
         }
     }
 
@@ -158,6 +205,19 @@ impl App {
         let (lx, ly) = self.desk.desks[i].to_logical(x, y);
         self.desk.desks[i].pointer = Some((lx, ly));
         if right {
+            return;
+        }
+        if self.state.brush.is_some() {
+            // Only over the picture it paints on.
+            if !self.painting_on(i) {
+                return;
+            }
+            self.desk.desks[i].dirty = true;
+            match self.desk_action_at(i, lx, ly) {
+                None => self.start_stroke(i, (lx, ly)),
+                Some(Action::Desk(Desk::Pick(Pick::Hold))) => self.hold_tools(i, (lx, ly)),
+                pressed => self.desk.desks[i].pressed = pressed,
+            }
             return;
         }
         // On the inspector's colours: picked from the press on.
@@ -184,6 +244,22 @@ impl App {
             self.desk.list = None;
             self.desk.desks[i].drag = Some(drag);
             return self.pick_colour(i, drag, (lx, ly));
+        }
+        // The panel of the musical wallpaper's colours: a press between its
+        // buttons takes hold of it, and nothing under it is pressed.
+        if let Some(action @ Action::Desk(Desk::Wall(_))) = self.desk_action_at(i, lx, ly) {
+            if action == Action::Desk(Desk::Wall(Choose::Hold)) {
+                let hold =
+                    |h: &&crate::ui::Hit| matches!(&h.kind, HitKind::Click(a) if *a == action);
+                let at = self.desk.desks[i].hits.iter().find(hold).map(|h| h.rect);
+                if let (Some(panel), Some(r)) = (&mut self.state.wall_panel, at) {
+                    panel.held = Some((lx - r.x, ly - r.y));
+                }
+            } else {
+                self.desk.desks[i].pressed = Some(action);
+            }
+            self.desk.desks[i].dirty = true;
+            return;
         }
         if let Some(action) = self.desk_action_at(i, lx, ly) {
             self.desk.desks[i].pressed = Some(action);
@@ -289,11 +365,25 @@ impl App {
         let (lx, ly) = self.desk.desks[i].to_logical(x, y);
         let pressed = self.desk.desks[i].pressed.take();
         self.desk.desks[i].dirty = true;
+        if self.state.brush.is_some() && (self.drop_tools() || self.end_stroke() || right) {
+            return;
+        }
+        if let Some(panel) = &mut self.state.wall_panel
+            && panel.held.take().is_some()
+        {
+            return;
+        }
         if let Some(drag) = self.desk.desks[i].drag.take() {
+            if self.desk.editing && self.desk.focus.is_some() && self.desk.note.is_none() {
+                self.take_desk_keys();
+            }
             if drag.moved {
-                // (A colour moves nothing, and a date can go anywhere.)
+                // (A colour moves nothing, and minutes can go anywhere.)
                 if matches!(drag.grab, Grab::Move | Grab::Resize) {
-                    self.settle_widget(i, drag);
+                    let screen = self.config.desktop.widgets.get(drag.widget);
+                    let on = screen.and_then(|w| self.desk_of(w.screen)).unwrap_or(i);
+                    self.settle_widget(on, drag);
+                    self.desk.desks[on].dirty = true;
                 }
                 self.save_desktop();
                 return;
@@ -307,6 +397,9 @@ impl App {
             // Not moved, on a button: a plain click, handled below.
         }
         if self.desk.band.take().is_some() {
+            if !self.desk.selected.is_empty() {
+                self.take_desk_keys();
+            }
             self.mark_desks_dirty();
             return;
         }
@@ -319,19 +412,11 @@ impl App {
                     screen.dirty = true;
                 }
             }
-            // Let go over the bar: pinned (or put in the folder under the
-            // pointer), not moved on the desktop.
-            if drag.moved
-                && let Some((_, drop, _)) = self.bar_under(i, x, y)
-            {
-                self.drop_on_bar(drop, &drag.ids);
-                self.mark_desks_dirty();
-                return;
-            }
             if drag.moved {
-                self.drop_icons(i, &drag, (lx, ly));
+                self.let_go(i, &drag, (x, y));
             } else {
                 self.click_icon(&drag.anchor);
+                self.take_desk_keys();
             }
             return;
         }
@@ -347,6 +432,24 @@ impl App {
         } else if self.desk.note.is_some() {
             // A click elsewhere ends writing.
             self.finish_note();
+        }
+    }
+
+    /// Drops dragged items at (`x`, `y`) of layer `i`'s window. Over the bar
+    /// they are pinned (or put in the folder under the pointer), not moved on
+    /// the desktop.
+    pub(in crate::app) fn let_go(
+        &mut self,
+        i: usize,
+        drag: &crate::app::desk_icons::IconDrag,
+        (x, y): (i32, i32),
+    ) {
+        if let Some((_, drop, _)) = self.bar_under(i, x, y) {
+            self.drop_on_bar(drop, &drag.ids);
+            self.mark_desks_dirty();
+        } else {
+            let (on, at) = self.over_layer(i, self.desk.desks[i].to_logical(x, y));
+            self.drop_icons(on, drag, at);
         }
     }
 
@@ -420,7 +523,7 @@ impl App {
             return;
         };
         let r = widgets::rect_of(widget, bounds, safe);
-        if !widgets::overlaps(r, &others) {
+        if self.config.desktop.overlap || !widgets::overlaps(r, &others) {
             return;
         }
         match drag.grab {
@@ -447,10 +550,23 @@ impl App {
             Grab::Shade(hue, sat) => shade_colour(drag.start, x, hue, sat),
             _ => return,
         };
-        if let Some(w) = self.config.desktop.widgets.get_mut(drag.widget)
-            && w.color != colour
+        if drag.widget >= WALL {
+            let number = self.desk_number(i);
+            self.own_wall_colours(number);
+            let chosen = self.config.desktop.music_look(number);
+            let (left, right) = if drag.widget == WALL {
+                (colour, chosen.right.to_string())
+            } else {
+                (chosen.left.to_string(), colour)
+            };
+            let desktop = &mut self.config.desktop;
+            desktop.set_music_look(number, "own", &left, &right);
+            return self.mark_desks_dirty();
+        }
+        if let Some(now) = super::actions::colour_of(&mut self.config.desktop.widgets, drag.widget)
+            && *now != colour
         {
-            w.color = colour;
+            *now = colour;
             self.desk.desks[i].dirty = true;
         }
     }
@@ -466,6 +582,14 @@ impl App {
 
     /// The wheel over the desktop: scrolls a notes widget's strip.
     pub(in crate::app) fn desk_wheel(&mut self, i: usize, x: i32, y: i32, delta: i32) {
+        if !self.painting_on(i) && self.state.brush.is_some() {
+            return;
+        }
+        if let Some(brush) = &mut self.state.brush {
+            brush.resize(if delta > 0 { 1 } else { -1 });
+            self.desk.desks[i].dirty = true;
+            return;
+        }
         let desk = &self.desk.desks[i];
         // Wheel coordinates are screen coordinates.
         let (lx, ly) = desk.to_logical(x - desk.rect.left, y - desk.rect.top);

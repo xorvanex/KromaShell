@@ -1,17 +1,18 @@
 use crate::actions::Action;
-use crate::app::AVATAR_EVERY;
 use crate::app::App;
 use crate::app::CAPTURE_REFRESH;
 use crate::app::ENGINE_CHECK;
 use crate::app::KEYBOARD_SHOWN;
+use crate::app::LOGO_EVERY;
 use crate::app::POINTER_EVERY;
 use crate::app::START_CHECKS;
 use crate::app::TIMER_APPS;
-use crate::app::TIMER_AVATAR;
+use crate::app::TIMER_BLINK;
 use crate::app::TIMER_DESK_ANIM;
 use crate::app::TIMER_DWELL;
 use crate::app::TIMER_KEYBOARD;
 use crate::app::TIMER_LANGUAGE;
+use crate::app::TIMER_LOGO;
 use crate::app::TIMER_LYRICS;
 use crate::app::TIMER_NUMBERS;
 use crate::app::TIMER_OSD;
@@ -25,6 +26,7 @@ use crate::app::TIMER_WINDOWS;
 use crate::app::WM_APPS;
 use crate::app::WM_AUDIO;
 use crate::app::WM_BLUETOOTH;
+use crate::app::WM_BRIGHTNESS;
 use crate::app::WM_CONFIG;
 use crate::app::WM_DESKTOPS;
 use crate::app::WM_ENGINE_WALLPAPER;
@@ -86,6 +88,22 @@ pub(in crate::app) fn is_windows_arrow(vk: u16, win: bool) -> bool {
 impl App {
     pub fn handle(&mut self, event: Event) {
         let now = Instant::now();
+        let confirming = self.state.confirm_power.is_some();
+        // While the power confirmation shows, desktop windows stay out of the
+        // way: the modal on the screens owns the pointer.
+        if confirming {
+            let on_desk = match &event {
+                Event::MouseMove { hwnd, .. }
+                | Event::MouseDown { hwnd, .. }
+                | Event::MouseUp { hwnd, .. }
+                | Event::Wheel { hwnd, .. }
+                | Event::Deactivated { hwnd } => self.desk_index(*hwnd).is_some(),
+                _ => false,
+            };
+            if on_desk {
+                return;
+            }
+        }
         // The desktop's own windows.
         match event {
             Event::MouseMove { hwnd, x, y } if let Some(i) = self.desk_index(hwnd) => {
@@ -104,20 +122,35 @@ impl App {
             Event::Deactivated { hwnd } if self.desk_index(hwnd).is_some() => {
                 return self.finish_note();
             }
-            Event::Key { vk, ctrl, .. } if self.note_key(vk, ctrl) => return,
-            Event::Char(c) if self.note_char(c) => return,
+            Event::Key { vk, ctrl, .. } if !confirming && self.note_key(vk, ctrl) => return,
+            Event::Key { vk, ctrl, .. } if !confirming && self.desk_key(vk, ctrl) => return,
+            Event::Char(c) if !confirming && self.note_char(c) => return,
             _ => {}
         }
         match event {
+            // The power confirmation owns the input: shortcuts and typing do
+            // not reach the UI behind it. Enter and Escape are handled by
+            // `key`, and pointer events land on the modal's own hits.
+            Event::SuperTap
+            | Event::Hotkey(_)
+            | Event::Workspace(_)
+            | Event::AppKey { .. }
+            | Event::WinKey(_)
+            | Event::VolumeKey(_)
+            | Event::LanguageKey(_)
+            | Event::Char(_)
+                if confirming => {}
             Event::MouseMove { hwnd, x, y } => {
                 if let Some(i) = self.screen_index(hwnd) {
                     let (lx, ly) = self.screens[i].to_logical(x, y);
-                    if let Some(drag) = self.screens[i].drag {
-                        self.slide(drag, lx, ly);
+                    if !confirming {
+                        if let Some(drag) = self.screens[i].drag {
+                            self.slide(drag, lx, ly);
+                        }
+                        self.drag_pin(i, lx, ly);
+                        self.drag_to_bar(i, lx, ly);
+                        self.drag_from_shelf(i, lx, ly);
                     }
-                    self.drag_pin(i, lx, ly);
-                    self.drag_to_bar(i, lx, ly);
-                    self.drag_from_shelf(i, lx, ly);
                     self.pointer_moved(i, Some((lx, ly)));
                 }
             }
@@ -129,6 +162,18 @@ impl App {
                 let screen = &mut self.screens[i];
                 screen.pointer = Some((lx, ly));
                 if right {
+                    return;
+                }
+                if confirming {
+                    // Only the confirmation's own hits answer while it shows.
+                    let hit = screen
+                        .hit_at(lx, ly, |k| matches!(k, HitKind::Click(_)))
+                        .cloned();
+                    screen.pressed = match hit.map(|h| h.kind) {
+                        Some(HitKind::Click(action)) => Some(action),
+                        _ => None,
+                    };
+                    screen.dirty = true;
                     return;
                 }
                 let hit = screen
@@ -165,22 +210,15 @@ impl App {
                 };
                 // An app in the launcher may be dragged onto the bar.
                 screen.launch_drag = match hit.as_ref().map(|h| &h.kind) {
-                    Some(HitKind::Click(Action::LauncherRun(index))) => self
-                        .launcher
-                        .items
-                        .get(*index)
-                        .and_then(|item| match &item.kind {
-                            crate::modules::launcher::Kind::App(id) => Some(id.clone()),
-                            _ => None,
-                        })
-                        .map(|app_id| crate::screen::LaunchDrag {
-                            app_id,
-                            from: (lx, ly),
-                            at: (lx, ly),
-                            moving: false,
-                        }),
+                    Some(HitKind::Click(action)) => self.launcher.app_of(action),
                     _ => None,
-                };
+                }
+                .map(|app_id| crate::screen::LaunchDrag {
+                    app_id,
+                    from: (lx, ly),
+                    at: (lx, ly),
+                    moving: false,
+                });
                 match hit.map(|h| (h.rect, h.kind)) {
                     Some((_, HitKind::Click(action))) => screen.pressed = Some(action),
                     Some((rect, HitKind::VSlider(slider))) => {
@@ -210,6 +248,32 @@ impl App {
                     return;
                 };
                 let (lx, ly) = self.screens[i].to_logical(x, y);
+                if confirming {
+                    // The modal owns the pointer: let go of any drag and only
+                    // answer its own buttons and scrim.
+                    let screen = &mut self.screens[i];
+                    screen.drag = None;
+                    screen.shelf_drag = None;
+                    screen.bar_drop = None;
+                    screen.desk_ghost = None;
+                    screen.launch_drag = None;
+                    screen.pin_drag = None;
+                    let pressed = screen.pressed.take();
+                    screen.dirty = true;
+                    let released = screen
+                        .hit_at(lx, ly, |k| matches!(k, HitKind::Click(_)))
+                        .and_then(|h| match &h.kind {
+                            HitKind::Click(action) => Some(action.clone()),
+                            _ => None,
+                        });
+                    if !right
+                        && let (Some(pressed), Some(released)) = (pressed, released)
+                        && pressed == released
+                    {
+                        self.perform(pressed);
+                    }
+                    return;
+                }
                 let screen = &mut self.screens[i];
                 screen.drag = None;
                 screen.shelf_drag = None;
@@ -226,7 +290,7 @@ impl App {
                     match drop {
                         Some(BarDrop::Folder(k)) => self.add_to_folder(k, &drag.app_id),
                         Some(BarDrop::Pins) => self.pin_app(&drag.app_id),
-                        None => {}
+                        None => self.app_to_desktop(i, &drag.app_id, (x, y)),
                     }
                     return;
                 }
@@ -277,6 +341,9 @@ impl App {
                 let Some(i) = self.screen_index(hwnd) else {
                     return;
                 };
+                if confirming {
+                    return;
+                }
                 let screen = &self.screens[i];
                 // Wheel coordinates are screen coordinates.
                 let (lx, ly) = screen.to_logical(x - screen.rect.left, y - screen.rect.top);
@@ -297,6 +364,9 @@ impl App {
                         self.perform(Action::BrightnessStep(m, step))
                     }
                     Some(Action::StepDesktop(_)) => self.perform(Action::StepDesktop(-step)),
+                    Some(Action::Media(media::Control::Source(_))) => {
+                        self.perform(Action::Media(media::Control::Source(-step)));
+                    }
                     Some(Action::CalendarMonth(_)) => self.perform(Action::CalendarMonth(-step)),
                     Some(Action::LyricsOffset(_)) => self.perform(Action::LyricsOffset(step)),
                     Some(Action::ShelfScroll(_)) => self.perform(Action::ShelfScroll(-step)),
@@ -363,27 +433,16 @@ impl App {
                     self.recompute_theme();
                 }
             }
-            Event::DisplayChange => {
-                let synced = self.sync_screens();
-                self.sync_desks();
-                if let Err(error) = synced {
-                    kromashell_shell::log::line(&format!(
-                        "could not follow the displays: {error:#}"
-                    ));
-                }
-                self.reserve_space();
-                self.mark_all_dirty();
-            }
+            Event::DisplayChange => self.follow_displays(),
             Event::FilesOver(over) => {
                 self.state.shelf.receiving = over;
                 self.mark_all_dirty();
             }
-            Event::FilesDropped(paths) => {
-                self.state.shelf.add(paths);
-                self.state.shelf.save();
-                self.request_shelf_thumbs();
-                self.mark_all_dirty();
+            Event::FilesDropped(taken) => {
+                self.keep_on_shelf(taken);
             }
+            Event::DeskDragged { hwnd, at } => self.desk_dragged(hwnd, at),
+            Event::DeskDropped { hwnd, at, files } => self.desk_dropped(hwnd, at, &files),
             Event::PointerMoved => {
                 POINTER_PENDING.store(false, Ordering::Release);
                 let now = Instant::now();
@@ -453,7 +512,7 @@ impl App {
                 // The sound, for the visualizers and the neon frame (the
                 // desktop's widgets redraw on their own while music plays).
                 if let Some(spectrum) = &self.playback.spectrum {
-                    self.state.spectrum = spectrum.frame();
+                    self.state.spectrum = spectrum.frame_at(now);
                     // Not behind a full-screen app, where it doesn't show.
                     let dashboard_music = self.screens.iter().any(|screen| {
                         screen.dashboard.wanted
@@ -555,6 +614,12 @@ impl App {
                                 strings::word("wall_engine_took_over"),
                                 strings::word("wall_engine_took_over_body"),
                             );
+                        } else if folder.is_some() && self.music_wall() {
+                            self.tell(
+                                crate::modules::notice::Kind::Info,
+                                strings::word("wall_engine_took_over"),
+                                strings::word("music_wall_waits_body"),
+                            );
                         }
                         self.engine_changed(folder);
                         self.sync_live();
@@ -579,9 +644,7 @@ impl App {
                 self.refresh_desktops();
                 self.see_maximized();
                 self.keep_desks_low();
-                for desk in &mut self.desk.desks {
-                    desk.check_covered();
-                }
+                self.look_for_cover();
             }
             Event::Timer(TIMER_WALLPAPER) => {
                 // SAFETY: One-shot: stop it.
@@ -600,34 +663,25 @@ impl App {
             }
             Event::Timer(TIMER_LYRICS) => self.sync_lyrics(),
             Event::Timer(TIMER_DESK_ANIM) => self.desk_anim_tick(),
-            Event::Timer(TIMER_AVATAR) => {
-                use crate::modules::bar::{HEARTBEAT, HEARTBEAT_STILL, avatar_time};
-                // Only while it beats: between beats the picture is still,
-                // and nothing wakes the shell.
-                let phase = avatar_time() % HEARTBEAT;
-                let rests = phase >= HEARTBEAT_STILL;
-                if rests != self.input.avatar_rests {
-                    self.input.avatar_rests = rests;
-                    let next = if rests {
-                        ((HEARTBEAT - phase) * 1000.0) as u32 + 1
-                    } else {
-                        AVATAR_EVERY
-                    };
-                    // SAFETY: Retimes our own window's timer.
-                    unsafe { SetTimer(Some(self.control), TIMER_AVATAR, next, None) };
+            Event::Timer(TIMER_BLINK) => {
+                // SAFETY: One-shot: stop it.
+                unsafe {
+                    let _ = KillTimer(Some(self.control), TIMER_BLINK);
                 }
-                // The music draws the bar again anyway.
-                let follows = self.playback.spectrum.is_some()
-                    && (self.config.appearance.neon() || self.bar_music());
-                if !rests && !follows {
-                    for screen in &mut self.screens {
-                        if screen.is_fullscreen || screen.bar_state.power.is_none() {
-                            continue;
-                        }
-                        // The control centre shows it too.
-                        screen.dirty |= screen.session.wanted;
-                        screen.beat = true;
-                    }
+            }
+            Event::Timer(TIMER_LOGO) => {
+                if self.input.logo_running
+                    && let Some((_, logo)) = &self.state.logo
+                {
+                    let (_, left) = logo.frame(now);
+                    let next =
+                        kromashell_core::anim::next_tick(left, crate::pace::frame(LOGO_EVERY));
+                    // SAFETY: Retimes our own window's timer.
+                    unsafe { SetTimer(Some(self.control), TIMER_LOGO, next, None) };
+                }
+                let border = self.config.border.thickness;
+                for screen in &mut self.screens {
+                    screen.tick |= crate::app::lifecycle::shows_logo(screen, border);
                 }
             }
             Event::Timer(TIMER_WAVE) => {
@@ -662,7 +716,9 @@ impl App {
                 unsafe {
                     let _ = KillTimer(Some(self.control), TIMER_NUMBERS);
                 }
-                self.show_app_numbers(hotkeys::win_held());
+                // They are what the Windows key opens: not while it goes to
+                // desktops.
+                self.show_app_numbers(hotkeys::win_held() && !hotkeys::number_desktops());
             }
             Event::Timer(_) => {}
             Event::SuperTap | Event::Hotkey(hotkeys::HOTKEY_LAUNCHER) => self.toggle_launcher(),
@@ -670,6 +726,7 @@ impl App {
             Event::Hotkey(id) if id >= hotkeys::HOTKEY_COMMANDS => {
                 self.run_shortcut((id - hotkeys::HOTKEY_COMMANDS) as usize);
             }
+            Event::Hop(index) => desktops::hop(index),
             Event::Workspace(index) => desktops::go_to(index),
             Event::AppKey { index, new } => self.app_key(index, new),
             Event::WinKey(down) => {
@@ -699,9 +756,7 @@ impl App {
             }
             Event::Hotkey(_) => {}
             Event::Foreground => {
-                if hotkeys::super_opens_launcher()
-                    && self.config.launcher.enabled
-                    && self.config.general.replace_taskbar
+                if hotkeys::start_off()
                     && self.input.start_replaced.is_none()
                     && windows_panel_in_front()
                 {
@@ -711,8 +766,11 @@ impl App {
                 self.refresh_keyboard();
                 self.refresh_active();
                 self.keep_desks_low();
-                for desk in &mut self.desk.desks {
-                    desk.check_covered();
+                self.look_for_cover();
+            }
+            Event::Reordered => {
+                if self.keep_desks_low() {
+                    self.look_for_cover();
                 }
             }
             Event::WindowsChanged => {
@@ -728,6 +786,7 @@ impl App {
                 self.reserve_space_with(true);
             }
             Event::TaskbarCreated => {
+                self.watch_taskbar();
                 if self.config.general.replace_taskbar {
                     taskbar::take_over();
                 }
@@ -748,6 +807,23 @@ impl App {
     }
 
     pub(in crate::app) fn key(&mut self, vk: u16, ctrl: bool, shift: bool, win: bool) {
+        // The confirmation owns the keyboard while it shows: Enter confirms,
+        // Escape cancels, and nothing else reaches the UI behind it.
+        if self.state.confirm_power.is_some() {
+            if vk == VK_ESCAPE.0 {
+                self.perform(Action::CancelPower);
+            } else if vk == VK_RETURN.0
+                // Not the same press that asked for it (from the launcher),
+                // repeating while it is held.
+                && self
+                    .state
+                    .confirm_power
+                    .is_some_and(|c| c.at.elapsed() > Duration::from_millis(700))
+            {
+                self.perform(Action::ConfirmPower);
+            }
+            return;
+        }
         // Windows owns Win+Arrow for Snap and virtual desktop navigation.
         // Do not let an active keyboard drawer treat those arrows as UI input.
         if is_windows_arrow(vk, win) {
@@ -913,12 +989,17 @@ impl App {
             WM_SYSTEM_OSD => {
                 // The brightness keys change it behind the shell's back:
                 // read it again (the volume has its own notification).
-                if let Some(tx) = &self.workers.brightness_tx {
-                    for screen in &self.screens {
-                        let _ = tx.try_send((screen.monitor, None));
-                    }
-                }
+                self.playback.brightness_key = Some(Instant::now());
+                self.read_brightness();
                 self.show_osd();
+            }
+            // Over a full-screen app Windows may not bring its indicator up,
+            // which is what tells of the brightness keys elsewhere.
+            WM_BRIGHTNESS => {
+                if self.screens.iter().any(|s| s.is_fullscreen) {
+                    self.playback.brightness_key = Some(Instant::now());
+                    self.read_brightness();
+                }
             }
             WM_CONFIG => {
                 self.reload_config();

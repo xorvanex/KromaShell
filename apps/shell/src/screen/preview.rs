@@ -32,6 +32,7 @@ fn preview() -> Result<()> {
     register_class()?;
     let gpu = Gpu::new()?;
     let (mut config, _) = kromashell_config::load_or_default(&kromashell_config::default_path());
+    crate::strings::set_language(config.general.language);
     config.appearance.neon_frame = false;
     let saved = config.clone();
     let wall = wallpaper::full(&folder.join("wall.png"), 4096);
@@ -82,6 +83,7 @@ fn preview() -> Result<()> {
     let app = |id: &str, windows: &[isize]| crate::state::DesktopApp {
         app_id: id.into(),
         windows: windows.to_vec(),
+        ..Default::default()
     };
     let pins = config.bar.pins.clone().unwrap_or_default();
     let counts: [&[isize]; 6] = [&[], &[0], &[1, 2], &[3], &[4, 5, 6], &[7; 12]];
@@ -124,14 +126,36 @@ fn preview() -> Result<()> {
             // As the settings have the frame and the bar.
             "own-bar",
             "own-dashboard",
+            "own-dashboard-empty",
             "own-launcher",
             "own-launcher-live",
             "own-dashboard-live",
             "own-commands",
             "own-gallery",
             "own-beside",
+            // The bar's app icons, by size.
+            "own-icons-20",
+            "own-icons-35",
+            "own-icons-50",
+            "own-icons-75",
+            "own-icons-100",
+            // The user's logo: square, rounded, a circle, and shown whole.
+            "own-logo-0",
+            "own-logo-30",
+            "own-logo-100",
+            "own-logo-whole",
+            // The background apps, which arrive once the bubble is open.
+            "own-tray",
             "own-numbers",
             "own-centre",
+            // Two monitors, with more apps than fit.
+            "own-more",
+            "own-many-more",
+            "own-update-more",
+            "bottom-more",
+            "own-windows",
+            "side-more",
+            "top-more",
         ] {
             // `KROMASHELL_PREVIEW_ONLY=own` draws only some.
             if std::env::var("KROMASHELL_PREVIEW_ONLY").is_ok_and(|only| !view.contains(&only)) {
@@ -158,6 +182,24 @@ fn preview() -> Result<()> {
                 if view == "own-beside" {
                     config.launcher.side = config.bar.side;
                 }
+            }
+            if let Some(step) = view.strip_prefix("own-icons-") {
+                config.bar.icon_size = "custom".into();
+                config.bar.custom_icon_size = step.parse()?;
+            }
+            if let Some(shape) = view.strip_prefix("own-logo-") {
+                config.bar.logo_rounding = shape.parse().unwrap_or(30);
+                let cover = shape != "whole";
+                let path = std::path::Path::new(&config.bar.logo);
+                state.logo = kromashell_shell::imagery::logo(path, cover).map(|image| {
+                    let logo = crate::state::Logo {
+                        frames: vec![image],
+                        delays: Vec::new(),
+                        start: Instant::now(),
+                        own: false,
+                    };
+                    (u32::from(cover), Arc::new(logo))
+                });
             }
             launcher.clear();
             launcher.query = match view {
@@ -203,21 +245,67 @@ fn preview() -> Result<()> {
                     kromashell_config::Side::Bottom
                 };
             }
+            state.monitors = vec![(1, 1), (2, 2)];
+            if let Some(side) = view.strip_suffix("-more").filter(|_| own.is_none()) {
+                config.bar.side = match side {
+                    "top" => kromashell_config::Side::Top,
+                    "bottom" => kromashell_config::Side::Bottom,
+                    _ => kromashell_config::Side::Right,
+                };
+            }
+            if view.ends_with("more") {
+                config.bar.workspaces.max_window_icons = 2;
+                screen.bar_state.folder_open = Some(bar::MORE);
+                screen.folder.set(true, 0.0, Instant::now());
+            }
+            if view == "own-many-more" {
+                let list = &mut state.desktop_apps[0];
+                let ids: Vec<String> = state.apps.iter().take(24).map(|a| a.id.clone()).collect();
+                list.extend(ids.iter().map(|id| app(id, &[40])));
+            }
+            if view == "own-update-more" {
+                screen.update.set(true, 0.0, Instant::now());
+            }
+            if view == "own-windows" {
+                let app = app(r"C:\Windows\notepad.exe", &[20, 21]);
+                let at = Rect::new(4.0, h as f32 * 0.4, 32.0, 32.0);
+                screen.window_app = Some((at, app));
+                screen.windows.set(true, 0.0, Instant::now());
+            }
             state.app_numbers = view == "own-numbers";
             state.engine = view.contains("live");
             let now = Instant::now();
-            match own.unwrap_or(view).trim_end_matches("-live") {
+            let kept = view
+                .ends_with("-empty")
+                .then(|| std::mem::take(&mut state.shelf.items));
+            match own
+                .unwrap_or(view)
+                .trim_end_matches("-live")
+                .trim_end_matches("-empty")
+            {
                 "dashboard" => screen.dashboard.set(true, 0.0, now),
                 "launcher" | "commands" | "gallery" | "beside" => {
                     screen.launcher.set(true, 0.0, now)
                 }
+                "tray" => screen.tray.set(true, 0.0, now),
                 "session" | "centre" => screen.session.set(true, 0.0, now),
                 _ => {}
             }
             let tokens = Tokens::for_scale(&config, 1.0);
             let session = SessionState::default();
             // Both buffers, and time for the icons to arrive.
-            for _ in 0..if dark && view != "session" { 25 } else { 6 } {
+            let frames = if dark && view != "session" { 25 } else { 6 };
+            for frame in 0..frames {
+                if view == "own-tray" && frame == frames / 2 {
+                    state.tray = kromashell_shell::tray_apps::running()
+                        .into_iter()
+                        .map(|app| crate::state::TrayEntry {
+                            key: crate::state::image_key(&app.path),
+                            path: app.path,
+                            icon: app.icon.map(Arc::new),
+                        })
+                        .collect();
+                }
                 screen.behind = gpu.picture(&back, back.width, back.height);
                 state.icons.receive();
                 screen.draw(
@@ -231,6 +319,9 @@ fn preview() -> Result<()> {
                     Instant::now() + Duration::from_secs(5),
                 )?;
                 std::thread::sleep(Duration::from_millis(60));
+            }
+            if let Some(items) = kept {
+                state.shelf.items = items;
             }
             let image = screen.surface.pixels(&gpu)?;
             let name = format!("{view}-{}.bgra", if dark { "dark" } else { "light" });
@@ -265,7 +356,7 @@ fn depth_clock() -> Result<()> {
     };
     let (w, h) = (wall.width as i32, wall.height as i32);
     let began = Instant::now();
-    let subject = kromashell_shell::subject::Subject::find(&wall);
+    let subject = kromashell_shell::subject::Subject::of(&wall, &Default::default());
     println!("subject: {} in {:?}", subject.is_some(), began.elapsed());
     let state = SystemState {
         clock: Clock::now(),
@@ -294,18 +385,13 @@ fn depth_clock() -> Result<()> {
     };
     let behind = kromashell_config::Widget {
         depth: true,
-        date_free: true,
-        date_x: 0.1,
-        date_y: 0.6,
-        date_size: 34.0,
         ..outline.clone()
     };
     let apart = kromashell_config::Widget {
         x: 0.01,
         width: 300.0,
         height: 150.0,
-        date_x: -1.0,
-        date_size: 22.0,
+        split: true,
         ..behind.clone()
     };
     let editor = widgets::DeskView {
@@ -322,13 +408,46 @@ fn depth_clock() -> Result<()> {
         panel_scroll: 60.0,
         ..editor
     };
-    for (name, widget, view, (w, h)) in [
-        ("depth", &clock, widgets::DeskView::default(), (w, h)),
-        ("edit-panel", &outline, editor, (1366, 768)),
-        ("edit-list", &clock, list, (1366, 768)),
-        ("edit-depth", &behind, editor, (1366, 768)),
-        ("edit-apart", &apart, editor, (1366, 768)),
-        ("edit-small", &outline, small, (900, 560)),
+    // Every style with its hours and minutes apart, in a grid.
+    let styles = kromashell_config::WIDGET_STYLES
+        .iter()
+        .find(|(kind, _)| *kind == "clock")
+        .map_or(&[][..], |(_, styles)| *styles);
+    let split: Vec<_> = styles
+        .iter()
+        .enumerate()
+        .map(|(n, style)| {
+            let x = (n % 3) as f32 * 450.0 + 10.0;
+            let y = (n / 3) as f32 * 200.0 + 10.0;
+            kromashell_config::Widget {
+                kind: "clock".into(),
+                style: (*style).into(),
+                split: true,
+                background: "none".into(),
+                x: x / 1366.0,
+                y: y / 1020.0,
+                width: 215.0,
+                height: 190.0,
+                minutes_x: (x + 220.0) / 1366.0,
+                minutes_y: y / 1020.0,
+                ..Default::default()
+            }
+        })
+        .collect();
+    let one = std::slice::from_ref;
+    for (name, list, view, (w, h)) in [
+        (
+            "split",
+            split.as_slice(),
+            widgets::DeskView::default(),
+            (1366, 1020),
+        ),
+        ("depth", one(&clock), widgets::DeskView::default(), (w, h)),
+        ("edit-panel", one(&outline), editor, (1366, 768)),
+        ("edit-list", one(&clock), list, (1366, 768)),
+        ("edit-depth", one(&behind), editor, (1366, 768)),
+        ("edit-apart", one(&apart), editor, (1366, 768)),
+        ("edit-small", one(&outline), small, (900, 560)),
     ] {
         let rect = RECT {
             left: -20_000,
@@ -366,7 +485,7 @@ fn depth_clock() -> Result<()> {
                 palettes: (palette, palette, true),
             };
             let bounds = Rect::new(0.0, 0.0, w as f32, h as f32);
-            widgets::draw(&mut ui, bounds, std::slice::from_ref(widget), view, extras);
+            widgets::draw(&mut ui, bounds, list, view, extras);
         })?;
         // The frame drawn is the other buffer now.
         gpu.frame_parts(&mut screen.surface, 96.0, &[], |_| {})?;
@@ -374,6 +493,316 @@ fn depth_clock() -> Result<()> {
             folder.join(format!("{name}.bgra")),
             &screen.surface.pixels(&gpu)?.bgra,
         )?;
+    }
+    Ok(())
+}
+
+/// Text widgets in every style, and the editor on one, over `wall.png`:
+/// written as `text.bgra` and `text-edit.bgra`, 1366×768.
+#[test]
+#[ignore = "writes pictures; needs a GPU and KROMASHELL_PREVIEW"]
+fn text_widgets() -> Result<()> {
+    use crate::modules::widgets;
+    let Ok(folder) = std::env::var("KROMASHELL_PREVIEW") else {
+        return Ok(());
+    };
+    let folder = PathBuf::from(folder);
+    // SAFETY: COM for this test thread.
+    let _ = unsafe {
+        windows::Win32::System::Com::CoInitializeEx(
+            None,
+            windows::Win32::System::Com::COINIT_MULTITHREADED,
+        )
+    };
+    register_class()?;
+    let gpu = Gpu::new()?;
+    let Some(wall) = wallpaper::full(&folder.join("wall.png"), 1920) else {
+        anyhow::bail!("wall.png is needed");
+    };
+    let state = SystemState {
+        wallpaper: Some((1, Arc::new(wall))),
+        ..Default::default()
+    };
+    let mut config = kromashell_config::Config::default();
+    config.desktop.wallpaper = true;
+    let palette = Theme::from_source(0x00e0_4060, true, Variant::Fidelity).palette;
+    let text =
+        |style: &str, words: &str, [x, y, width, height]: [f32; 4]| kromashell_config::Widget {
+            kind: "text".into(),
+            style: style.into(),
+            text: words.into(),
+            background: "none".into(),
+            x: x / 1366.0,
+            y: y / 768.0,
+            width,
+            height,
+            ..Default::default()
+        };
+    let list = [
+        kromashell_config::Widget {
+            color: "#ff3d81".into(),
+            color2: "#38b6ff".into(),
+            ..text("duotone", "Hola mundo", [80.0, 40.0, 620.0, 150.0])
+        },
+        text(
+            "plain",
+            "Un texto grande\nen dos líneas",
+            [80.0, 210.0, 420.0, 170.0],
+        ),
+        text("neon", "Neón", [80.0, 400.0, 300.0, 130.0]),
+        text("outline", "Contorno", [400.0, 400.0, 340.0, 130.0]),
+        text("liquid", "Vidrio", [80.0, 550.0, 340.0, 150.0]),
+        kromashell_config::Widget {
+            font: "Georgia".into(),
+            background: "glass".into(),
+            tilt: 26.0,
+            ..text("duotone", "Con tarjeta", [460.0, 560.0, 300.0, 100.0])
+        },
+        text("plain", "pequeño", [540.0, 260.0, 80.0, 32.0]),
+        text("plain", "", [540.0, 310.0, 200.0, 60.0]),
+    ];
+    let editor = widgets::DeskView {
+        editing: true,
+        focus: Some(0),
+        note: Some(0),
+        caret: true,
+        ..Default::default()
+    };
+    let (w, h) = (1366, 768);
+    for (name, view) in [
+        ("text", widgets::DeskView::default()),
+        ("text-edit", editor),
+    ] {
+        let rect = RECT {
+            left: -20_000,
+            top: 0,
+            right: -20_000 + w,
+            bottom: h,
+        };
+        let mut screen = Screen::new(&gpu, 1, rect, 1.0)?;
+        let tokens = Tokens::for_scale(&config, 1.0);
+        let mut hits = Vec::new();
+        gpu.frame_clear(&mut screen.surface, 96.0, |p| {
+            let mut ui = Ui {
+                p,
+                pal: &palette,
+                t: &tokens,
+                config: &config,
+                state: &state,
+                hits: &mut hits,
+                pointer: None,
+                pressed: false,
+                now: Instant::now(),
+                layer: palette.surface_container,
+            };
+            let extras = widgets::DeskExtras {
+                icons: &[],
+                fences: &[],
+                band: None,
+                dragged: None,
+                hover: None,
+                hover_left: None,
+                slots: &[],
+                targets: &[],
+                drop_fence: None,
+                drop_fade: 0.0,
+                palettes: (palette, palette, true),
+            };
+            let bounds = Rect::new(0.0, 0.0, w as f32, h as f32);
+            widgets::draw(&mut ui, bounds, &list, view, extras);
+        })?;
+        // The frame drawn is the other buffer now.
+        gpu.frame_parts(&mut screen.surface, 96.0, &[], |_| {})?;
+        std::fs::write(
+            folder.join(format!("{name}.bgra")),
+            &screen.surface.pixels(&gpu)?.bgra,
+        )?;
+    }
+    Ok(())
+}
+
+/// Every kind of widget in depth and the brush, over each picture
+/// `depth-*.jpg` of the folder: written as
+/// `<name>-{found,widgets,brush,glass-dark,glass-light,glass-small}.bgra`,
+/// 1920×1080.
+#[test]
+#[ignore = "writes pictures; needs a GPU and KROMASHELL_PREVIEW"]
+fn depth_everywhere() -> Result<()> {
+    use kromashell_shell::subject::{Choice, Stroke, Subject};
+
+    use crate::modules::{depth::Brush, widgets};
+    let Ok(folder) = std::env::var("KROMASHELL_PREVIEW") else {
+        return Ok(());
+    };
+    let folder = PathBuf::from(folder);
+    // SAFETY: COM for this test thread.
+    let _ = unsafe {
+        windows::Win32::System::Com::CoInitializeEx(
+            None,
+            windows::Win32::System::Com::COINIT_MULTITHREADED,
+        )
+    };
+    register_class()?;
+    let gpu = Gpu::new()?;
+    let mut config = kromashell_config::Config::default();
+    config.desktop.wallpaper = true;
+    let theme = |dark| Theme::from_source(0x00e0_4060, dark, Variant::Fidelity).palette;
+    let kinds = [
+        ("clock", "outline", 0.0),
+        ("music", "", 14.0),
+        ("calendar", "", 0.0),
+        ("system", "", 0.0),
+        ("notes", "", -14.0),
+    ];
+    config.desktop.widgets = kinds
+        .iter()
+        .enumerate()
+        .map(|(n, (kind, style, tilt))| {
+            let (width, height) = kromashell_config::widget_size(kind, style);
+            kromashell_config::Widget {
+                kind: (*kind).into(),
+                style: (*style).into(),
+                depth: true,
+                tilt: *tilt,
+                x: 0.04 + 0.19 * n as f32,
+                y: if n % 2 == 0 { 0.25 } else { 0.5 },
+                width: width.min(380.0),
+                height: height.min(330.0),
+                ..Default::default()
+            }
+        })
+        .collect();
+    let mut number = 0;
+    for entry in std::fs::read_dir(&folder)? {
+        let path = entry?.path();
+        let name = path
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        if !name.starts_with("depth-") || path.extension().is_none_or(|x| x != "jpg") {
+            continue;
+        }
+        let Some(wall) = wallpaper::full(&path, 1920) else {
+            continue;
+        };
+        number += 1;
+        let choice = Choice {
+            custom: true,
+            from_found: false,
+            strokes: vec![Stroke {
+                front: true,
+                fit: true,
+                size: 0.03,
+                points: vec![[0.45, 0.6], [0.5, 0.65], [0.55, 0.6]],
+            }],
+        };
+        let look = |choice: &Choice| {
+            let began = Instant::now();
+            let subject = Subject::of(&wall, choice);
+            println!("{name}: {} in {:?}", subject.is_some(), began.elapsed());
+            subject.map(Arc::new)
+        };
+        let found = look(&Choice::default());
+        look(&Choice::default());
+        let painted = look(&choice);
+        let wall = Arc::new(wall);
+        let brush = || Brush {
+            stroke: Some(Stroke {
+                front: false,
+                fit: true,
+                size: 0.025,
+                points: vec![[0.2, 0.3], [0.25, 0.4], [0.3, 0.38]],
+            }),
+            ..Brush::default()
+        };
+        for (n, (view, subject, brush)) in [
+            ("found", found.clone(), Some(Brush::default())),
+            ("widgets", found, None),
+            ("brush", painted.clone(), Some(brush())),
+            ("glass-dark", painted.clone(), Some(brush())),
+            ("glass-light", painted.clone(), Some(brush())),
+            ("glass-small", painted, Some(brush())),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            // The brush, in the light theme and at 150 %.
+            let light = matches!(view, "brush" | "glass-light");
+            // Liquid glass, whose containers are see-through.
+            config.theme.liquid_glass = view.starts_with("glass");
+            let palette = if config.theme.liquid_glass {
+                Theme::from_source(0x001e_88e5, !light, Variant::Monochrome)
+                    .palette
+                    .liquid(!light)
+            } else {
+                theme(!light)
+            };
+            let scale = if light { 1.5 } else { 1.0 };
+            // Found: the tools compact, at the right, one of them pointed at.
+            let compact = matches!(view, "found" | "glass-small");
+            config.desktop.tools_compact = compact;
+            config.desktop.tools_x = if compact { 0.98 } else { -1.0 };
+            config.desktop.tools_y = 0.3;
+            let pointer = if light {
+                (900.0, 500.0)
+            } else {
+                (1875.0, 590.0)
+            };
+            let id = number * 10 + n as u32;
+            let state = SystemState {
+                clock: Clock::now(),
+                wallpaper: Some((id, Arc::clone(&wall))),
+                subject: Some((id, subject)),
+                brush,
+                ..Default::default()
+            };
+            let rect = RECT {
+                left: -20_000,
+                top: 0,
+                right: -20_000 + 1920,
+                bottom: 1080,
+            };
+            let mut screen = Screen::new(&gpu, 1, rect, scale)?;
+            let tokens = Tokens::for_scale(&config, scale);
+            let mut hits = Vec::new();
+            gpu.frame_clear(&mut screen.surface, 96.0 * scale, |p| {
+                p.glass = crate::ui::glass(&config, &palette);
+                let mut ui = Ui {
+                    p,
+                    pal: &palette,
+                    t: &tokens,
+                    config: &config,
+                    state: &state,
+                    hits: &mut hits,
+                    pointer: Some(pointer),
+                    pressed: false,
+                    now: Instant::now(),
+                    layer: palette.surface_container,
+                };
+                let extras = widgets::DeskExtras {
+                    icons: &[],
+                    fences: &[],
+                    band: None,
+                    dragged: None,
+                    hover: None,
+                    hover_left: None,
+                    slots: &[],
+                    targets: &[],
+                    drop_fence: None,
+                    drop_fade: 0.0,
+                    palettes: (palette, palette, true),
+                };
+                let bounds = Rect::new(0.0, 0.0, 1920.0 / scale, 1080.0 / scale);
+                let view = widgets::DeskView::default();
+                widgets::draw(&mut ui, bounds, &config.desktop.widgets, view, extras);
+            })?;
+            gpu.frame_parts(&mut screen.surface, 96.0 * scale, &[], |_| {})?;
+            std::fs::write(
+                folder.join(format!("{name}-{view}.bgra")),
+                &screen.surface.pixels(&gpu)?.bgra,
+            )?;
+        }
     }
     Ok(())
 }
@@ -626,7 +1055,6 @@ fn drip_widget() -> Result<()> {
         media: Some(track),
         ..Default::default()
     };
-    state.drip.levels.insert(0, 0.06);
     let (w, h) = (1920, 1080);
     let rect = RECT {
         left: -20_000,
@@ -1100,6 +1528,104 @@ fn star_play() -> Result<()> {
             folder.join(format!("{name}.bgra")),
             &screen.surface.pixels(&gpu)?.bgra,
         )?;
+    }
+    Ok(())
+}
+
+/// The sliders over a full-screen app, alone on a clear screen and gone when
+/// done (`over-*.bgra`), and the neon frame in a colour of the user's with no
+/// music (`neon-*.bgra`), 1920×1080.
+#[test]
+#[ignore = "writes pictures; needs a GPU and KROMASHELL_PREVIEW"]
+fn sliders_over_full_screen_and_own_neon() -> Result<()> {
+    let Ok(folder) = std::env::var("KROMASHELL_PREVIEW") else {
+        return Ok(());
+    };
+    let folder = PathBuf::from(folder);
+    register_class()?;
+    let gpu = Gpu::new()?;
+    let (w, h) = (1920, 1080);
+    let rect = RECT {
+        left: -20_000,
+        top: 0,
+        right: -20_000 + w,
+        bottom: h,
+    };
+    let monitor = 1;
+    let mut state = SystemState {
+        clock: Clock::now(),
+        volume: Some(kromashell_shell::status::Volume {
+            level: 3,
+            percent: 62,
+            muted: false,
+        }),
+        ..Default::default()
+    };
+    state.brightness.insert(monitor, 0.35);
+    let (launcher, session) = (LauncherState::default(), SessionState::default());
+    for (name, glass) in [("plain", false), ("glass", true)] {
+        let mut config = kromashell_config::Config::default();
+        config.theme.liquid_glass = glass;
+        config.appearance.neon_color = "#ff2bd6".into();
+        config.appearance.anim_scale = 0.0;
+        let mut palette = Theme::from_source(0x0030_60d0, true, Variant::Fidelity).palette;
+        if glass {
+            palette = palette.liquid(true);
+        }
+        let tokens = Tokens::for_scale(&config, 1.0);
+        let mut screen = Screen::new(&gpu, monitor, rect, 1.0)?;
+        let draw = |screen: &mut Screen| {
+            screen.dirty = true;
+            let now = Instant::now();
+            screen.draw(
+                &gpu, &config, &tokens, &palette, &state, &launcher, &session, now,
+            )
+        };
+        for _ in 0..3 {
+            draw(&mut screen)?;
+        }
+        let image = screen.surface.pixels(&gpu)?;
+        std::fs::write(folder.join(format!("neon-{name}.bgra")), &image.bgra)?;
+
+        // A full-screen app comes in front: nothing of the shell is up.
+        screen.set_fullscreen(true, 0.0, Instant::now());
+        assert!(screen.lingers(&state, Instant::now()));
+        draw(&mut screen)?;
+        assert!(screen.hidden && !screen.lingers(&state, Instant::now()));
+        // The volume changes.
+        screen.osd.set(true, 0.0, Instant::now());
+        for _ in 0..3 {
+            draw(&mut screen)?;
+        }
+        assert!(!screen.hidden);
+        let image = screen.surface.pixels(&gpu)?;
+        std::fs::write(folder.join(format!("over-{name}.bgra")), &image.bgra)?;
+        let open = screen.placements.osd_open;
+        // Its shadow and the round joints reach a little further.
+        let near = open.inset(-60.0);
+        let lit = |inside: bool| {
+            image
+                .bgra
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .enumerate()
+                .filter(|(i, px)| {
+                    let (x, y) = ((i % w as usize) as f32, (i / w as usize) as f32);
+                    px[3] > 2 && near.contains(x, y) == inside
+                })
+                .count()
+        };
+        assert!(lit(true) > 5_000, "the sliders do not show");
+        assert_eq!(lit(false), 0, "something else shows over the app");
+        // The pointer stays the app's.
+        let (x, y) = open.center();
+        assert!(!screen.owns(x, y) && screen.transparent);
+        // And away.
+        screen.osd.set(false, 0.0, Instant::now());
+        assert!(screen.lingers(&state, Instant::now()));
+        draw(&mut screen)?;
+        assert!(screen.hidden);
     }
     Ok(())
 }

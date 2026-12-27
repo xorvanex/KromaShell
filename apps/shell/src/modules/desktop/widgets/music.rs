@@ -58,7 +58,7 @@ pub fn player_card(ui: &mut Ui, track: &crate::media::Track, r: Rect) {
         p.on_surface_variant,
     );
     let bars = Rect::new(x, r.y + r.h * 0.4, w, r.h * 0.28);
-    spectrum_bars(ui, track, bars, main, playing);
+    spectrum_bars(ui, None, track, bars, main, playing);
     let controls_h = r.h * 0.3;
     let row = Rect::new(x, r.bottom() - controls_h, w, controls_h);
     trio(ui, track, row, main, on_main, p.on_surface);
@@ -241,10 +241,11 @@ pub(super) fn trio(
     }
 }
 
-/// The song as a row of bars of a fixed shape (each song its own), lit up
-/// to where it has played and breathing while it plays.
+/// The song as a row of bars, lit as far as it has played. They follow the
+/// sound (as `widget` says) while it is heard, or stand for the song.
 pub(super) fn spectrum_bars(
     ui: &mut Ui,
+    widget: Option<&Widget>,
     track: Option<&crate::media::Track>,
     r: Rect,
     main: Color,
@@ -263,7 +264,19 @@ pub(super) fn spectrum_bars(
         })
     });
     let (bar, gap) = (3.0_f32, 3.5_f32);
-    let count = ((r.w + gap) / (bar + gap)).floor().max(1.0) as usize;
+    let fits = ((r.w + gap) / (bar + gap)).floor().max(1.0) as usize;
+    let count = match widget.map_or(0, |w| w.bars as usize) {
+        0 => fits,
+        n => n.min((r.w / 2.5) as usize).max(1),
+    };
+    let slot = (r.w + gap) / count as f32;
+    let (bar, gap) = if count == fits {
+        (bar, gap)
+    } else {
+        (slot * 0.5, slot * 0.5)
+    };
+    let sound = (playing && ui.state.spectrum.level > 0.01)
+        .then(|| crate::modules::visualizer::Sound::new(&ui.state.spectrum, widget));
     let cy = r.y + r.h / 2.0;
     let time = anim_time(Instant::now());
     for i in 0..count {
@@ -276,6 +289,10 @@ pub(super) fn spectrum_bars(
         let mut amp = (0.22 + 0.78 * rnd) * shape;
         if playing {
             amp *= 0.82 + 0.18 * (time * 6.0 + i as f32 * 0.7).sin();
+        }
+        if let Some(sound) = &sound {
+            // A little of the song's own shape under the sound.
+            amp = 0.06 + 0.12 * rnd + 0.82 * sound.bar(i, count);
         }
         let bh = (r.h * amp).max(bar);
         let x = r.x + i as f32 * (bar + gap);
@@ -354,7 +371,10 @@ fn equalizer(ui: &mut Ui, right: f32, top: f32, h: f32, playing: bool, c: Color)
     let second = position * 2.2;
     let (bar, gap) = (3.0, 3.0);
     for i in 0..4 {
-        let level = if playing {
+        let sound = &ui.state.spectrum;
+        let level = if playing && sound.level > 0.01 {
+            sound.bands[[6, 22, 42, 66][i]].clamp(0.15, 1.0)
+        } else if playing {
             0.35 + 0.65 * (((second * 1.7 + i as f32 * 2.3).sin() + 1.0) / 2.0)
         } else {
             0.25

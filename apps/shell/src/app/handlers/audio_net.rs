@@ -365,6 +365,16 @@ impl App {
             .any(|e| e.enabled && e.id == "weather")
     }
 
+    /// Whether the bar shows Claude Code's plan quota, so it is kept up to
+    /// date without a desktop widget.
+    pub(in crate::app) fn bar_shows_claude(&self) -> bool {
+        self.config
+            .bar
+            .entries
+            .iter()
+            .any(|e| e.enabled && e.id == "claudeQuota")
+    }
+
     /// Wallpaper Engine started (`folder`: its folder) or closed. While it
     /// runs its wallpaper has priority: KromaShell's desktop stops drawing
     /// its own over it, so the moving wallpaper shows, and the shell's
@@ -386,14 +396,28 @@ impl App {
         self.mark_all_dirty();
     }
 
+    /// Asks for every screen's brightness, which arrives as work.
+    pub(in crate::app) fn read_brightness(&self) {
+        if let Some(tx) = &self.workers.brightness_tx {
+            for screen in &self.screens {
+                let _ = tx.try_send((screen.monitor, None));
+            }
+        }
+    }
+
+    /// Brings the sliders out on the pointer's screen, over a full-screen app
+    /// too.
     pub(in crate::app) fn show_osd(&mut self) {
+        if let Some(i) = self.pointer_screen() {
+            self.show_osd_on(i);
+        }
+    }
+
+    pub(in crate::app) fn show_osd_on(&mut self, i: usize) {
         // The control centre has the same sliders.
         if !self.config.osd.enabled || self.screens.iter().any(|s| s.session.wanted) {
             return;
         }
-        let Some(i) = self.pointer_screen() else {
-            return;
-        };
         let now = Instant::now();
         let delay = Duration::from_millis(u64::from(self.config.osd.hide_delay));
         let screen = &mut self.screens[i];

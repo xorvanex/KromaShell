@@ -7,10 +7,16 @@ use kromashell_theme::{Color, Palette};
 use crate::{render::paint::TextStyle, state, ui::Ui};
 
 /// The theme colour a widget is drawn in, and the one on top of it.
-pub(super) fn accent(ui: &Ui, widget: &Widget) -> (Color, Color, Color) {
+pub(in crate::modules) fn accent(ui: &Ui, widget: &Widget) -> (Color, Color, Color) {
+    accent_of(ui, &widget.color)
+}
+
+/// Like [`accent`], for a colour as widgets keep it: a role of the theme's
+/// or `#rrggbb`.
+pub(in crate::modules) fn accent_of(ui: &Ui, color: &str) -> (Color, Color, Color) {
     let p = ui.pal;
     // A colour of the user's own: dark or light text on it, as it reads.
-    if let Some(rgb) = kromashell_config::parse_hex(&widget.color) {
+    if let Some(rgb) = kromashell_config::parse_hex(color) {
         let main = Color::from_u32(rgb);
         let on = if luma(main) > 0.55 {
             Color::rgba(0.08, 0.08, 0.1, 1.0)
@@ -19,7 +25,7 @@ pub(super) fn accent(ui: &Ui, widget: &Widget) -> (Color, Color, Color) {
         };
         return (main, on, main.with_alpha(0.3));
     }
-    match widget.color.as_str() {
+    match color {
         "secondary" => (p.secondary, p.on_secondary, p.secondary_container),
         "tertiary" => (p.tertiary, p.on_tertiary, p.tertiary_container),
         _ => (p.primary, p.on_primary, p.primary_container),
@@ -27,7 +33,7 @@ pub(super) fn accent(ui: &Ui, widget: &Widget) -> (Color, Color, Color) {
 }
 
 /// Seconds since the shell started, for animations that run on their own.
-pub(super) fn anim_time(now: Instant) -> f32 {
+pub fn anim_time(now: Instant) -> f32 {
     static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     now.duration_since(*START.get_or_init(Instant::now))
         .as_secs_f32()
@@ -172,13 +178,6 @@ pub(crate) fn liquid_glass(ui: &mut Ui, r: Rect, radius: f32, bounds: Rect) {
 }
 
 // ---- clock ---------------------------------------------------------------
-
-pub(super) fn capitalize(text: &str) -> String {
-    let mut chars = text.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().collect::<String>() + chars.as_str()
-    })
-}
 
 // ---- music ---------------------------------------------------------------
 

@@ -52,7 +52,8 @@ pub fn fit_layout(widgets: &[Widget], from: &[(f32, f32)], to: &[(f32, f32)]) ->
         let (mw, mh) = kromashell_config::widget_min_size(&w.kind, &w.style);
         w.width = (w.width * ratio).max(mw).min(tw * 0.9).max(1.0);
         w.height = (w.height * ratio).max(mh).min(th * 0.9).max(1.0);
-        w.date_size *= ratio;
+        w.minutes_w *= ratio;
+        w.minutes_h *= ratio;
         w.screen = target as u32;
         let bounds = Rect::new(0.0, 0.0, tw, th);
         let want = rect_of(&w, bounds, bounds);
@@ -82,9 +83,24 @@ pub fn rect_of(widget: &Widget, bounds: Rect, safe: Rect) -> Rect {
 /// little room to breathe. Worked out from the settings, so it holds
 /// whether or not Windows keeps the reserved work area.
 pub fn safe_area(config: &Config, t: &crate::tokens::Tokens, bounds: Rect) -> Rect {
+    safe_area_with_bar(config, t, bounds, true)
+}
+
+/// Like [`safe_area`], for a screen that shows the bar (`has_bar`) or not:
+/// without a bar every edge only keeps the frame's border free.
+pub fn safe_area_with_bar(
+    config: &Config,
+    t: &crate::tokens::Tokens,
+    bounds: Rect,
+    has_bar: bool,
+) -> Rect {
     let border = config.border.thickness;
-    let bar = if config.bar.persistent {
-        crate::modules::bar::width(t.bar_inner, border, t.padding.small)
+    let bar = if has_bar && config.bar.persistent {
+        crate::modules::bar::width(
+            t.bar_inner * config.bar.scale,
+            border,
+            t.padding.small * config.bar.scale,
+        )
     } else {
         border
     };

@@ -391,7 +391,7 @@ pub(super) fn music_spectrum(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) 
         (r.bottom() - controls_h - t.spacing.small - top).max(0.0),
     );
     if widget.shows("progress") && bars.h > 8.0 {
-        spectrum_bars(ui, track, bars, main, playing);
+        spectrum_bars(ui, Some(widget), track, bars, main, playing);
     }
     if controls_h > 0.0 {
         let row = Rect::new(x, r.bottom() - controls_h, w, controls_h);
@@ -579,8 +579,8 @@ pub(crate) fn music_front_at(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect, 
 }
 
 /// Drip: a card of dark liquid glass with the cover inside it, the names,
-/// the progress and the controls at its foot; its drips fall to the bottom
-/// of the screen (see `drip`).
+/// the progress and the controls at its foot; its drips hang
+/// under it (see `drip`).
 pub(super) fn music_drip(ui: &mut Ui, widget: &Widget, card: Rect) {
     let t = *ui.t;
     let (main, _, _) = accent(ui, widget);

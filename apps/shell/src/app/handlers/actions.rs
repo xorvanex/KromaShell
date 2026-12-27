@@ -28,8 +28,103 @@ use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
 use windows::Win32::System::Com::CoInitializeEx;
 
 impl App {
+    /// A session action from the control centre, the launcher or IPC. Shut
+    /// down and restart ask first when `session.confirm_power` is on; once
+    /// confirmed (or when they do not ask) they run as they always did.
+    fn session_action(&mut self, action: shell_session::Action) {
+        // A request already waiting for its answer is not asked again, and no
+        // other session action runs behind the question.
+        if self.state.confirm_power.is_some() {
+            return;
+        }
+        self.perform(Action::CloseDrawers);
+        if self.config.session.confirm_power
+            && crate::modules::confirm::needs_confirmation(action)
+            && self.input.after_overlay.is_none()
+        {
+            self.state.confirm_power = Some(crate::modules::confirm::Confirm::new(action));
+            self.focus_confirm();
+            self.mark_all_dirty();
+            return;
+        }
+        self.run_session(action);
+    }
+
+    /// Gives the keyboard to the main screen (where the power confirmation's
+    /// card shows) so Esc and Enter reach it even when the control centre was
+    /// only hovered open; without a primary flag, the pointer's screen.
+    fn focus_confirm(&mut self) {
+        let Some(i) = self
+            .screens
+            .iter()
+            .position(|s| s.primary)
+            .or_else(|| self.pointer_screen())
+        else {
+            return;
+        };
+        let front = kromashell_shell::tracker::foreground_window();
+        if !self.screens.iter().any(|s| s.id() == front) {
+            self.input.previous_front = front;
+        }
+        let screen = &mut self.screens[i];
+        screen.set_activatable(true);
+        let (hwnd, id) = (screen.hwnd, screen.id());
+        self.input.keyboard = Some(id);
+        crate::app::take_focus(hwnd);
+    }
+
+    /// Lets the keyboard go back to the app it came from when the
+    /// confirmation closes.
+    pub(in crate::app) fn release_confirm_focus(&mut self) {
+        for screen in &mut self.screens {
+            screen.set_activatable(false);
+        }
+        self.input.keyboard = None;
+        self.return_focus();
+    }
+
+    /// Does a session action now: its Game Over screen first when the
+    /// shutdown animation is on, then Windows' own action.
+    fn run_session(&mut self, action: shell_session::Action) {
+        use crate::modules::overlay::{Farewell, Overlay};
+        let farewell = match action {
+            shell_session::Action::Shutdown => Some(Farewell::Shutdown),
+            shell_session::Action::Reboot => Some(Farewell::Restart),
+            shell_session::Action::Logout => Some(Farewell::Logout),
+            shell_session::Action::Sleep | shell_session::Action::Hibernate => {
+                Some(Farewell::Sleep)
+            }
+            shell_session::Action::Lock => None,
+        };
+        if let Some(farewell) = farewell
+            && self.config.appearance.shutdown_animation
+            && self.input.after_overlay.is_none()
+        {
+            self.input.after_overlay = Some(action);
+            self.state.overlay = Some(Overlay::Bye(Instant::now(), farewell));
+            self.mark_all_dirty();
+            return;
+        }
+        if let Err(error) = shell_session::run_with_window(action, self.control) {
+            kromashell_shell::log::line(&format!("session action failed: {error}"));
+        }
+    }
+
     pub fn perform(&mut self, action: Action) {
         let now = Instant::now();
+        // While the power confirmation shows, only its own answers act: clicks
+        // and shortcuts must not reach the UI behind it.
+        if self.state.confirm_power.is_some()
+            && !matches!(
+                action,
+                Action::ConfirmPower
+                    | Action::CancelPower
+                    | Action::IgnoreClick
+                    | Action::Session(_)
+            )
+        {
+            return;
+        }
         match action {
             Action::ToggleLauncher => self.toggle_launcher(),
             Action::ToggleSession => self.toggle_session(),
@@ -91,6 +186,7 @@ impl App {
                             | Action::ToggleDesktopIcons
                             | Action::NextWallpaper
                             | Action::StopLiveWallpaper
+                            | Action::ToggleMusicWall
                             | Action::SetWallpaper(_)
                     );
                     if !stays && !matches!(action, Action::CopyText(_) | Action::Launch(_)) {
@@ -165,6 +261,7 @@ impl App {
                 self.state.shelf.save();
                 self.mark_all_dirty();
             }
+            Action::ShelfPaste => self.keep_on_shelf(crate::draft::take_clipboard()),
             Action::ShelfClear => {
                 self.state.shelf.clear();
                 self.state.shelf.save();
@@ -184,33 +281,21 @@ impl App {
                 self.launcher.selected = index.min(self.launcher.items.len().saturating_sub(1));
                 self.mark_all_dirty();
             }
-            Action::Session(action) => {
-                self.perform(Action::CloseDrawers);
-                // Ending the session: its Game Over screen first, then the
-                // action.
-                use crate::modules::overlay::{Farewell, Overlay};
-                let farewell = match action {
-                    shell_session::Action::Shutdown => Some(Farewell::Shutdown),
-                    shell_session::Action::Reboot => Some(Farewell::Restart),
-                    shell_session::Action::Logout => Some(Farewell::Logout),
-                    shell_session::Action::Sleep | shell_session::Action::Hibernate => {
-                        Some(Farewell::Sleep)
-                    }
-                    shell_session::Action::Lock => None,
-                };
-                if let Some(farewell) = farewell
-                    && self.config.appearance.shutdown_animation
-                    && self.input.after_overlay.is_none()
-                {
-                    self.input.after_overlay = Some(action);
-                    self.state.overlay = Some(Overlay::Bye(Instant::now(), farewell));
-                    self.mark_all_dirty();
+            Action::Session(action) => self.session_action(action),
+            Action::ConfirmPower => {
+                let Some(pending) = self.state.confirm_power.take() else {
                     return;
-                }
-                if let Err(error) = shell_session::run_with_window(action, self.control) {
-                    kromashell_shell::log::line(&format!("session action failed: {error}"));
+                };
+                self.release_confirm_focus();
+                self.run_session(pending.action);
+            }
+            Action::CancelPower => {
+                if self.state.confirm_power.take().is_some() {
+                    self.release_confirm_focus();
+                    self.mark_all_dirty();
                 }
             }
+            Action::IgnoreClick => {}
             Action::TimerStart(minutes) => {
                 let total = Duration::from_secs(u64::from(minutes) * 60);
                 self.state.timer = Some(crate::state::Countdown {
@@ -340,7 +425,7 @@ impl App {
                         kromashell_shell::tray_apps::quit(&path);
                         // SAFETY: COM for this worker thread only (icons decode with WIC).
                         let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-                        let _ = tx.send(Work::Tray(kromashell_shell::tray_apps::running()));
+                        let _ = tx.send(Work::Tray(crate::tray_host::background_apps()));
                         // SAFETY: As in `start_workers`.
                         unsafe {
                             let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
@@ -377,6 +462,7 @@ impl App {
                 }
             }
             Action::OpenNetworkSettings => open_uri("ms-settings:network"),
+            Action::OpenVpnSettings => open_uri("ms-settings:network-vpn"),
             Action::OpenBluetoothSettings => open_uri("ms-settings:bluetooth"),
             Action::OpenSoundSettings => open_uri("ms-settings:sound"),
             Action::OpenPowerSettings => {
@@ -520,16 +606,6 @@ impl App {
                 open_uri("ms-settings:privacy-location");
             }
             Action::OpenPlayer => self.open_player(),
-            Action::CleanDrip(screen) => {
-                let level = self.state.drip.level(screen);
-                if level > 0.0 {
-                    self.state
-                        .drip
-                        .draining
-                        .insert(screen, (level, Instant::now()));
-                    self.mark_desks_dirty();
-                }
-            }
             Action::ToggleBluetooth => self.toggle_bluetooth(),
             Action::ToggleBattery => self.toggle_battery(),
             Action::ToggleKeyboard => self.toggle_keyboard(),
@@ -638,6 +714,27 @@ impl App {
                     self.request_mixer_refresh(Instant::now());
                 }
             }
+            Action::OpenVolumeMixer => {
+                // The bar's volume icon with its mixer option on: the sliders
+                // come out on the pointer's screen and the mixer toggles
+                // beside them (a second click closes it), as ToggleMixer with
+                // the OSD showing.
+                self.show_osd();
+                let (scale, now) = (self.config.appearance.anim(), Instant::now());
+                let mut opened = false;
+                if let Some(i) = self.pointer_screen() {
+                    let screen = &mut self.screens[i];
+                    let open = !screen.mixer.wanted;
+                    screen.mixer.set(open, scale, now);
+                    screen.dirty = true;
+                    opened = open;
+                }
+                // Fresh levels as it opens, as ToggleMixer does.
+                self.playback.mixer_asked = None;
+                if opened {
+                    self.request_mixer_refresh(Instant::now());
+                }
+            }
             Action::OpenSettings => {
                 self.close_keyboard_drawers();
                 if !self.config.launcher.settings_seen {
@@ -740,6 +837,10 @@ impl App {
             }
             Action::FocusWindow(hwnd) => shell_launcher::activate(&[hwnd]),
             Action::CloseWindow(hwnd) => shell_launcher::close(&[hwnd]),
+            // The bars follow within a second (see `tick`).
+            Action::MoveWindows { windows, monitor } => {
+                shell_launcher::move_to_monitor(&windows, monitor);
+            }
             Action::TogglePin(app_id) => self.toggle_pin(&app_id),
             Action::NewFolder => self.ask_folder_name(None),
             Action::OpenFolder(k) => {
@@ -747,8 +848,12 @@ impl App {
                     let scale = self.config.appearance.anim();
                     let screen = &mut self.screens[i];
                     screen.bar_state.folder_open = Some(k);
-                    screen.folder.set(true, scale, Instant::now());
                     screen.dirty = true;
+                    // Opened below, unless another panel is in its place.
+                    if k != crate::modules::bar::MORE {
+                        screen.folder.set(true, scale, Instant::now());
+                    }
+                    self.hover(Instant::now());
                 }
             }
             Action::CreateFolder(name) => {
@@ -763,6 +868,12 @@ impl App {
                 self.close_keyboard_drawers();
                 self.mark_all_dirty();
             }
+            Action::RenameItem(name) => {
+                // A name that is taken leaves the field open for another.
+                if self.rename_icon(&name) {
+                    self.close_keyboard_drawers();
+                }
+            }
             Action::Desk(action) => self.desk_perform(action),
             Action::CalendarMonth(delta) => {
                 for screen in &mut self.screens {
@@ -772,13 +883,21 @@ impl App {
                     }
                 }
             }
-            Action::SetWallpaper(path) => self.set_wallpaper(path),
+            Action::SetWallpaper(path) => self.set_wallpaper_on(self.wall.target, path),
             Action::NextWallpaper => self.next_wallpaper(),
             Action::PickLiveWallpaper => {
+                let target = self.wall.target;
                 self.close_keyboard_drawers();
-                self.pick_live_wallpaper(self.control);
+                self.pick_live_wallpaper(self.control, target);
             }
-            Action::StopLiveWallpaper => self.stop_live_wallpaper(),
+            Action::StopLiveWallpaper => self.stop_live_on(self.wall.target),
+            Action::ToggleMusicWall => {
+                let on = !self
+                    .config
+                    .desktop
+                    .music_on(self.wall.target.unwrap_or(0), false);
+                self.set_music_wall(self.wall.target, on);
+            }
             Action::ChooseWallpaperFolder => {
                 self.close_keyboard_drawers();
                 self.choose_wallpaper_folder(self.control);

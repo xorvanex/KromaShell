@@ -1,12 +1,14 @@
 use crate::actions::Action;
-use crate::app::AVATAR_EVERY;
 use crate::app::App;
 use crate::app::EDGE_DWELL;
 use crate::app::KEYBOARD_LEFT;
+use crate::app::LOGO_EVERY;
 use crate::app::OSD_DWELL;
 use crate::app::POINTER_LINGER;
-use crate::app::TIMER_AVATAR;
+use crate::app::PREVIEW_DWELL;
+use crate::app::REST_AFTER;
 use crate::app::TIMER_DWELL;
+use crate::app::TIMER_LOGO;
 use crate::app::TIMER_POLL;
 use crate::app::TIMER_WAVE;
 use crate::app::UPDATE_DONE_SHOWN;
@@ -14,6 +16,8 @@ use crate::app::handlers::events::NO_RAW_MOUSE;
 use crate::app::handlers::launcher::BarSpot;
 use crate::app::handlers::windowing::mouse_button_held;
 use crate::app::ipc::bubble_reached;
+use crate::app::lifecycle::shows_logo;
+use crate::app::screen_walls;
 use crate::hotkeys;
 use crate::modules::Edge;
 use crate::modules::bar;
@@ -145,6 +149,11 @@ impl App {
         if clock.second.is_multiple_of(10) {
             self.wallpaper_changed(false);
         }
+        if self.bar_shows_claude()
+            && (self.state.claude.is_none() || clock.second.is_multiple_of(30))
+        {
+            self.request_claude();
+        }
         let show_seconds = self.config.bar.clock.show_seconds;
         let minute_changed =
             clock.minute != self.state.clock.minute || clock.day != self.state.clock.day;
@@ -190,6 +199,12 @@ impl App {
                 }
             }
         }
+        // A window taken to another monitor by its program or by a key.
+        if self.state.bars_differ(&self.config)
+            && self.window_monitors() != self.state.window_monitors
+        {
+            self.refresh_desktops();
+        }
         // A release of the Windows key the hook missed (the lock screen).
         if self.state.app_numbers && !hotkeys::win_held() {
             self.show_app_numbers(false);
@@ -205,6 +220,10 @@ impl App {
         }
         if self.config.general.replace_taskbar && taskbar::needs_visibility_repair() {
             taskbar::take_over();
+        }
+        // Windows restarted Start, or had not made it yet.
+        if hotkeys::start_off() && kromashell_shell::start_menu::needs_hiding() {
+            kromashell_shell::start_menu::hide();
         }
         if let Some(host) = &self.win.tray_host {
             host.keep_first();
@@ -224,6 +243,9 @@ impl App {
         if let Some(live) = self.wall.live.as_mut() {
             live.sleep(now);
         }
+        self.repair_screens();
+        // In case Windows changed their order without a word.
+        self.keep_desks_low();
         // Cheap (one monitor query each): a dropped reservation is put
         // back within a second, before maximized windows stay under the bar.
         self.repair_reservation();
@@ -274,6 +296,10 @@ impl App {
 
     /// Opens and closes the drawers that follow the pointer.
     pub(in crate::app) fn hover(&mut self, now: Instant) {
+        // The power confirmation covers the shell: nothing opens behind it.
+        if self.state.confirm_power.is_some() {
+            return;
+        }
         let config = &self.config;
         let scale = config.appearance.anim();
         let rounding = config.border.rounding;
@@ -281,17 +307,24 @@ impl App {
         let mut wanted_tray = false;
         let mut wanted_session = false;
         let mut wanted_dwell = false;
+        let mut wanted_preview_dwell = false;
         let mut wanted_keyboard = false;
         // While something is carried over the bar only the folders open, to
         // take it.
         let carrying = self.desk.icon_drag.as_ref().is_some_and(|d| d.moved);
         for screen in &mut self.screens {
-            let t = Tokens::for_scale(config, screen.scale);
-            let full_bar = bar::width(t.bar_inner, config.border.thickness, t.padding.small);
+            let full_bar = bar::width_for(config, screen.scale);
             let pointer = screen.pointer;
             let bar_edge = Edge::from(config.bar.side);
             let p = screen.placements;
             if screen.is_fullscreen {
+                // Only the sliders come out, for a moment, when the volume or
+                // the brightness changes: the pointer is the app's.
+                let timed = screen.osd_state.until.is_some_and(|until| now < until);
+                if screen.osd.wanted && !timed {
+                    screen.osd.set(false, scale, now);
+                    screen.dirty = true;
+                }
                 continue;
             }
             // Dashboard: the edge it opens from, and the drawer itself.
@@ -314,7 +347,15 @@ impl App {
                 // Not over an open launcher: the two would collide. Only the
                 // top edge knows whether another monitor shares it.
                 let shared = matches!(edge, Edge::Top) && screen.top_shared;
-                let reachable = (screen.dashboard.wanted || !shared) && !screen.launcher.wanted;
+                // Nor over the second bar, or its button.
+                let strip = screen.folder.wanted && screen.strip_over(open)
+                    || pointer.is_some_and(|(x, y)| {
+                        let mut tiles = screen.bar_state.folder_tiles.iter();
+                        tiles.any(|(r, k)| *k == bar::MORE && r.contains(x, y))
+                    });
+                let reachable = (screen.dashboard.wanted || !shared)
+                    && !screen.launcher.wanted
+                    && (screen.dashboard.wanted || !strip);
                 // The strip hugs the drawer's own edge of the hole, so it
                 // stays outside the bar when they share a side.
                 let inside = reachable
@@ -529,7 +570,7 @@ impl App {
             // Windows panel: over an app tile (which one it lists follows
             // the pointer), or over the panel itself.
             {
-                let tile = pointer.and_then(|(x, y)| {
+                let mut tile = pointer.and_then(|(x, y)| {
                     screen
                         .bar_state
                         .app_tiles
@@ -538,6 +579,25 @@ impl App {
                         .find(|(rect, app)| rect.contains(x, y) && !app.windows.is_empty())
                         .cloned()
                 });
+                // Only resting on an app opens the card, not crossing the bar.
+                // With the card already out, moving to another app is at once.
+                let resting = tile.as_ref().map(|(_, app)| app.app_id.clone());
+                match resting {
+                    Some(id) if !screen.windows.wanted => {
+                        let since = match &screen.preview_dwell {
+                            Some((on, since)) if *on == id => *since,
+                            _ => {
+                                wanted_preview_dwell = true;
+                                now
+                            }
+                        };
+                        if now.duration_since(since) < PREVIEW_DWELL {
+                            tile = None;
+                        }
+                        screen.preview_dwell = Some((id, since));
+                    }
+                    _ => screen.preview_dwell = None,
+                }
                 let panel = p.windows.content;
                 let over_panel = screen.windows.wanted
                     && free_for(BarSpot::App)
@@ -590,17 +650,40 @@ impl App {
                         .find(|(_, n)| *n == k)
                         .map(|(r, _)| *r)
                 });
-                let over_bubble = screen.folder.wanted
+                // The last hidden app closed, or there is room again.
+                let gone = screen.bar_state.folder_open == Some(crate::modules::bar::MORE)
+                    && screen.bar_state.hidden.is_empty();
+                // The second bar may stand a little off its button: what is
+                // between them is part of it.
+                let mut reach = p.folder.content;
+                if let (Some(_), Some(r)) = (p.strip_open, anchor) {
+                    if matches!(bar_edge, Edge::Left | Edge::Right) {
+                        let end = reach.bottom().max(r.bottom());
+                        reach.y = reach.y.min(r.y);
+                        reach.h = end - reach.y;
+                    } else {
+                        let end = reach.right().max(r.right());
+                        reach.x = reach.x.min(r.x);
+                        reach.w = end - reach.x;
+                    }
+                }
+                let over_bubble = !gone
+                    && screen.folder.wanted
                     && free_for(BarSpot::Folder)
-                    && bubble_reached(pointer, p.folder.content, anchor, bar_edge);
+                    && bubble_reached(pointer, reach, anchor, bar_edge);
                 if let Some((_, k)) = tile
                     && screen.bar_state.folder_open != Some(k)
                 {
                     screen.bar_state.folder_open = Some(k);
                     screen.dirty = true;
                 }
-                let want =
-                    (tile.is_some() || over_bubble) && !panel_open && !screen.launcher.wanted;
+                // The second bar gives way to any panel it would be over.
+                let blocked =
+                    screen.bar_state.folder_open == Some(bar::MORE) && screen.strip_blocked();
+                let want = (tile.is_some() || over_bubble)
+                    && !panel_open
+                    && !screen.launcher.wanted
+                    && !blocked;
                 if want != screen.folder.wanted {
                     screen.folder.set(want, scale, now);
                     screen.dirty = true;
@@ -620,8 +703,9 @@ impl App {
             ) {
                 screen.dirty = true;
             }
-            // A non-persistent bar slides out on hover.
-            if !config.bar.persistent && config.bar.show_on_hover {
+            // A non-persistent bar slides out on hover, only where this
+            // screen shows the bar at all.
+            if screen.show_bar && !config.bar.persistent && config.bar.show_on_hover {
                 let reach = if screen.bar_hovered {
                     full_bar
                 } else {
@@ -640,6 +724,9 @@ impl App {
                     screen.bar_hovered = hovered;
                     screen.dirty = true;
                 }
+            } else if screen.bar_hovered {
+                screen.bar_hovered = false;
+                screen.dirty = true;
             }
         }
         if wanted_keyboard {
@@ -652,6 +739,17 @@ impl App {
                     Some(self.control),
                     TIMER_DWELL,
                     EDGE_DWELL.as_millis() as u32 + 20,
+                    None,
+                );
+            }
+        }
+        if wanted_preview_dwell {
+            // SAFETY: One-shot timer on our window.
+            unsafe {
+                SetTimer(
+                    Some(self.control),
+                    TIMER_DWELL,
+                    PREVIEW_DWELL.as_millis() as u32 + 20,
                     None,
                 );
             }
@@ -706,11 +804,14 @@ impl App {
                 .iter()
                 .find(|d| d.monitor == screen.monitor)
                 .is_none_or(|d| !d.covered);
+            // The second bar goes before the lyrics where both would be.
+            let strip = screen.folder.wanted && screen.strip_over(screen.placements.lyrics_open);
             let want = lyrics_on
                 && on_desktop
                 && desk_uncovered
                 && !screen.dashboard.wanted
-                && !screen.is_fullscreen;
+                && !screen.is_fullscreen
+                && !strip;
             if want != screen.lyrics.wanted {
                 screen.lyrics.set(want, anim_scale, now);
                 screen.dirty = true;
@@ -724,13 +825,26 @@ impl App {
         self.keep_desk_animating(now);
         let mut animating = false;
         let mut lost = false;
+        let numbers: std::collections::HashMap<isize, u32> = if self.wall.screen_walls.is_empty() {
+            std::collections::HashMap::new()
+        } else {
+            (0..self.desk.desks.len())
+                .map(|i| (self.desk.desks[i].monitor, self.desk_number(i)))
+                .collect()
+        };
         for screen in &mut self.screens {
             let moving = screen.animating(now);
-            if !(screen.dirty || screen.tick || screen.beat || moving) {
+            // Noted here too: a bubble may come and go within a second.
+            if moving {
+                self.input.rest_at = Some(now + REST_AFTER);
+            }
+            if !(screen.dirty || screen.tick || moving || screen.lingers(&self.state, now)) {
                 continue;
             }
             let tokens = Tokens::for_scale(&self.config, screen.scale);
-            if let Err(error) = screen.draw(
+            let number = numbers.get(&screen.monitor).copied().unwrap_or(0);
+            screen_walls::put_on(&mut self.state, &mut self.wall.screen_walls, number);
+            let drawn = screen.draw(
                 &self.gpu,
                 &self.config,
                 &tokens,
@@ -739,7 +853,9 @@ impl App {
                 &self.launcher,
                 &self.session,
                 now,
-            ) {
+            );
+            screen_walls::take_off(&mut self.state, &mut self.wall.screen_walls);
+            if let Err(error) = drawn {
                 kromashell_shell::log::line(&format!("could not draw: {error:#}"));
                 lost |= self.gpu.is_lost();
             }
@@ -782,6 +898,7 @@ impl App {
         }
         // The intro or the Game Over: every screen, every frame, until it
         // ends; then the session action it was waiting for.
+        let confirming = self.state.confirm_power.is_some();
         if let Some(overlay) = self.state.overlay {
             if overlay.done(now) {
                 match self.input.after_overlay.take() {
@@ -802,16 +919,30 @@ impl App {
                 }
             }
             for screen in &mut self.screens {
-                screen.covered = self.state.overlay.is_some();
+                screen.covered = self.state.overlay.is_some() || confirming;
                 screen.dirty = true;
             }
-            // Enter and Space press PLAY only while Star Play waits.
-            crate::hotkeys::set_star_play(self.state.overlay.is_some_and(|o| o.waiting(now)));
+            // Enter and Space press PLAY only while Star Play waits and no
+            // power confirmation covers it.
+            crate::hotkeys::set_star_play(
+                !confirming && self.state.overlay.is_some_and(|o| o.waiting(now)),
+            );
             animating |= self.state.overlay.is_some();
-            if self.state.overlay.is_none() {
-                for screen in &mut self.screens {
-                    screen.covered = false;
-                }
+        }
+        // The power confirmation keeps every screen covered and redrawing
+        // while it shows: its scrim, fade and hovered buttons.
+        if confirming {
+            for screen in &mut self.screens {
+                screen.covered = true;
+                screen.dirty = true;
+            }
+            animating = true;
+        }
+        // Neither the intro/Game Over nor the confirmation shows: the screens
+        // own only their frame and hits again.
+        if self.state.overlay.is_none() && !confirming {
+            for screen in &mut self.screens {
+                screen.covered = false;
             }
         }
         // The window panel's player: its bars move with the song.
@@ -840,10 +971,10 @@ impl App {
         animating
     }
 
-    /// Runs the quick timers only while something needs them, so an idle
-    /// shell sleeps in its message loop until something happens: the
-    /// pointer poll while the mouse has just moved or something on the
-    /// screens moves on its own, the avatar's beat while it shows.
+    /// Runs the quick timer only while something needs it, so an idle shell
+    /// sleeps in its message loop until something happens: the pointer poll
+    /// while the mouse has just moved or something on the screens moves on
+    /// its own.
     pub fn keep_polling(&mut self) {
         let now = Instant::now();
         let launcher = self.screens.iter().any(|s| s.launcher.wanted);
@@ -859,6 +990,7 @@ impl App {
                 at.elapsed() < crate::modules::battery::PLUG_SHOWN + Duration::from_millis(150)
             })
             || self.state.notice.is_some()
+            || self.state.confirm_power.is_some()
             || self.state.wifi.scanning
             || self.state.wifi.joining.is_some()
             || self.state.bt_panel.searching
@@ -875,24 +1007,21 @@ impl App {
                 .iter()
                 .any(|s| s.drag.is_some() || s.pressed.is_some())
             || self.desk.desks.iter().any(|d| d.drag.is_some());
-        let avatar =
-            self.state.avatar.is_some() && self.screens.iter().any(|s| s.bar_state.power.is_some());
+        let border = self.config.border.thickness;
+        let logo = self
+            .state
+            .logo
+            .as_ref()
+            .is_some_and(|(_, logo)| logo.frames.len() > 1)
+            && self.screens.iter().any(|s| shows_logo(s, border));
         for (timer, want, running, every) in [
             (TIMER_POLL, poll, &mut self.input.poll_running, 33),
-            (
-                TIMER_AVATAR,
-                avatar,
-                &mut self.input.avatar_running,
-                AVATAR_EVERY,
-            ),
+            (TIMER_LOGO, logo, &mut self.input.logo_running, LOGO_EVERY),
         ] {
             if want == *running {
                 continue;
             }
             *running = want;
-            if timer == TIMER_AVATAR {
-                self.input.avatar_rests = false;
-            }
             // SAFETY: Starts or stops a timer on our own window.
             unsafe {
                 if want {
@@ -908,7 +1037,7 @@ impl App {
         let now = Instant::now();
         self.screens
             .iter()
-            .any(|s| s.dirty || s.tick || s.beat || s.animating(now))
+            .any(|s| s.dirty || s.tick || s.animating(now))
             || self.desk_wants_frame()
     }
 }

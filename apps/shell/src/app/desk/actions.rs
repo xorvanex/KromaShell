@@ -24,9 +24,9 @@ impl App {
             }
             // Regions, not orders: see `desk_wheel`.
             Desk::CloseList | Desk::ScrollPanel(_) | Desk::ScrollList(_) => {}
-            Desk::ToggleDate(index) => {
+            Desk::ToggleSplit(index) => {
                 if let Some(w) = self.config.desktop.widgets.get_mut(index) {
-                    w.date_free = !w.date_free;
+                    w.split = !w.split;
                     self.save_desktop();
                 }
             }
@@ -38,6 +38,9 @@ impl App {
                     self.keep_subject();
                 }
             }
+            Desk::DepthByHand(custom, number) => self.depth_by_hand(custom, number),
+            Desk::Pick(pick) => self.pick_depth(pick),
+            Desk::Wall(choose) => self.choose_wall(choose),
             Desk::Edit(on) => {
                 if !self.config.desktop.enabled {
                     return;
@@ -45,6 +48,7 @@ impl App {
                 self.finish_note();
                 self.desk.editing = on;
                 self.desk.focus = None;
+                self.state.brush = None;
                 let ids = self.desk_ids();
                 for desk in &mut self.desk.desks {
                     desk.set_raised(on, &ids);
@@ -64,6 +68,8 @@ impl App {
                 }
             }
             Desk::Add(kind, screen) => {
+                self.finish_note();
+                let writes = kind == "text";
                 let style = WIDGET_STYLES
                     .iter()
                     .find(|(k, _)| *k == kind)
@@ -90,6 +96,10 @@ impl App {
                     height,
                     ..Widget::default()
                 };
+                if writes {
+                    // Only its letters, on the wallpaper.
+                    widget.background = "none".into();
+                }
                 // Never on top of another widget.
                 if let Some(i) = (0..self.desk.desks.len()).find(|&i| self.desk_number(i) == screen)
                 {
@@ -111,8 +121,17 @@ impl App {
                 }
                 self.config.desktop.widgets.push(widget);
                 self.save_desktop();
+                if writes {
+                    // Nothing in it yet: it is written straight away.
+                    let index = self.config.desktop.widgets.len() - 1;
+                    if self.desk.editing {
+                        self.focus_widget(Some(index));
+                    }
+                    self.perform(Action::Desk(Desk::WriteNote(index)));
+                }
             }
             Desk::Remove(index) => {
+                self.finish_note();
                 if index < self.config.desktop.widgets.len() {
                     // Its note stays kept: any notes widget can open it.
                     self.keep_note(index);
@@ -129,18 +148,15 @@ impl App {
             }
             Desk::SetStyle(index, style) => {
                 if let Some(w) = self.config.desktop.widgets.get_mut(index) {
-                    let (width, height) = widget_size(&w.kind, &style);
-                    w.style = style;
-                    w.width = width;
-                    w.height = height;
+                    wear_style(w, &style);
                     self.settle_on_screen(index);
                     self.save_desktop();
                     self.sync_lyrics();
                 }
             }
             Desk::SetColor(index, color) => {
-                if let Some(w) = self.config.desktop.widgets.get_mut(index) {
-                    w.color = color;
+                if let Some(now) = colour_of(&mut self.config.desktop.widgets, index) {
+                    *now = color;
                     self.save_desktop();
                 }
             }
@@ -173,6 +189,13 @@ impl App {
                     let on = w.shows(&part);
                     w.set_part(&part, !on);
                     self.save_desktop();
+                }
+            }
+            Desk::SetVisual(index, visual, choice) => {
+                if let Some(w) = self.config.desktop.widgets.get_mut(index) {
+                    visual.choose(w, choice);
+                    self.save_desktop();
+                    self.mark_desks_dirty();
                 }
             }
             Desk::ResetSize(index) => {
@@ -297,6 +320,12 @@ impl App {
             self.desk.note = None;
             return false;
         };
+        // How many more fit: a note takes whatever is pasted.
+        let room = if widget.kind == "text" {
+            crate::modules::text::MOST.saturating_sub(widget.text.chars().count())
+        } else {
+            usize::MAX
+        };
         match vk {
             VK_ESCAPE => {
                 self.finish_note();
@@ -314,10 +343,11 @@ impl App {
                     widget.text.pop();
                 }
             }
-            VK_RETURN => widget.text.push('\n'),
+            VK_RETURN if room > 0 => widget.text.push('\n'),
             VK_V if ctrl => {
                 if let Some(pasted) = crate::app::clipboard_text(self.control) {
-                    widget.text.push_str(&pasted.replace("\r\n", "\n"));
+                    let pasted = pasted.replace("\r\n", "\n");
+                    widget.text.extend(pasted.chars().take(room));
                 }
             }
             _ => return true,
@@ -336,7 +366,7 @@ impl App {
             return true;
         }
         if let Some(widget) = self.config.desktop.widgets.get_mut(index)
-            && widget.text.chars().count() < 4000
+            && widget.text.chars().count() < most_letters(widget)
         {
             widget.text.push(c);
         }
@@ -369,5 +399,34 @@ impl App {
         if changed {
             self.save_desktop();
         }
+    }
+}
+
+/// The most letters that can be written in `widget`.
+fn most_letters(widget: &Widget) -> usize {
+    if widget.kind == "text" {
+        crate::modules::text::MOST
+    } else {
+        4000
+    }
+}
+
+/// Gives `widget` this style, at the size it is designed at; a text, whose
+/// styles are all the same letters, stays as large as the user made it.
+pub(super) fn wear_style(widget: &mut Widget, style: &str) {
+    if widget.kind != "text" {
+        (widget.width, widget.height) = widget_size(&widget.kind, style);
+    }
+    widget.style = style.to_string();
+}
+
+/// The colour the inspector's controls numbered `index` choose: a widget's,
+/// or its second one.
+pub(super) fn colour_of(widgets: &mut [Widget], index: usize) -> Option<&mut String> {
+    use crate::modules::inspector::SECOND;
+    if index >= SECOND {
+        widgets.get_mut(index - SECOND).map(|w| &mut w.color2)
+    } else {
+        widgets.get_mut(index).map(|w| &mut w.color)
     }
 }

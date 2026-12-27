@@ -2,17 +2,21 @@
 //! and IPC commands, one [`Screen`] per monitor, the services they draw and
 //! everything the user can do.
 
+mod depth;
 mod desk;
 mod desk_icons;
 mod handlers;
 mod ipc;
 mod lifecycle;
+mod screen_walls;
 mod wallpaper;
 mod workers;
 
 pub(in crate::app) use handlers::bar_pins::lands;
+pub(in crate::app) use handlers::bar_pins::replace_ids;
 pub(crate) use handlers::media::plays_from;
 pub(in crate::app) use handlers::media::{clipboard_text, song_of};
+pub(in crate::app) use handlers::windowing::belongs_to_an_app;
 pub(crate) use handlers::windowing::take_focus;
 pub(in crate::app) use lifecycle::wallpaper_stamp;
 pub(in crate::app) use workers::{Work, wake};
@@ -90,6 +94,10 @@ pub(in crate::app) const WM_SYSTEM_OSD: u32 = WM_APP + 21;
 /// Windows' language switcher came up and was hidden.
 pub(in crate::app) const WM_LANGUAGE: u32 = WM_APP + 43;
 
+/// The built-in panel's brightness jumped (a brightness key, not the light
+/// sensor's small steps).
+pub(in crate::app) const WM_BRIGHTNESS: u32 = WM_APP + 44;
+
 /// Start Menu or AppModel packages changed: reload the launcher's apps.
 pub(in crate::app) const WM_APPS: u32 = WM_APP + 23;
 
@@ -117,17 +125,22 @@ pub(in crate::app) const TIMER_WAVE: usize = 7;
 /// effects, drop places), only while something does.
 pub(crate) const TIMER_DESK_ANIM: usize = 8;
 
-/// Makes the user's picture in the bar beat like a heart.
-pub(in crate::app) const TIMER_AVATAR: usize = 9;
-
-/// Milliseconds between its frames while it beats.
-pub(in crate::app) const AVATAR_EVERY: u32 = 40;
-
 /// How long nothing must have been open before memory is given back.
 pub(in crate::app) const REST_AFTER: Duration = Duration::from_secs(12);
 
+/// At rest with more RAM than this, what is not in use goes too.
+pub(in crate::app) const REST_RAM: usize = 64 * 1024 * 1024;
+
+/// How often it is given back anyway while nothing is open: songs, notices
+/// and menus take some too.
+pub(in crate::app) const REST_EVERY: Duration = Duration::from_secs(5 * 60);
+
 /// A look at the pointer, a moment after a burst of mouse movement.
 pub(in crate::app) const TIMER_POINTER: usize = 10;
+
+pub(in crate::app) const TIMER_LOGO: usize = 11;
+
+pub(in crate::app) const LOGO_EVERY: u32 = 40;
 
 /// The pointer may have rested long enough on an edge shared with another
 /// monitor.
@@ -149,6 +162,9 @@ pub(in crate::app) const TIMER_NUMBERS: usize = 44;
 /// package registration has settled before enumerating `shell:AppsFolder`.
 pub(in crate::app) const TIMER_APPS: usize = 45;
 
+/// The visualizer's eye is about to blink.
+pub(crate) const TIMER_BLINK: usize = 46;
+
 /// Start reaches the front a little before Windows says it is open.
 pub(in crate::app) const START_CHECKS: u8 = 8;
 
@@ -167,6 +183,9 @@ pub(in crate::app) const EDGE_DWELL: Duration = Duration::from_millis(280);
 
 /// How long the pointer rests at the sliders' edge before they come out.
 pub(in crate::app) const OSD_DWELL: Duration = Duration::from_millis(400);
+
+/// How long the pointer rests on an app before its windows' card comes out.
+pub(in crate::app) const PREVIEW_DWELL: Duration = Duration::from_millis(400);
 
 /// How often the pointer is looked at, at most, while the mouse moves.
 pub(in crate::app) const POINTER_EVERY: Duration = Duration::from_millis(8);
@@ -189,12 +208,18 @@ pub(in crate::app) const LYRICS_MENU: u32 = 900;
 
 pub(in crate::app) const LYRICS_AGAIN: u32 = 950;
 
+/// "Every service", then each of [`crate::lyrics::SOURCES`].
+pub(in crate::app) const LYRICS_SERVER: u32 = 960;
+
 /// How long an app started with Win+number may take to show a window
 /// before pressing again starts it once more.
 pub(in crate::app) const APP_KEY_STARTING: Duration = Duration::from_secs(5);
 
 /// Menu ids from here on put an app in an app folder (or take it out).
 pub(in crate::app) const FOLDER_ITEMS: u32 = 100;
+
+/// Those from here on take it to another monitor (by its number).
+pub(in crate::app) const MONITOR_ITEMS: u32 = 50;
 
 /// How long between background looks for a newer version.
 pub(in crate::app) const UPDATE_EVERY: Duration = Duration::from_secs(20 * 60 * 60);
@@ -250,20 +275,36 @@ pub(in crate::app) struct DeskState {
     /// The desktop's animation timer runs, and how often.
     pub(in crate::app) anim: bool,
     pub(in crate::app) anim_ms: u32,
-    /// When the drip liquid last moved on, and when it was last saved.
+    /// When the drip liquid last moved on.
     pub(in crate::app) drip_last: Option<Instant>,
-    pub(in crate::app) drip_saved: Instant,
     /// Follows Claude Code's logs between refreshes, on a worker.
     pub(in crate::app) claude: Arc<std::sync::Mutex<kromashell_shell::claude_usage::Tracker>>,
     pub(in crate::app) claude_busy: Arc<std::sync::atomic::AtomicBool>,
+    /// The desktop items carried out to an application window.
+    pub(in crate::app) carried_out: Option<desk_icons::IconDrag>,
+    /// The unseen window that has the keyboard after a click on the desktop.
+    pub(in crate::app) desk_keys: Option<desk_icons::DeskKeys>,
+    /// Where what is dropped on a desktop will show once it is there.
+    pub(in crate::app) desk_landing: Option<desk_icons::Landing>,
+    /// Something of another program is dragged over a desktop: its layer
+    /// and the point, in logical pixels.
+    pub(in crate::app) desk_visitor: Option<(usize, (f32, f32))>,
+    /// The pointer, and where the visualizer's eye looks on its way to it, in
+    /// pixels of the whole desktop.
+    pub(in crate::app) eye_target: (f32, f32),
+    pub(in crate::app) eye_look: (f32, f32),
+    /// The musical wallpaper moved in the last frame.
+    pub(in crate::app) wall_moved: bool,
 }
 
 pub(in crate::app) struct WallpaperState {
     pub(in crate::app) source: Option<u32>,
     /// Rejects wallpaper results from an older file change.
     pub(in crate::app) generation: u64,
-    /// The wallpaper whose subject is being looked for.
-    pub(in crate::app) subject_wanted: Option<u32>,
+    /// Rejects logo results from an older configuration change.
+    pub(in crate::app) logo_generation: u64,
+    /// The screen the wallpaper gallery was opened for, from its menu.
+    pub(in crate::app) target: Option<u32>,
     /// The next wallpaper read must not be skipped as unchanged.
     pub(in crate::app) forced: bool,
     /// The wallpaper the colours and the glass were last made from: its
@@ -282,6 +323,10 @@ pub(in crate::app) struct WallpaperState {
     pub(in crate::app) engine_checked: Instant,
     /// The animated wallpaper playing behind the desktop, if any.
     pub(in crate::app) live: Option<crate::live_wallpaper::Live>,
+    /// The wallpapers some screens have of their own, by their number, and
+    /// how many were read (their pictures' numbers).
+    pub(in crate::app) screen_walls: screen_walls::ScreenWalls,
+    pub(in crate::app) screen_wall_count: u32,
     /// The picture being set in Windows now: shown before it answers.
     pub(in crate::app) setting: Option<PathBuf>,
     /// Since when the wallpaper's picture is being read.
@@ -291,6 +336,10 @@ pub(in crate::app) struct WallpaperState {
 pub(in crate::app) struct PlaybackState {
     pub(in crate::app) audio: Option<AudioWatch>,
     pub(in crate::app) _network: Option<NetworkWatch>,
+    pub(in crate::app) _brightness: Option<kromashell_shell::power::BrightnessWatch>,
+    /// When a brightness key may have been pressed: the sliders come out on
+    /// the screen whose brightness turns out to have changed.
+    pub(in crate::app) brightness_key: Option<Instant>,
     pub(in crate::app) bluetooth: Option<bluetooth::Monitor>,
     pub(in crate::app) media: Option<media::Watch>,
     pub(in crate::app) lyrics: Option<crate::lyrics::Fetcher>,
@@ -315,6 +364,8 @@ pub(in crate::app) struct PlaybackState {
     pub(in crate::app) wifi_scanned: Option<Instant>,
     /// The weather error most recently written to the shell log.
     pub(in crate::app) weather_error_logged: Option<String>,
+    /// The Claude quota error most recently written to the shell log.
+    pub(in crate::app) claude_quota_error_logged: Option<String>,
     /// When the Bluetooth panel last looked.
     pub(in crate::app) bluetooth_looked: Option<Instant>,
     /// When the music last redrew the frame and the bar.
@@ -340,11 +391,9 @@ pub(in crate::app) struct InputState {
     pub(in crate::app) pointer_seen: Instant,
     pub(in crate::app) pointer_polled: Option<Instant>,
     pub(in crate::app) pointer_timer: bool,
-    /// Whether the pointer poll and the avatar's beat run now.
+    /// Whether the pointer poll and the animated logo run now.
     pub(in crate::app) poll_running: bool,
-    pub(in crate::app) avatar_running: bool,
-    /// Its timer waits for the next heartbeat.
-    pub(in crate::app) avatar_rests: bool,
+    pub(in crate::app) logo_running: bool,
     /// When the open dashboard was last redrawn for what moves in it.
     pub(in crate::app) dashboard_tick: Instant,
     /// When to give back the memory that opening things took: a while after
@@ -376,6 +425,8 @@ pub(in crate::app) struct WindowingState {
     pub(in crate::app) sampler: Sampler,
     pub(in crate::app) hooks: Hooks,
     pub(in crate::app) win_hooks: Vec<HWINEVENTHOOK>,
+    /// Where Explorer moves its windows (see `watch_taskbar`).
+    pub(in crate::app) taskbar_hook: Option<HWINEVENTHOOK>,
     /// Receives the notification area's icons while the shell replaces the
     /// taskbar, so the background apps bubble can press them.
     pub(in crate::app) tray_host: Option<crate::tray_host::TrayHost>,
@@ -392,6 +443,8 @@ pub(in crate::app) struct WindowingState {
     /// When a lost work-area reservation was last put back (at most every
     /// few seconds, so Windows and the shell never fight over it).
     pub(in crate::app) reservation_repaired: Option<Instant>,
+    /// When our windows were last fitted to the screens again.
+    pub(in crate::app) screens_repaired: Option<Instant>,
     /// When the reservation was put back lately, and until when putting it
     /// back is paused after a fight.
     pub(in crate::app) reservation_repairs: Vec<Instant>,
@@ -469,6 +522,16 @@ mod tests {
         ));
         assert!(!starting(Some(&last), "brave", now + APP_KEY_STARTING));
         assert!(!starting(None, "brave", now));
+    }
+
+    #[test]
+    fn a_kept_shortcut_takes_its_place_once() {
+        let kept = [("desk/a.lnk".to_string(), "pins/a.lnk".to_string())];
+        let mut ids = ["x", "desk/a.lnk", "y", "PINS/a.lnk"]
+            .map(String::from)
+            .to_vec();
+        replace_ids(&mut ids, &kept);
+        assert_eq!(ids, ["x", "pins/a.lnk", "y"]);
     }
 
     #[test]

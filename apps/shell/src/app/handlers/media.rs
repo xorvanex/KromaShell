@@ -3,6 +3,7 @@ use crate::app::App;
 use crate::app::LYRICS_AGAIN;
 use crate::app::LYRICS_LEAD;
 use crate::app::LYRICS_MENU;
+use crate::app::LYRICS_SERVER;
 use crate::app::TIMER_LYRICS;
 use crate::app::handlers::windowing::belongs_to_an_app;
 use crate::app::handlers::windowing::click_at;
@@ -160,7 +161,10 @@ impl App {
         use crate::menu::Entry;
         let word = crate::strings::word;
         let fetcher = self.playback.lyrics.as_ref()?;
-        let (versions, auto) = fetcher.versions(song)?;
+        let Some((versions, auto)) = fetcher.versions(song) else {
+            // Still looking: where to look can be changed already.
+            return Some(vec![self.lyrics_servers()]);
+        };
         // A chosen service that has nothing now leaves the automatic one.
         let chosen = fetcher
             .chosen(song)
@@ -190,6 +194,7 @@ impl App {
         if !versions.is_empty() {
             entries.push(Entry::Separator);
         }
+        entries.push(self.lyrics_servers());
         entries.push(Entry::Icon(
             LYRICS_AGAIN,
             word("lyrics_again").into(),
@@ -198,8 +203,48 @@ impl App {
         Some(entries)
     }
 
+    /// The submenu of where lyrics are looked up: every service, or one.
+    fn lyrics_servers(&self) -> crate::menu::Entry {
+        use crate::menu::Entry;
+        let word = crate::strings::word;
+        let only = crate::lyrics::source_of(&self.config.dashboard.lyrics_source);
+        let mut servers = vec![
+            Entry::Check(LYRICS_SERVER, word("lyrics_all").into(), only.is_none()),
+            Entry::Separator,
+        ];
+        servers.extend(
+            crate::lyrics::SOURCES
+                .iter()
+                .enumerate()
+                .map(|(i, (name, ..))| {
+                    Entry::Check(
+                        LYRICS_SERVER + 1 + i as u32,
+                        (*name).to_string(),
+                        only == Some(i),
+                    )
+                }),
+        );
+        Entry::SubIcon(
+            word("lyrics_servers").into(),
+            crate::icons::TRAVEL_EXPLORE,
+            servers,
+        )
+    }
+
     /// Does what was picked in the menu of [`Self::lyrics_entries`].
     pub(in crate::app) fn lyrics_chosen(&mut self, song: &crate::lyrics::Song, id: u32) {
+        if id >= LYRICS_SERVER {
+            let key = (id - LYRICS_SERVER)
+                .checked_sub(1)
+                .and_then(|i| crate::lyrics::SOURCES.get(i as usize))
+                .map_or("auto", |(_, key, _)| *key);
+            self.config.dashboard.lyrics_source = key.into();
+            self.save_config(|config| config.dashboard.lyrics_source = key.into());
+            self.playback.lyrics_offsets.remove(song);
+            self.sync_lyrics();
+            self.mark_desks_dirty();
+            return;
+        }
         let Some(fetcher) = &mut self.playback.lyrics else {
             return;
         };
@@ -225,12 +270,13 @@ impl App {
         let screen = &mut self.screens[i];
         let (w, h) = screen.placements.size;
         let bar = screen.placements.bar_width;
-        let on_bar = match self.config.bar.side {
-            Side::Left => lx < bar,
-            Side::Right => lx > w - bar,
-            Side::Top => ly < bar,
-            Side::Bottom => ly > h - bar,
-        };
+        let on_bar = screen.show_bar
+            && match self.config.bar.side {
+                Side::Left => lx < bar,
+                Side::Right => lx > w - bar,
+                Side::Top => ly < bar,
+                Side::Bottom => ly > h - bar,
+            };
         if on_bar || screen.is_fullscreen || !screen.scene_bare_frame(lx, ly) {
             return false;
         }
@@ -285,6 +331,11 @@ impl App {
         let song = track.and_then(song_of);
         // `None` while not known yet (looking, or the last look failed);
         // `Some(None)` when the song has no synced lyrics.
+        if let Some(fetcher) = &mut self.playback.lyrics {
+            fetcher.use_source(crate::lyrics::source_of(
+                &self.config.dashboard.lyrics_source,
+            ));
+        }
         let looked = match (&mut self.playback.lyrics, track, &song) {
             (Some(fetcher), Some(track), Some(song)) => {
                 fetcher.get(song, track.timeline.map(|timeline| timeline.duration))
@@ -328,8 +379,11 @@ impl App {
         let current =
             position.and_then(|position| kromashell_core::lyrics::index_at(&lines, position));
         // Whole-line animations need no word steps (and no wake-ups for them).
-        let by_word =
+        let island_by_word =
             crate::modules::lyrics::Mode::from(&self.config.dashboard.lyrics_animation).by_word();
+        // The musical wallpaper goes word by word, where it is seen.
+        let by_word = island_by_word
+            || (self.music_wall() && self.desk.desks.iter().any(|d| !d.covered || d.raised()));
         let words = current
             .zip(position)
             .filter(|_| by_word)
@@ -337,6 +391,7 @@ impl App {
                 kromashell_core::lyrics::words_at(&lines[i], position)
             });
         let mut dirty = false;
+        let mut word_only = false;
         match &mut self.state.lyrics {
             Some(view) if Arc::ptr_eq(&view.lines, &lines) => {
                 if view.current != current {
@@ -351,7 +406,7 @@ impl App {
                     view.previous_words = view.words;
                     view.words = words;
                     view.word_changed = now;
-                    dirty = true;
+                    word_only = true;
                 }
                 if view.offset_ms != offset_ms {
                     view.offset_ms = offset_ms;
@@ -374,8 +429,10 @@ impl App {
                 dirty = true;
             }
         }
-        if dirty {
+        if dirty || (word_only && island_by_word) {
             self.mark_all_dirty();
+        } else if word_only {
+            self.mark_desks_dirty();
         }
         let next = timeline
             .filter(|timeline| timeline.advancing(now))
@@ -445,12 +502,15 @@ impl App {
         }
     }
 
-    /// Whether the bar shows the music item.
+    /// Whether the bar shows the music item: only along the top or the
+    /// bottom, as a side bar has no room for it.
     pub(in crate::app) fn bar_music(&self) -> bool {
-        self.config
-            .bar
-            .entries
-            .iter()
-            .any(|e| e.enabled && e.id == "music")
+        matches!(self.config.bar.side, Side::Top | Side::Bottom)
+            && self
+                .config
+                .bar
+                .entries
+                .iter()
+                .any(|e| e.enabled && e.id == "music")
     }
 }

@@ -4,7 +4,7 @@
 
 use std::f32::consts::TAU;
 
-use kromashell_config::{WIDGET_PARTS, WIDGET_STYLES, Widget};
+use kromashell_config::{Visual, WIDGET_STYLES, Widget, widget_parts};
 use kromashell_core::geom::Rect;
 use kromashell_shell::icons::IconImage;
 use kromashell_theme::Color;
@@ -12,27 +12,33 @@ use kromashell_theme::Color;
 use crate::{
     actions::{Action, Desk, DeskList},
     icons,
-    modules::widgets::{DeskView, liquid_glass},
+    modules::{
+        visualizer,
+        widgets::{DeskView, liquid_glass},
+    },
     render::paint::TextStyle,
     state,
     strings::{text, word},
     ui::{Hit, HitKind, Ui},
 };
 
-const WIDTH: f32 = 304.0;
-const PAD: f32 = 14.0;
-const INNER: f32 = WIDTH - PAD * 2.0;
+pub(in crate::modules) const WIDTH: f32 = 304.0;
+pub(in crate::modules) const PAD: f32 = 14.0;
+pub(in crate::modules) const INNER: f32 = WIDTH - PAD * 2.0;
 /// The column of names, left of each control.
 const NAMES: f32 = 84.0;
 /// A row's control, and from one row to the next.
 const ROW: f32 = 28.0;
 const STEP: f32 = ROW + 7.0;
 /// The colour wheel, across.
-const WHEEL: f32 = 124.0;
+pub(in crate::modules) const WHEEL: f32 = 124.0;
 /// A row of an open list.
 const ITEM: f32 = 28.0;
 /// The darkest the slider goes: in full black the hue would be lost.
 const DARKEST: f32 = 0.08;
+
+/// Added to a widget's number on the controls of its second colour.
+pub const SECOND: usize = 1 << 20;
 
 /// Cards a widget can have behind it.
 const BACKGROUNDS: [&str; 4] = ["glass", "liquid", "solid", "none"];
@@ -76,6 +82,18 @@ fn choices(list: DeskList, index: usize, widget: &Widget) -> Vec<Choice> {
                 )
             })
             .collect(),
+        DeskList::Visual(visual) => visual
+            .choices()
+            .iter()
+            .map(|choice| {
+                (
+                    visualizer::choice_name(visual, choice).to_string(),
+                    visual.chosen(widget, choice),
+                    Action::Desk(Desk::SetVisual(index, visual, choice)),
+                    String::new(),
+                )
+            })
+            .collect(),
         // Each font named in itself.
         DeskList::Font => std::iter::once((
             word("font_theme").to_string(),
@@ -107,6 +125,7 @@ pub fn draw(
     view: DeskView,
 ) {
     let p = *ui.pal;
+    let rounding = ui.config.appearance.rounding.scale;
     // On the side away from the widget.
     let x = if at.center().0 > area.center().0 {
         area.x + 16.0
@@ -116,7 +135,7 @@ pub fn draw(
     let head = PAD + 28.0 + 8.0;
     let note = widget
         .in_depth()
-        .then(|| crate::modules::clocks::depth_note(ui, at, bounds))
+        .then(|| crate::modules::depth::note(ui, at, bounds))
         .flatten();
     // Once off screen, to know its height; nothing of it can be pressed.
     let before = ui.hits.len();
@@ -125,9 +144,14 @@ pub fn draw(
 
     let height = (head + content + PAD).min(area.h);
     let panel = Rect::new(x, area.y, WIDTH, height);
-    ui.p.glow(panel, 22.0, Color::rgba(0.0, 0.0, 0.0, 0.4), 16.0);
-    liquid_glass(ui, panel, 22.0, bounds);
-    ui.p.rect(panel, 22.0, p.surface_container.fade(0.86));
+    ui.p.glow(
+        panel,
+        22.0 * rounding,
+        Color::rgba(0.0, 0.0, 0.0, 0.4),
+        16.0,
+    );
+    liquid_glass(ui, panel, 22.0 * rounding, bounds);
+    ui.p.rect(panel, 22.0 * rounding, p.surface_container.fade(0.86));
     // A press on the panel keeps the widget chosen.
     ui.click(panel, Action::Desk(Desk::Select(Some(index))));
     title(ui, panel, widget);
@@ -217,6 +241,8 @@ fn kind_title(kind: &str) -> (String, char) {
         "system" => (s.w_system.into(), icons::MEMORY),
         "claude" => ("Claude".into(), icons::TERMINAL),
         "visualizer" => (word("visualizer").into(), icons::GRAPHIC_EQ),
+        "date" => (word("w_date").into(), icons::APPS),
+        "text" => (word("w_text").into(), icons::EDIT),
         _ => (kind.into(), icons::APPS),
     }
 }
@@ -239,66 +265,87 @@ fn rows(
             open = Some(r);
         }
     };
+    if widget.kind == "text" {
+        written(ui, x, y, index, widget, view.note == Some(index));
+        y += STEP;
+    }
     if styles(&widget.kind).len() > 1 {
         select_row(ui, y, word("menu_style"), DeskList::Style);
         y += STEP;
     }
-    if matches!(widget.kind.as_str(), "clock" | "lyrics") {
+    if matches!(widget.kind.as_str(), "clock" | "lyrics" | "date" | "text") {
         select_row(ui, y, word("menu_font"), DeskList::Font);
         y += STEP;
     }
     select_row(ui, y, word("menu_background"), DeskList::Background);
     y += STEP;
-    if widget.kind == "clock" {
-        let action = Action::Desk(Desk::ToggleDepth(index));
-        switch(ui, x, y, word("depth"), widget.depth, action);
+    for &visual in Visual::of(&widget.kind, &widget.style) {
+        let name = visualizer::name(visual);
+        select_row(ui, y, name, DeskList::Visual(visual));
         y += STEP;
-        if let Some(note) = note {
-            ui.p.text(
-                word(note),
-                Rect::new(x, y - 5.0, INNER, 32.0),
-                TextStyle::new(11.5).weight(500.0).wrap(),
-                ui.pal.primary,
-            );
-            y += 32.0;
-        }
-        if widget.shows("date") {
-            let action = Action::Desk(Desk::ToggleDate(index));
-            switch(ui, x, y, word("date_free"), widget.date_free, action);
-            y += STEP;
-        }
     }
-    y = colour(ui, x, y + 3.0, index, widget) + 10.0;
-    // A clock behind the wallpaper's subject stays flat, as the wallpaper.
-    if !widget.in_depth() {
-        y = section(ui, x, y, word("menu_tilt"));
-        let ways: [(&str, [i32; 5], f32, Turn); 2] = [
-            ("tilt_x", [-26, -14, 0, 14, 26], widget.tilt, Desk::SetTilt),
+    let action = Action::Desk(Desk::ToggleDepth(index));
+    switch(ui, x, y, word("depth"), widget.depth, action);
+    y += STEP;
+    if widget.in_depth() && crate::ui::still_wallpaper(ui.config, ui.state) {
+        let custom = matches!(&ui.state.depth_choice, Some((_, choice)) if choice.custom);
+        let half = (INNER - 6.0) / 2.0;
+        for (n, (name, by_hand)) in [("depth_auto", false), ("depth_custom", true)]
+            .into_iter()
+            .enumerate()
+        {
+            let r = Rect::new(x + n as f32 * (half + 6.0), y, half, ROW);
+            let action = Action::Desk(Desk::DepthByHand(by_hand, ui.state.screen));
+            chip(ui, r, word(name), custom == by_hand, action);
+        }
+        y += STEP;
+    }
+    if let Some(note) = note {
+        ui.p.text(
+            word(note),
+            Rect::new(x, y - 5.0, INNER, 32.0),
+            TextStyle::new(11.5).weight(500.0).wrap(),
+            ui.pal.primary,
+        );
+        y += 32.0;
+    }
+    if widget.kind == "clock" {
+        let action = Action::Desk(Desk::ToggleSplit(index));
+        switch(ui, x, y, word("clock_split"), widget.split, action);
+        y += STEP;
+    }
+    if widget.kind == "text" && widget.style == "duotone" {
+        y = section(ui, x, y + 3.0, word("color_from"));
+        y = colour(ui, x, y, index, &widget.color) + 12.0;
+        y = section(ui, x, y, word("color_to"));
+        y = colour(ui, x, y, index + SECOND, &widget.color2) + 10.0;
+    } else {
+        y = colour(ui, x, y + 3.0, index, &widget.color) + 10.0;
+    }
+    y = section(ui, x, y, word("menu_tilt"));
+    let ways: [(&str, [i32; 5], f32, Turn); 2] = [
+        ("tilt_x", [-26, -14, 0, 14, 26], widget.tilt, Desk::SetTilt),
+        (
+            "tilt_y",
+            [-22, -12, 0, 12, 22],
+            widget.tilt_y,
+            Desk::SetTiltY,
+        ),
+    ];
+    for (name, degrees, now, set) in ways {
+        label(ui, x, y, word(name));
+        let track = Rect::new(x + NAMES, y, INNER - NAMES, ROW);
+        let items = degrees.map(|d| {
             (
-                "tilt_y",
-                [-22, -12, 0, 12, 22],
-                widget.tilt_y,
-                Desk::SetTiltY,
-            ),
-        ];
-        for (name, degrees, now, set) in ways {
-            label(ui, x, y, word(name));
-            let track = Rect::new(x + NAMES, y, INNER - NAMES, ROW);
-            let items = degrees.map(|d| {
-                (
-                    format!("{d}°"),
-                    (now - d as f32).abs() < 0.5,
-                    Action::Desk(set(index, d)),
-                )
-            });
-            segments(ui, track, items);
-            y += STEP;
-        }
+                format!("{d}°"),
+                (now - d as f32).abs() < 0.5,
+                Action::Desk(set(index, d)),
+            )
+        });
+        segments(ui, track, items);
+        y += STEP;
     }
-    let parts: &[(&str, bool)] = WIDGET_PARTS
-        .iter()
-        .find(|(k, _)| *k == widget.kind)
-        .map_or(&[], |(_, parts)| parts);
+    let parts = widget_parts(&widget.kind, &widget.style);
     if !parts.is_empty() {
         label(ui, x, y, word("menu_show"));
         let left = x + NAMES;
@@ -344,6 +391,37 @@ fn section(ui: &mut Ui, x: f32, y: f32, name: &str) -> f32 {
     y + 20.0
 }
 
+/// What a text widget says; a press starts writing it.
+fn written(ui: &mut Ui, x: f32, y: f32, index: usize, widget: &Widget, writing: bool) {
+    let p = *ui.pal;
+    let radius = 10.0 * ui.config.appearance.rounding.scale;
+    label(ui, x, y, word("w_text"));
+    let r = Rect::new(x + NAMES, y, INNER - NAMES, ROW);
+    ui.p.rect(r, radius, p.on_surface.with_alpha(0.09));
+    if writing {
+        ui.p.outline(r, radius, 1.4, p.primary);
+    }
+    ui.button(
+        r,
+        radius,
+        p.on_surface,
+        Action::Desk(Desk::WriteNote(index)),
+    );
+    let (shown, ink) = if widget.text.is_empty() {
+        (word("text_write").to_string(), p.on_surface_variant)
+    } else {
+        (widget.text.replace('\n', " "), p.on_surface)
+    };
+    ui.p.text(
+        &shown,
+        Rect::new(r.x + 11.0, r.y, r.w - 38.0, r.h),
+        TextStyle::new(12.5).weight(600.0),
+        ink,
+    );
+    let (cx, cy) = (r.right() - 15.0, r.y + r.h / 2.0);
+    ui.p.icon(icons::EDIT, cx, cy, 15.0, 0.0, p.on_surface_variant);
+}
+
 /// A named control showing the chosen one of a list, which a press opens.
 #[allow(clippy::too_many_arguments)]
 fn select(
@@ -357,14 +435,15 @@ fn select(
     view: DeskView,
 ) -> Rect {
     let p = *ui.pal;
+    let rounding = ui.config.appearance.rounding.scale;
     label(ui, x, y, name);
     let r = Rect::new(x + NAMES, y, INNER - NAMES, ROW);
     let all = choices(list, index, widget);
     let at = all.iter().position(|(_, chosen, ..)| *chosen);
     let open = view.list == Some(list);
-    ui.p.rect(r, 10.0, p.on_surface.with_alpha(0.09));
+    ui.p.rect(r, 10.0 * rounding, p.on_surface.with_alpha(0.09));
     if open {
-        ui.p.outline(r, 10.0, 1.4, p.primary);
+        ui.p.outline(r, 10.0 * rounding, 1.4, p.primary);
     }
     let action = if open {
         Desk::CloseList
@@ -372,7 +451,7 @@ fn select(
         // Opened with the chosen one in sight.
         Desk::OpenList(list, ((at.unwrap_or(0) as f32 - 3.0) * ITEM) as i32)
     };
-    ui.button(r, 10.0, p.on_surface, Action::Desk(action));
+    ui.button(r, 10.0 * rounding, p.on_surface, Action::Desk(action));
     let (shown, face) = at.map_or(("—", ""), |i| (all[i].0.as_str(), all[i].3.as_str()));
     ui.p.text(
         shown,
@@ -394,6 +473,7 @@ fn chevron(ui: &mut Ui, cx: f32, cy: f32, up: bool) {
 /// A named on/off switch.
 fn switch(ui: &mut Ui, x: f32, y: f32, name: &str, on: bool, action: Action) {
     let p = *ui.pal;
+    let rounding = ui.config.appearance.rounding.scale;
     ui.p.text(
         name,
         Rect::new(x, y, INNER - 52.0, ROW),
@@ -411,35 +491,37 @@ fn switch(ui: &mut Ui, x: f32, y: f32, name: &str, on: bool, action: Action) {
     ui.p.circle(cx, r.y + 12.0, if on { 8.5 } else { 7.0 }, knob);
     // The whole row answers.
     let row = Rect::new(x - 6.0, y, INNER + 12.0, ROW);
-    ui.button(row, 10.0, p.on_surface, action);
+    ui.button(row, 10.0 * rounding, p.on_surface, action);
 }
 
 /// A few short choices side by side in one track.
 fn segments(ui: &mut Ui, r: Rect, items: [(String, bool, Action); 5]) {
     let p = *ui.pal;
-    ui.p.rect(r, 10.0, p.on_surface.with_alpha(0.09));
+    let rounding = ui.config.appearance.rounding.scale;
+    ui.p.rect(r, 10.0 * rounding, p.on_surface.with_alpha(0.09));
     let w = r.w / items.len() as f32;
     for (n, (name, chosen, action)) in items.into_iter().enumerate() {
         let cell = Rect::new(r.x + n as f32 * w, r.y, w, r.h);
         let fg = if chosen { p.on_primary } else { p.on_surface };
         if chosen {
-            ui.p.rect(cell.inset(2.0), 8.0, p.primary);
+            ui.p.rect(cell.inset(2.0), 8.0 * rounding, p.primary);
         }
-        ui.button(cell, 10.0, fg, action);
+        ui.button(cell, 10.0 * rounding, fg, action);
         let style = TextStyle::new(11.5).weight(600.0).center();
         ui.p.text(&name, cell, style, fg);
     }
 }
 
-fn chip(ui: &mut Ui, r: Rect, name: &str, chosen: bool, action: Action) {
+pub(in crate::modules) fn chip(ui: &mut Ui, r: Rect, name: &str, chosen: bool, action: Action) {
     let p = *ui.pal;
+    let rounding = ui.config.appearance.rounding.scale;
     let (bg, fg) = if chosen {
         (p.primary, p.on_primary)
     } else {
         (p.on_surface.with_alpha(0.09), p.on_surface)
     };
-    ui.p.rect(r, 10.0, bg);
-    ui.button(r, 10.0, fg, action);
+    ui.p.rect(r, 10.0 * rounding, bg);
+    ui.button(r, 10.0 * rounding, fg, action);
     let style = TextStyle::new(12.0).weight(600.0).center();
     ui.p.text(name, r, style, fg);
 }
@@ -447,6 +529,7 @@ fn chip(ui: &mut Ui, r: Rect, name: &str, chosen: bool, action: Action) {
 /// The designed size again, and removing the widget. Returns the y below.
 fn ends(ui: &mut Ui, x: f32, y: f32, index: usize) -> f32 {
     let p = *ui.pal;
+    let rounding = ui.config.appearance.rounding.scale;
     let style = TextStyle::new(12.0).weight(600.0);
     let remove = text().desk_remove;
     let remove_w = ui.p.measure(remove, style).0 + 24.0;
@@ -454,8 +537,13 @@ fn ends(ui: &mut Ui, x: f32, y: f32, index: usize) -> f32 {
     let action = Action::Desk(Desk::ResetSize(index));
     chip(ui, size, word("reset_size"), false, action);
     let r = Rect::new(x + INNER - remove_w, y, remove_w, 30.0);
-    ui.p.rect(r, 10.0, p.error.with_alpha(0.9));
-    ui.button(r, 10.0, p.on_error, Action::Desk(Desk::Remove(index)));
+    ui.p.rect(r, 10.0 * rounding, p.error.with_alpha(0.9));
+    ui.button(
+        r,
+        10.0 * rounding,
+        p.on_error,
+        Action::Desk(Desk::Remove(index)),
+    );
     ui.p.text(remove, r, style.center(), p.on_error);
     y + 30.0
 }
@@ -463,23 +551,55 @@ fn ends(ui: &mut Ui, x: f32, y: f32, index: usize) -> f32 {
 // ---- colour --------------------------------------------------------------
 
 /// The wheel of every colour, with the theme's own and the brightness beside
-/// it. Returns the y below.
-fn colour(ui: &mut Ui, x: f32, y: f32, index: usize, widget: &Widget) -> f32 {
+/// it, for `chosen` as widgets keep it. Returns the y below.
+fn colour(ui: &mut Ui, x: f32, y: f32, index: usize, chosen: &str) -> f32 {
     let p = *ui.pal;
     let roles = [
         ("primary", p.primary),
         ("secondary", p.secondary),
         ("tertiary", p.tertiary),
     ];
-    let now = kromashell_config::parse_hex(&widget.color).map_or_else(
+    let now = kromashell_config::parse_hex(chosen).map_or_else(
         || {
             roles
                 .iter()
-                .find(|(key, _)| widget.color == *key)
+                .find(|(key, _)| chosen == *key)
                 .map_or(p.primary, |(_, c)| *c)
         },
         Color::from_u32,
     );
+    let (left, w) = picker(ui, x, y, index, now);
+    let small = TextStyle::new(11.5).weight(600.0);
+    ui.p.text(
+        word("color_theme"),
+        Rect::new(left, y, w, 16.0),
+        small,
+        p.on_surface_variant,
+    );
+    for (n, (key, c)) in roles.into_iter().enumerate() {
+        let r = Rect::new(left + 2.0 + n as f32 * 35.0, y + 21.0, 26.0, 26.0);
+        let (dx, dy) = r.center();
+        if chosen == key {
+            ui.p.circle(dx, dy, 15.5, p.on_surface);
+        }
+        ui.p.circle(dx, dy, 13.0, c);
+        ui.p.outline(r, 13.0, 1.0, p.on_surface.with_alpha(0.25));
+        ui.click(r, Action::Desk(Desk::SetColor(index, key.into())));
+    }
+    y + WHEEL
+}
+
+/// The wheel with `now` on it and, at its right, its brightness and its
+/// name, leaving free the room over them: its left and its width. What is
+/// picked on them is for `index`.
+pub(in crate::modules) fn picker(
+    ui: &mut Ui,
+    x: f32,
+    y: f32,
+    index: usize,
+    now: Color,
+) -> (f32, f32) {
+    let p = *ui.pal;
     let (hue, sat, value) = to_hsv(now);
 
     let wheel = Rect::new(x, y, WHEEL, WHEEL);
@@ -502,22 +622,6 @@ fn colour(ui: &mut Ui, x: f32, y: f32, index: usize, widget: &Widget) -> f32 {
     let left = wheel.right() + 16.0;
     let w = x + INNER - left;
     let small = TextStyle::new(11.5).weight(600.0);
-    ui.p.text(
-        word("color_theme"),
-        Rect::new(left, y, w, 16.0),
-        small,
-        p.on_surface_variant,
-    );
-    for (n, (key, c)) in roles.into_iter().enumerate() {
-        let r = Rect::new(left + 2.0 + n as f32 * 35.0, y + 21.0, 26.0, 26.0);
-        let (dx, dy) = r.center();
-        if widget.color == key {
-            ui.p.circle(dx, dy, 15.5, p.on_surface);
-        }
-        ui.p.circle(dx, dy, 13.0, c);
-        ui.p.outline(r, 13.0, 1.0, p.on_surface.with_alpha(0.25));
-        ui.click(r, Action::Desk(Desk::SetColor(index, key.into())));
-    }
     ui.p.text(
         word("color_light"),
         Rect::new(left, y + 58.0, w, 16.0),
@@ -546,11 +650,11 @@ fn colour(ui: &mut Ui, x: f32, y: f32, index: usize, widget: &Widget) -> f32 {
         TextStyle::new(12.0).weight(600.0),
         p.on_surface,
     );
-    y + WHEEL
+    (left, w)
 }
 
 /// The point on the wheel or the slider, in its colour.
-fn knob(ui: &mut Ui, x: f32, y: f32, c: Color) {
+pub(in crate::modules) fn knob(ui: &mut Ui, x: f32, y: f32, c: Color) {
     ui.p.circle(x, y, 9.0, Color::rgba(0.0, 0.0, 0.0, 0.35));
     ui.p.circle(x, y, 8.0, Color::rgba(1.0, 1.0, 1.0, 1.0));
     ui.p.circle(x, y, 5.5, c.with_alpha(1.0));
@@ -653,6 +757,7 @@ fn popup(
     view: DeskView,
 ) {
     let p = *ui.pal;
+    let rounding = ui.config.appearance.rounding.scale;
     let all = choices(list, index, widget);
     let content = all.len() as f32 * ITEM;
     let edge = 6.0;
@@ -668,10 +773,10 @@ fn popup(
         select.y - 4.0 - h
     };
     let r = Rect::new(select.x, y, select.w, h);
-    ui.p.glow(r, 14.0, Color::rgba(0.0, 0.0, 0.0, 0.5), 14.0);
-    liquid_glass(ui, r, 14.0, bounds);
-    ui.p.rect(r, 14.0, p.surface_container_high.fade(0.96));
-    ui.p.outline(r, 14.0, 1.0, p.on_surface.with_alpha(0.12));
+    ui.p.glow(r, 14.0 * rounding, Color::rgba(0.0, 0.0, 0.0, 0.5), 14.0);
+    liquid_glass(ui, r, 14.0 * rounding, bounds);
+    ui.p.rect(r, 14.0 * rounding, p.surface_container_high.fade(0.96));
+    ui.p.outline(r, 14.0 * rounding, 1.0, p.on_surface.with_alpha(0.12));
     // Between two choices nothing happens, and nothing under it answers.
     ui.click(r, Action::Desk(Desk::ScrollList(0)));
     let window = Rect::new(r.x, r.y + edge, r.w, r.h - edge * 2.0);
@@ -696,9 +801,9 @@ fn popup(
         };
         let fg = if chosen { p.on_primary } else { p.on_surface };
         if chosen {
-            ui.p.rect(row, 9.0, p.primary);
+            ui.p.rect(row, 9.0 * rounding, p.primary);
         }
-        ui.state_layer(hit.rect, 9.0, fg);
+        ui.state_layer(hit.rect, 9.0 * rounding, fg);
         ui.hits.push(hit);
         ui.p.text(
             &name,

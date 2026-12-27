@@ -6,7 +6,10 @@ impl App {
             (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
             (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
             (EVENT_OBJECT_CREATE, EVENT_OBJECT_HIDE),
+            // Dragged somewhere, maybe another monitor.
+            (EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND),
             (EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE),
+            (EVENT_OBJECT_REORDER, EVENT_OBJECT_REORDER),
         ];
         let _ = (EVENT_OBJECT_DESTROY, EVENT_OBJECT_SHOW);
         for (min, max) in ranges {
@@ -27,6 +30,35 @@ impl App {
                 self.win.win_hooks.push(hook);
             }
         }
+        self.watch_taskbar();
+    }
+
+    /// Listens to where Explorer moves its windows, to hide its taskbar again
+    /// the moment it slides in. Only Explorer's: every program's would be a
+    /// call for each step of each window. Again when Explorer restarts.
+    pub(in crate::app) fn watch_taskbar(&mut self) {
+        if let Some(old) = self.win.taskbar_hook.take() {
+            // SAFETY: Removes the hook set below.
+            unsafe {
+                let _ = UnhookWinEvent(old);
+            }
+        }
+        let Some(explorer) = taskbar::explorer_pid() else {
+            return;
+        };
+        // SAFETY: As in `install_win_events`; removed in Drop.
+        let hook = unsafe {
+            SetWinEventHook(
+                EVENT_OBJECT_LOCATIONCHANGE,
+                EVENT_OBJECT_LOCATIONCHANGE,
+                None,
+                Some(win_event),
+                explorer,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            )
+        };
+        self.win.taskbar_hook = (!hook.is_invalid()).then_some(hook);
     }
 
     /// Follows a new wallpaper: the colours (when they come from it) and the
@@ -169,11 +201,31 @@ impl App {
             SchemeSource::Custom => kromashell_config::parse_hex(&self.config.theme.source_color),
         }
         .unwrap_or(kromashell_theme::DEFAULT_SOURCE);
-        self.theme = Theme::from_source(source, dark, variant);
-        self.theme_other = Theme::from_source(source, !dark, variant);
+        let picked = &self.config.theme;
+        let custom = if picked.source == SchemeSource::Custom {
+            kromashell_theme::Custom {
+                primary: kromashell_config::parse_hex(&picked.source_color),
+                secondary: kromashell_config::parse_hex(&picked.custom_secondary),
+                tertiary: kromashell_config::parse_hex(&picked.custom_tertiary),
+                surface: kromashell_config::parse_hex(&picked.custom_surface),
+                text: kromashell_config::parse_hex(&picked.custom_text),
+            }
+        } else {
+            kromashell_theme::Custom::default()
+        };
+        // The opposite theme is for what needs the other contrast: it takes
+        // the accents, not the background and its text.
+        let accents = kromashell_theme::Custom {
+            surface: None,
+            text: None,
+            ..custom
+        };
+        self.theme = Theme::from_source(source, dark, variant).customized(&custom);
+        self.theme_other =
+            Theme::from_source(source, !self.theme.dark, variant).customized(&accents);
         if self.config.theme.liquid_glass {
-            self.theme.palette = self.theme.palette.liquid(dark);
-            self.theme_other.palette = self.theme_other.palette.liquid(!dark);
+            self.theme = self.theme.liquid(&custom);
+            self.theme_other = self.theme_other.liquid(&accents);
         }
         // The glass bends the sharp wallpaper, which is otherwise loaded
         // only for KromaShell's own desktop.
@@ -196,17 +248,27 @@ impl App {
     /// Creates, moves or removes screens to match the monitors.
     pub(in crate::app) fn sync_screens(&mut self) -> Result<()> {
         let monitors = monitors();
-        let rects: Vec<RECT> = monitors.iter().map(|(_, rect, _)| *rect).collect();
+        let rects: Vec<RECT> = monitors.iter().map(displays::Monitor::rect).collect();
         self.screens
-            .retain(|s| monitors.iter().any(|(m, _, _)| *m == s.monitor));
-        for (monitor, rect, scale) in monitors {
-            if let Some(screen) = self.screens.iter_mut().find(|s| s.monitor == monitor) {
-                if screen.rect != rect || (screen.scale - scale).abs() > f32::EPSILON {
+            .retain(|s| monitors.iter().any(|m| m.key == s.monitor));
+        for monitor in monitors {
+            let (rect, scale) = (monitor.rect(), monitor.scale);
+            if let Some(screen) = self.screens.iter_mut().find(|s| s.monitor == monitor.key) {
+                screen.monitor_id.clone_from(&monitor.id);
+                screen.primary = monitor.primary;
+                if screen.rect != rect
+                    || (screen.scale - scale).abs() > f32::EPSILON
+                    || screen::out_of_place(screen.hwnd, rect)
+                {
+                    log_screen(rect, scale);
                     screen.relocate(&self.gpu, rect, scale)?;
                 }
             } else {
-                self.screens
-                    .push(Screen::new(&self.gpu, monitor, rect, scale)?);
+                log_screen(rect, scale);
+                let mut screen = Screen::new(&self.gpu, monitor.key, rect, scale)?;
+                screen.monitor_id = monitor.id;
+                screen.primary = monitor.primary;
+                self.screens.push(screen);
             }
         }
         // Which edges another monitor continues past.
@@ -218,7 +280,94 @@ impl App {
             screen.left_shared = rects.iter().any(|o| o.right == r.left && overlaps_v(o));
             screen.top_shared = rects.iter().any(|o| o.bottom == r.top && overlaps_h(o));
         }
+        self.state.monitors = numbered(self.screens.iter().map(|s| s.monitor));
+        self.apply_bar_monitors();
         Ok(())
+    }
+
+    /// Fits everything to the monitors as they are now.
+    pub(in crate::app) fn follow_displays(&mut self) {
+        let synced = self.sync_screens();
+        self.sync_desks();
+        if let Err(error) = synced {
+            kromashell_shell::log::line(&format!("could not follow the displays: {error:#}"));
+        }
+        self.reserve_space();
+        self.mark_all_dirty();
+    }
+
+    /// Puts our windows back over their whole monitors if Windows moved or
+    /// resized them, or changed a monitor, without a word (waking up, a
+    /// display plugged in, a new scale).
+    pub(in crate::app) fn repair_screens(&mut self) {
+        if self
+            .win
+            .screens_repaired
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(5))
+        {
+            return;
+        }
+        let monitors = monitors();
+        let fits = monitors.len() == self.screens.len()
+            && monitors.iter().all(|m| {
+                self.screens.iter().any(|s| {
+                    s.monitor == m.key
+                        && s.rect == m.rect()
+                        && (s.scale - m.scale).abs() <= f32::EPSILON
+                        && !screen::out_of_place(s.hwnd, m.rect())
+                })
+            })
+            && self
+                .desk
+                .desks
+                .iter()
+                .all(|d| !screen::out_of_place(d.hwnd, d.rect));
+        if fits {
+            return;
+        }
+        self.win.screens_repaired = Some(Instant::now());
+        kromashell_shell::log::line("our windows no longer fit the screens; fitting them again");
+        self.follow_displays();
+    }
+
+    /// Applies `bar.monitors` to the screens: which ones draw, hit-test and
+    /// reserve the bar. Returns whether any screen changed.
+    pub(in crate::app) fn apply_bar_monitors(&mut self) -> bool {
+        let monitors: Vec<(&str, bool)> = self
+            .screens
+            .iter()
+            .map(|s| (s.monitor_id.as_str(), s.primary))
+            .collect();
+        let shown = self.config.bar.monitors.visible(&monitors);
+        let mut changed = false;
+        for (screen, &show) in self.screens.iter_mut().zip(&shown) {
+            if screen.show_bar != show {
+                screen.show_bar = show;
+                screen.dirty = true;
+                changed = true;
+            }
+            if !show {
+                screen.bar_hovered = false;
+                screen.bar_state.clear();
+                if screen.bar_drop.is_some() || screen.desk_ghost.is_some() {
+                    screen.bar_drop = None;
+                    screen.desk_ghost = None;
+                    screen.dirty = true;
+                }
+            }
+        }
+        if changed {
+            self.mark_desks_dirty();
+        }
+        changed
+    }
+
+    /// Whether the screen at `monitor` shows the bar.
+    pub(in crate::app) fn screen_shows_bar(&self, monitor: isize) -> bool {
+        self.screens
+            .iter()
+            .find(|s| s.monitor == monitor)
+            .is_some_and(|s| s.show_bar)
     }
 
     /// Keeps maximized windows inside the frame.
@@ -232,14 +381,13 @@ impl App {
         let enabled = self.config.general.reserve_space;
         let border = self.config.border.thickness;
         for screen in &mut self.screens {
-            let t = Tokens::for_scale(&self.config, screen.scale);
-            let bar = if self.config.bar.persistent {
-                bar::width(t.bar_inner, border, t.padding.small)
+            let bar = if screen.show_bar && self.config.bar.persistent {
+                bar::width_for(&self.config, screen.scale)
             } else {
                 border
             };
             let s = screen.scale;
-            let px = |v: f32| (v * s).round() as i32;
+            let px = |v: f32| screen::edge_px(v, s);
             let reserve = enabled.then(|| Reserve {
                 left: px(match self.config.bar.side {
                     Side::Left => bar,
@@ -314,15 +462,18 @@ impl App {
             return;
         }
         let theme_changed = config.theme != self.config.theme;
-        if config.bar.logo != self.config.bar.logo {
+        let cover = config.bar.logo_covers();
+        if config.bar.logo != self.config.bar.logo || cover != self.config.bar.logo_covers() {
+            self.wall.logo_generation = self.wall.logo_generation.wrapping_add(1);
+            let generation = self.wall.logo_generation;
             let tx = self.workers.work_tx.clone();
             let control = self.control.0 as isize;
             let path = config.bar.logo.clone();
             let _ = thread::Builder::new().name("logo".into()).spawn(move || {
                 // SAFETY: COM for this worker thread only.
                 let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-                if let Some(logo) = load_logo(&path) {
-                    let _ = tx.send(Work::Logo(logo));
+                if let Some(logo) = load_logo(&path, cover) {
+                    let _ = tx.send(Work::Logo(generation, logo));
                     // SAFETY: Posting to a possibly destroyed window is harmless.
                     unsafe {
                         let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
@@ -347,17 +498,33 @@ impl App {
                 d.wallpaper,
                 d.sample_screen,
                 d.live_wallpaper.clone(),
+                d.music_wallpaper,
             )
         };
+        let musical = !self.config.desktop.music_wallpaper && config.desktop.music_wallpaper;
         let wallpaper_changed = wallpaper(&config) != wallpaper(&self.config);
         self.config = config;
+        if !self.config.session.confirm_power && self.state.confirm_power.take().is_some() {
+            self.release_confirm_focus();
+        }
+        // Which screens show the bar may have changed; do it before the
+        // reservation below so a screen that lost its bar gets the space back.
+        self.apply_bar_monitors();
         if desktop_changed {
             self.desk.note = None;
             self.sync_desks();
         }
+        if musical && self.state.engine {
+            // Turned on from the settings, over Wallpaper Engine's.
+            self.save_music_wall(false);
+            self.tell(
+                crate::modules::notice::Kind::Failed,
+                strings::word("music_wall_failed"),
+                strings::word("music_wall_engine_body"),
+            );
+        }
         if wallpaper_changed {
-            self.read_wallpaper();
-            self.sync_live();
+            self.music_wall_changed();
         }
         self.config_stamp = std::fs::metadata(&self.config_path)
             .and_then(|m| m.modified())
@@ -372,7 +539,9 @@ impl App {
         self.configure_hotkeys();
         crate::flyouts::set_enabled(self.config.osd.enabled);
         hotkeys::set_volume_keys(self.config.osd.enabled && self.playback.audio.is_some());
+        hotkeys::set_number_desktops(self.config.launcher.win_numbers == "desktops");
         self.update_language_key();
+        taskbar::set_off(self.config.general.taskbar_off);
         if self.config.general.replace_taskbar {
             taskbar::take_over();
             if self.win.tray_host.is_none() {
@@ -406,6 +575,16 @@ impl App {
             .iter()
             .map(|(_, k)| k.as_str())
             .collect();
+        let general = &self.config.general;
+        // With no launcher, or with Windows' own taskbar, Start is needed.
+        let start_off = general.hide_start && general.replace_taskbar && launcher.enabled;
+        let was_off = hotkeys::start_off();
+        hotkeys::set_start_off(start_off, &keys);
+        if start_off {
+            start_menu::hide();
+        } else if was_off {
+            start_menu::give_back();
+        }
         let taken = self
             .win
             .hooks
@@ -427,6 +606,10 @@ impl App {
         match kromashell_config::update(&self.config_path, |mut saved| {
             saved.theme = config.theme.clone();
             saved.dashboard.lyrics = config.dashboard.lyrics;
+            saved
+                .dashboard
+                .lyrics_source
+                .clone_from(&config.dashboard.lyrics_source);
             saved.bar.pins.clone_from(&config.bar.pins);
             saved.bar.folders.clone_from(&config.bar.folders);
             // The bar's menu swaps the app icons and the app's name.
@@ -442,12 +625,29 @@ impl App {
             // The desktop is the shell's to keep (widgets, icon places).
             saved.desktop.widgets.clone_from(&config.desktop.widgets);
             saved.desktop.icons = config.desktop.icons;
+            saved.desktop.overlap = config.desktop.overlap;
+            saved.desktop.tools_compact = config.desktop.tools_compact;
+            saved.desktop.tools_x = config.desktop.tools_x;
+            saved.desktop.tools_y = config.desktop.tools_y;
             saved.desktop.arrange.clone_from(&config.desktop.arrange);
             saved.desktop.fences.clone_from(&config.desktop.fences);
             saved
                 .desktop
                 .live_wallpaper
                 .clone_from(&config.desktop.live_wallpaper);
+            saved.desktop.music_wallpaper = config.desktop.music_wallpaper;
+            saved
+                .desktop
+                .music_color
+                .clone_from(&config.desktop.music_color);
+            saved
+                .desktop
+                .music_left
+                .clone_from(&config.desktop.music_left);
+            saved
+                .desktop
+                .music_right
+                .clone_from(&config.desktop.music_right);
             // Each arrangement of screens keeps its widgets; this one's are
             // always the current ones.
             saved.desktop.layouts.clone_from(&config.desktop.layouts);
@@ -470,6 +670,12 @@ impl App {
                 .icon_cells
                 .clone_from(&config.desktop.icon_cells);
             saved
+                .desktop
+                .icon_screens
+                .clone_from(&config.desktop.icon_screens);
+            saved.desktop.screens.clone_from(&config.desktop.screens);
+            saved.desktop.spread = config.desktop.spread;
+            saved
         }) {
             Ok(saved) => {
                 self.config.desktop.widgets = saved.desktop.widgets;
@@ -477,10 +683,17 @@ impl App {
                 self.config.desktop.arrange = saved.desktop.arrange;
                 self.config.desktop.fences = saved.desktop.fences;
                 self.config.desktop.live_wallpaper = saved.desktop.live_wallpaper;
+                self.config.desktop.music_wallpaper = saved.desktop.music_wallpaper;
+                self.config.desktop.music_color = saved.desktop.music_color;
+                self.config.desktop.music_left = saved.desktop.music_left;
+                self.config.desktop.music_right = saved.desktop.music_right;
                 self.config.desktop.layouts = saved.desktop.layouts;
                 self.config.desktop.layout_key = saved.desktop.layout_key;
                 self.config.desktop.icon_categories = saved.desktop.icon_categories;
                 self.config.desktop.icon_cells = saved.desktop.icon_cells;
+                self.config.desktop.icon_screens = saved.desktop.icon_screens;
+                self.config.desktop.screens = saved.desktop.screens;
+                self.config.desktop.spread = saved.desktop.spread;
                 self.config.theme = saved.theme;
                 self.config.dashboard.lyrics = saved.dashboard.lyrics;
                 self.config.bar.pins = saved.bar.pins;
@@ -503,7 +716,14 @@ impl App {
                 self.config.desktop.widgets = config.desktop.widgets;
                 self.config.desktop.icons = config.desktop.icons;
                 self.config.desktop.live_wallpaper = config.desktop.live_wallpaper;
+                self.config.desktop.music_wallpaper = config.desktop.music_wallpaper;
+                self.config.desktop.music_color = config.desktop.music_color;
+                self.config.desktop.music_left = config.desktop.music_left;
+                self.config.desktop.music_right = config.desktop.music_right;
                 self.config.desktop.icon_cells = config.desktop.icon_cells;
+                self.config.desktop.icon_screens = config.desktop.icon_screens;
+                self.config.desktop.screens = config.desktop.screens;
+                self.config.desktop.spread = config.desktop.spread;
                 self.config.desktop.layouts = config.desktop.layouts;
                 self.config.desktop.layout_key = config.desktop.layout_key;
             }
@@ -521,30 +741,39 @@ impl App {
         }
     }
 
+    /// Something large is gone: its memory goes back after the usual wait.
+    pub(in crate::app) fn rest_soon(&mut self) {
+        self.input.rest_at = Some(Instant::now() + REST_AFTER);
+    }
+
     /// A while after the last panel closed, the memory they took goes back
     /// to Windows: the pictures Direct2D and the graphics driver keep in
     /// case they are drawn again, and the holes in the heap.
     pub(in crate::app) fn rest(&mut self) {
         let now = Instant::now();
         let open = self.state.overlay.is_some()
-            || self.screens.iter().any(|s| {
-                s.launcher.wanted || s.dashboard.wanted || s.session.wanted || s.animating(now)
-            });
+            || self.state.confirm_power.is_some()
+            || self
+                .screens
+                .iter()
+                .any(|s| s.panel_wanted() || s.animating(now));
         if open {
-            self.input.rest_at = Some(now + REST_AFTER);
+            self.rest_soon();
         } else if self.input.rest_at.is_some_and(|at| now >= at) {
-            self.input.rest_at = None;
-            // A playing video needs what it has; asleep, its player is gone.
-            if self
+            self.input.rest_at = Some(now + crate::app::REST_EVERY);
+            // A video needs what it has; asleep, its player is gone.
+            let still = self
                 .wall
                 .live
                 .as_ref()
-                .is_none_or(crate::live_wallpaper::Live::idle)
-            {
+                .is_none_or(crate::live_wallpaper::Live::idle);
+            if still {
                 self.gpu.rest();
             }
             kromashell_shell::power::release_heap();
-            kromashell_shell::power::trim_memory_over(96 * 1024 * 1024);
+            if still {
+                kromashell_shell::power::trim_memory_over(crate::app::REST_RAM);
+            }
         }
     }
 

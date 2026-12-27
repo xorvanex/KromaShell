@@ -135,7 +135,7 @@ pub(super) fn handles(ui: &mut Ui, r: Rect, focused: bool) {
 pub(super) fn toolbar(ui: &mut Ui, bounds: Rect, safe: Rect, screen: u32) -> Rect {
     let p = *ui.pal;
     let s = text();
-    let kinds: [(&str, char); 8] = [
+    let kinds: [(&str, char); KINDS.len()] = [
         (s.w_clock, icons::SCHEDULE),
         (s.w_music, icons::MUSIC_NOTE),
         (crate::strings::word("lyrics"), icons::CHAT),
@@ -144,6 +144,8 @@ pub(super) fn toolbar(ui: &mut Ui, bounds: Rect, safe: Rect, screen: u32) -> Rec
         (s.w_system, icons::MEMORY),
         ("Claude", icons::TERMINAL),
         (crate::strings::word("visualizer"), icons::GRAPHIC_EQ),
+        (crate::strings::word("w_date"), icons::APPS),
+        (crate::strings::word("w_text"), icons::EDIT),
     ];
     let style = TextStyle::new(13.0).weight(600.0);
     let chip_h = 40.0;

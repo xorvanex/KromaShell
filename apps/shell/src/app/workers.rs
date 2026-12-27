@@ -1,9 +1,10 @@
 use crate::app::App;
-use crate::app::REST_AFTER;
 use crate::app::WM_WORKER;
+use crate::app::depth;
 use crate::app::lifecycle::load_logo;
 use crate::app::lifecycle::wallpaper_result_is_current;
 use crate::render::paint;
+use crate::state::Logo;
 use anyhow::Result;
 use kromashell_shell::icons::IconImage;
 use kromashell_shell::os::com::ComApartment;
@@ -29,8 +30,10 @@ pub(in crate::app) enum Work {
         std::collections::HashMap<String, u32>,
     ),
     Avatar(IconImage),
-    Logo(IconImage),
+    Logo(u64, Logo),
     Backdrop(u64, IconImage),
+    /// A screen's own wallpaper: the screen, its file, sharp and blurred.
+    ScreenWall(u32, PathBuf, IconImage, IconImage),
     /// The colours beside the corners of the windows' hole, per monitor.
     Corners(Vec<(isize, [[f32; 4]; 4])>),
     /// Pictures of windows for the windows panel.
@@ -59,14 +62,23 @@ pub(in crate::app) enum Work {
     Pins(Vec<kromashell_shell::pins::Pin>),
     /// An app to add to the bar's pins (asked for from its menu).
     Pinned(kromashell_shell::pins::Pin),
+    /// Shortcuts in the bar and what takes their place (see
+    /// `keep_shortcuts`).
+    Kept(Vec<(String, String)>),
     /// The wallpaper at the screens' size, for the desktop.
     Wallpaper(u64, kromashell_shell::icons::IconImage),
-    /// The subject of the wallpaper with that number, if it has one.
-    Subject(u32, Option<kromashell_shell::subject::Subject>),
-    /// Claude Code's tokens, for the Claude widget.
-    Claude(kromashell_shell::claude_usage::Usage),
+    /// What stands out in a wallpaper.
+    Subject(Box<depth::Found>),
+    /// Claude Code's tokens and plan quota, for the Claude widget; a quota
+    /// that could not be read keeps the last one.
+    Claude(
+        kromashell_shell::claude_usage::Usage,
+        std::io::Result<Option<kromashell_config::quota::Quota>>,
+    ),
     /// A picture of a file on the dashboard's shelf.
     ShelfThumb(PathBuf, Option<IconImage>),
+    /// A picture for the shelf was fetched from its link.
+    ShelfKept(Vec<PathBuf>),
     /// A wallpaper's picture for the launcher's gallery.
     WallThumb(PathBuf, Option<IconImage>),
     /// A wallpaper was set (or not).
@@ -120,14 +132,16 @@ impl App {
         // Apps, the account picture and the logo, once.
         let tx = self.workers.work_tx.clone();
         let logo_path = self.config.bar.logo.clone();
+        let logo_covers = self.config.bar.logo_covers();
+        let logo_generation = self.wall.logo_generation;
         let own_pins = self.config.bar.pins.clone();
         let _ = thread::Builder::new()
             .name("catalogue".into())
             .spawn(move || {
                 crate::pace::in_background();
                 let _com = ComApartment::sta();
-                if let Some(logo) = load_logo(&logo_path) {
-                    let _ = tx.send(Work::Logo(logo));
+                if let Some(logo) = load_logo(&logo_path, logo_covers) {
+                    let _ = tx.send(Work::Logo(logo_generation, logo));
                 }
                 if let Some(avatar) = kromashell_shell::user::picture()
                     .and_then(|p| kromashell_shell::wallpaper::thumbnail(&p, 160))
@@ -252,7 +266,7 @@ impl App {
         let control = self.control.0 as isize;
         let _ = thread::Builder::new().name("tray".into()).spawn(move || {
             let _com = ComApartment::sta();
-            let _ = tx.send(Work::Tray(kromashell_shell::tray_apps::running()));
+            let _ = tx.send(Work::Tray(crate::tray_host::background_apps()));
             // SAFETY: As in `start_workers`.
             unsafe {
                 let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
@@ -426,11 +440,16 @@ impl App {
                     self.state.apps = Arc::new(apps);
                     self.launcher.windows_usage = used;
                     self.set_pins(pins);
+                    self.keep_shortcuts();
                     if self.screens.iter().any(|s| s.launcher.wanted) {
                         self.request_visible_icons();
                     }
                 }
-                Work::Pins(pins) => self.set_pins(pins),
+                Work::Pins(pins) => {
+                    self.set_pins(pins);
+                    self.keep_shortcuts();
+                }
+                Work::Kept(kept) => self.use_kept(&kept),
                 Work::Wallpaper(generation, image) => {
                     if !wallpaper_result_is_current(self.wall.generation, generation) {
                         continue;
@@ -445,7 +464,7 @@ impl App {
                         self.drop_old_wallpaper();
                     }
                     self.state.wallpaper = Some((next, Arc::new(image)));
-                    self.input.rest_at = Some(now + REST_AFTER);
+                    self.rest_soon();
                     // The animated one it replaces can go now.
                     self.wall.reading = None;
                     self.sync_live();
@@ -454,17 +473,12 @@ impl App {
                         self.mark_all_dirty();
                     }
                 }
-                Work::Subject(number, image) => {
-                    self.wall.subject_wanted = None;
-                    if self.state.wallpaper.as_ref().map(|(n, _)| *n) == Some(number) {
-                        self.forget_subject();
-                        self.state.subject = Some((number, image.map(Arc::new)));
-                        // Looking for it took a lot of memory.
-                        self.input.rest_at = Some(now + REST_AFTER);
-                        self.mark_desks_dirty();
-                    }
-                }
+                Work::Subject(found) => self.subject_found(*found),
                 Work::DeskItems(items, layout) => self.desk_items_arrived(items, &layout),
+                Work::ShelfKept(files) => self.keep_on_shelf(crate::draft::Taken {
+                    files,
+                    picture: None,
+                }),
                 Work::ShelfThumb(path, image) => {
                     if let Some(image) = image
                         && self.state.shelf.items.contains(&path)
@@ -482,10 +496,33 @@ impl App {
                     }
                 }
                 Work::WallpaperSet(path, ok) => self.wallpaper_set(&path, ok),
-                Work::Claude(usage) => {
-                    if self.state.claude.as_ref() != Some(&usage) {
+                Work::Claude(usage, quota) => {
+                    let quota = match quota {
+                        Ok(quota) => {
+                            self.playback.claude_quota_error_logged = None;
+                            quota
+                        }
+                        Err(error) => {
+                            let error = error.to_string();
+                            if self.playback.claude_quota_error_logged.as_deref()
+                                != Some(error.as_str())
+                            {
+                                kromashell_shell::log::line(&format!("claude quota: {error}"));
+                                self.playback.claude_quota_error_logged = Some(error);
+                            }
+                            self.state.claude_quota.clone()
+                        }
+                    };
+                    if self.state.claude.as_ref() != Some(&usage)
+                        || self.state.claude_quota != quota
+                    {
                         self.state.claude = Some(usage);
-                        self.mark_desks_dirty();
+                        self.state.claude_quota = quota;
+                        if self.bar_shows_claude() {
+                            self.mark_all_dirty();
+                        } else {
+                            self.mark_desks_dirty();
+                        }
                     }
                 }
                 Work::Pinned(pin) => {
@@ -499,10 +536,24 @@ impl App {
                         pins.push(pin);
                         self.store_pins(&pins);
                         self.set_pins(pins);
+                        self.keep_shortcuts();
                     }
                 }
                 Work::Avatar(image) => self.state.avatar = Some(Arc::new(image)),
-                Work::Logo(image) => self.state.logo = Some(Arc::new(image)),
+                Work::Logo(generation, logo) => {
+                    if !wallpaper_result_is_current(self.wall.logo_generation, generation) {
+                        continue;
+                    }
+                    let next = self.state.logo.as_ref().map_or(0, |(n, _)| n + 1);
+                    if let Some((old, before)) = &self.state.logo {
+                        for i in 0..before.frames.len() {
+                            paint::forget_image(crate::state::image_key(
+                                &kromashell_core::anim::logo_key(*old, i),
+                            ));
+                        }
+                    }
+                    self.state.logo = Some((next, Arc::new(logo)));
+                }
                 Work::Corners(read) => {
                     for (monitor, colours) in read {
                         for screen in &mut self.screens {
@@ -529,6 +580,9 @@ impl App {
                     }
                     self.state.backdrop = Some((next, Arc::new(image)));
                     self.mark_all_dirty();
+                }
+                Work::ScreenWall(number, path, sharp, glass) => {
+                    self.screen_wall_read(number, &path, sharp, glass);
                 }
                 Work::Previews(pictures) => {
                     for (hwnd, picture) in pictures {
@@ -684,7 +738,23 @@ impl App {
                     self.mark_all_dirty();
                 }
                 Work::Brightness(monitor, value) => {
-                    self.state.brightness.insert(monitor, value);
+                    let before = self.state.brightness.insert(monitor, value);
+                    if before != Some(value) {
+                        for screen in &mut self.screens {
+                            screen.dirty |= screen.osd.wanted || screen.session.wanted;
+                        }
+                    }
+                    // The keys change the built-in panel, which may not be
+                    // the screen with the pointer.
+                    if before.is_some_and(|before| (before - value).abs() > 0.02)
+                        && self
+                            .playback
+                            .brightness_key
+                            .is_some_and(|at| at.elapsed() < Duration::from_secs(2))
+                        && let Some(i) = self.screens.iter().position(|s| s.monitor == monitor)
+                    {
+                        self.show_osd_on(i);
+                    }
                 }
                 Work::Weather(result) => {
                     self.state.weather.loading = false;
@@ -728,12 +798,12 @@ impl App {
             || (self.bar_music() && self.config.appearance.glass())
             || dashboard_music
             || self.screens.iter().any(|s| s.session.wanted)
-            || self
-                .config
-                .desktop
-                .widgets
-                .iter()
-                .any(|w| w.kind == "visualizer");
+            // Not under windows that cover the desktop.
+            || (self.desk.desks.iter().any(|d| !d.covered || d.raised())
+                && (self.music_wall()
+                    || self.config.desktop.widgets.iter().any(|w| {
+                        w.kind == "visualizer" || (w.kind == "music" && w.style == "spectrum")
+                    })));
         let wanted = playing && shown;
         if wanted == self.playback.spectrum.is_some() {
             return;

@@ -1,6 +1,7 @@
 use crate::actions::Action;
 use crate::app::App;
 use crate::app::FOLDER_ITEMS;
+use crate::app::MONITOR_ITEMS;
 use crate::app::handlers::launcher::can_run_as_admin;
 use crate::app::lifecycle::confirm;
 use crate::app::workers::Work;
@@ -33,6 +34,20 @@ pub(in crate::app) fn pinnable_path(path: &str) -> bool {
     [".exe", ".lnk", ".url", ".bat", ".cmd"]
         .iter()
         .any(|ext| lower.ends_with(ext))
+}
+
+/// Changes each id that has a new one in `kept`, without repeating any.
+pub(in crate::app) fn replace_ids(ids: &mut Vec<String>, kept: &[(String, String)]) {
+    let old = std::mem::take(ids);
+    for id in old {
+        let new = kept
+            .iter()
+            .find(|(from, _)| *from == id)
+            .map_or(id, |(_, to)| to.clone());
+        if !ids.iter().any(|known| known.eq_ignore_ascii_case(&new)) {
+            ids.push(new);
+        }
+    }
 }
 
 impl App {
@@ -200,7 +215,61 @@ impl App {
             .is_none_or(|f| f.apps.iter().any(|a| a.eq_ignore_ascii_case(app_id)));
         if !there {
             self.toggle_in_folder(k, app_id);
+            self.keep_shortcuts();
         }
+    }
+
+    /// Copies the shortcuts in the bar and its folders that are still files
+    /// of the desktop, off the UI thread, so that they open whatever happens
+    /// to those.
+    pub(in crate::app) fn keep_shortcuts(&self) {
+        let bar = &self.config.bar;
+        let loose: Vec<String> = bar
+            .pins
+            .iter()
+            .flatten()
+            .chain(bar.folders.iter().flat_map(|folder| &folder.apps))
+            .filter(|id| kromashell_shell::pins::is_loose(id))
+            .cloned()
+            .collect();
+        if loose.is_empty() {
+            return;
+        }
+        let tx = self.workers.work_tx.clone();
+        let apps = Arc::clone(&self.state.apps);
+        let control = self.control.0 as isize;
+        let _ = thread::Builder::new()
+            .name("keep-pins".into())
+            .spawn(move || {
+                let kept: Vec<(String, String)> = loose
+                    .into_iter()
+                    .filter_map(|id| {
+                        let kept = kromashell_shell::pins::keep(&id, &apps)?;
+                        Some((id, kept))
+                    })
+                    .collect();
+                if !kept.is_empty() {
+                    let _ = tx.send(Work::Kept(kept));
+                    wake(control);
+                }
+            });
+    }
+
+    /// Puts what was kept in the place of the shortcuts it is of.
+    pub(in crate::app) fn use_kept(&mut self, kept: &[(String, String)]) {
+        let pins = self.config.bar.pins.clone();
+        self.save_config(|c| {
+            if let Some(pins) = &mut c.bar.pins {
+                replace_ids(pins, kept);
+            }
+            for folder in &mut c.bar.folders {
+                replace_ids(&mut folder.apps, kept);
+            }
+        });
+        if self.config.bar.pins != pins {
+            self.rebuild_pins(self.config.bar.pins.clone());
+        }
+        self.mark_all_dirty();
     }
 
     /// The menu entries putting `app_id` in each app folder or taking it out,
@@ -325,10 +394,50 @@ impl App {
     }
 
     /// The files dragged out were let go somewhere (or the drag was given
-    /// up).
-    pub fn drag_ended(&mut self) {
+    /// up). `nowhere`: no program took them where they were let go.
+    pub fn drag_ended(&mut self, nowhere: bool) {
         self.state.shelf.receiving = false;
+        crate::dragdrop::set_own_items(false);
+        if let Some(icons) = self.desk.carried_out.take()
+            && nowhere
+        {
+            self.bring_back(&icons);
+        }
         self.poll_pointer();
+        self.mark_all_dirty();
+    }
+
+    /// Puts what was dropped or pasted on the shelf; a picture that is only
+    /// a link is fetched first, on a worker.
+    pub(in crate::app) fn keep_on_shelf(&mut self, taken: crate::draft::Taken) {
+        let crate::draft::Taken { files, picture } = taken;
+        if let Some(link) = picture {
+            let tx = self.workers.work_tx.clone();
+            let control = self.control.0 as isize;
+            let _ = thread::Builder::new()
+                .name("shelf-picture".into())
+                .spawn(move || {
+                    let kept = match crate::draft::fetch(&link) {
+                        Some(path) => {
+                            // Made for the shelf, and not needed now.
+                            for file in files {
+                                let _ = std::fs::remove_file(file);
+                            }
+                            vec![path]
+                        }
+                        None => files,
+                    };
+                    let _ = tx.send(Work::ShelfKept(kept));
+                    wake(control);
+                });
+            return;
+        }
+        if files.is_empty() {
+            return;
+        }
+        self.state.shelf.add(files);
+        self.state.shelf.save();
+        self.request_shelf_thumbs();
         self.mark_all_dirty();
     }
 
@@ -374,13 +483,14 @@ impl App {
         const NEW: u32 = 2;
         const CLOSE: u32 = 3;
         const END: u32 = 5;
+        const BRING: u32 = 6;
         let screen = &self.screens[i];
         let tile = screen
             .bar_state
             .app_tiles
             .iter()
             .find(|(rect, _)| rect.contains(lx, ly))
-            .map(|(_, app)| (app.app_id.clone(), app.windows.clone()));
+            .map(|(_, app)| app.clone());
         let on_lyrics = screen
             .hit_at(lx, ly, |k| {
                 matches!(k, HitKind::Scroll(Action::LyricsOffset(_)))
@@ -390,8 +500,12 @@ impl App {
             return self.lyrics_menu(i, x, y);
         }
         let mut from_launcher = false;
+        let mut elsewhere = Vec::new();
         let (app_id, windows) = match tile {
-            Some(found) => found,
+            Some(app) => {
+                elsewhere = app.elsewhere;
+                (app.app_id, app.windows)
+            }
             None => {
                 let action = screen
                     .hit_at(lx, ly, |k| matches!(k, HitKind::Click(_)))
@@ -402,6 +516,18 @@ impl App {
                 match action {
                     Some(Action::OpenTrayApp(path)) => {
                         return self.tray_menu(i, &path, x, y);
+                    }
+                    Some(Action::OpenFolder(crate::modules::bar::MORE)) => return,
+                    // One of the apps the bar has no room for.
+                    Some(action @ Action::ActivateApp { .. }) => {
+                        let hidden = &screen.bar_state.hidden;
+                        match hidden.iter().find(|(d, app)| app.action(*d) == action) {
+                            Some((_, app)) => {
+                                elsewhere.clone_from(&app.elsewhere);
+                                (app.app_id.clone(), app.windows.clone())
+                            }
+                            None => return,
+                        }
                     }
                     Some(Action::OpenFolder(k)) => {
                         return self.folder_menu(i, k, x, y);
@@ -531,8 +657,38 @@ impl App {
                 s.pin_to_bar
             },
         ))];
-        if !windows.is_empty() {
+        if !windows.is_empty() || !elsewhere.is_empty() {
             items.push(Some((NEW, s.new_window)));
+        }
+        // To the other monitors, or here from them.
+        let here = screen.monitor;
+        let others: Vec<(u32, isize, String)> = self
+            .state
+            .monitors
+            .iter()
+            .filter(|(monitor, _)| *monitor != here)
+            .map(|&(monitor, n)| {
+                let label = strings::word("move_to_monitor").replace("{}", &n.to_string());
+                (
+                    MONITOR_ITEMS + n.min(FOLDER_ITEMS - MONITOR_ITEMS - 1),
+                    monitor,
+                    label,
+                )
+            })
+            .collect();
+        if !windows.is_empty() && !others.is_empty() {
+            items.push(None);
+            items.extend(
+                others
+                    .iter()
+                    .map(|(id, _, label)| Some((*id, label.as_str()))),
+            );
+        }
+        if !elsewhere.is_empty() {
+            items.push(None);
+            items.push(Some((BRING, strings::word("bring_here"))));
+        }
+        if !windows.is_empty() {
             items.push(None);
             items.push(Some((
                 CLOSE,
@@ -559,6 +715,15 @@ impl App {
             Some(PIN) => self.perform(Action::TogglePin(app_id)),
             Some(n) if n >= FOLDER_ITEMS => {
                 self.toggle_in_folder((n - FOLDER_ITEMS) as usize, &app_id);
+            }
+            Some(BRING) => self.perform(Action::MoveWindows {
+                windows: elsewhere,
+                monitor: here,
+            }),
+            Some(n) if n >= MONITOR_ITEMS => {
+                if let Some(&(_, monitor, _)) = others.iter().find(|(id, _, _)| *id == n) {
+                    self.perform(Action::MoveWindows { windows, monitor });
+                }
             }
             Some(NEW) => self.perform(Action::Launch(app_id)),
             Some(CLOSE) => shell_launcher::close(&windows),
@@ -629,6 +794,7 @@ impl App {
             glass: crate::ui::glass(&self.config, &self.theme.palette)
                 .map(|(_, c)| (self.config.theme.glass_tint, c)),
             moving: crate::ui::desktop_moves(&self.config, &self.state),
+            rounding: self.config.appearance.rounding.scale,
         }
     }
 }

@@ -1,4 +1,4 @@
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::PI;
 
 use kromashell_config::Widget;
 use kromashell_core::{calendar, geom::Rect};
@@ -13,12 +13,20 @@ use crate::{
     ui::Ui,
 };
 
-use super::common::{accent, anim_time, capitalize};
+use super::common::accent;
+
+fn capitalize(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().collect::<String>() + chars.as_str()
+    })
+}
 
 // ---- Claude ----------------------------------------------------------------
 
 /// Claude Code's tokens: today in large, the last five hours and the week,
-/// and a bar for each of the last seven days.
+/// and a bar for each of the last seven days; below, a row for each window
+/// of the plan's quota while its snapshot is fresh.
 pub(super) fn claude(ui: &mut Ui, widget: &Widget, r: Rect) {
     use kromashell_shell::claude_usage::short;
     let t = *ui.t;
@@ -49,6 +57,16 @@ pub(super) fn claude(ui: &mut Ui, widget: &Widget, r: Rect) {
         );
         return;
     };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs() as i64);
+    let rows = ui
+        .state
+        .claude_quota
+        .as_ref()
+        .map_or_else(Vec::new, |quota| quota.rows(now));
+    let rows_h = claude_quota(ui, &rows, now, main, r);
+    let r = Rect::new(r.x, r.y, r.w, (r.h - rows_h).max(0.0));
     if !usage.found {
         ui.p.text(
             crate::strings::word("no_claude"),
@@ -180,6 +198,66 @@ pub(super) fn claude(ui: &mut Ui, widget: &Widget, r: Rect) {
     }
 }
 
+/// A row for each window of the plan's quota at the bottom of `r`: its
+/// name, the percent used, the time to its reset and a thin bar. Returns
+/// the height they take.
+fn claude_quota(
+    ui: &mut Ui,
+    rows: &[(&str, kromashell_config::quota::Window)],
+    now: i64,
+    main: Color,
+    r: Rect,
+) -> f32 {
+    let t = *ui.t;
+    let p = *ui.pal;
+    let style = TextStyle::new(t.font.small);
+    let line_h = t.font.small * 1.5;
+    let rows_h = (t.spacing.extra_small + line_h + 3.0) * rows.len() as f32;
+    let mut y = r.bottom() - rows_h;
+    for &(key, window) in rows {
+        y += t.spacing.extra_small;
+        let label = crate::strings::word(key);
+        let (percent, left) = window.texts(now);
+        let reset = crate::strings::word("resets_in").replace("{}", &left);
+        let (lw, _) = ui.p.measure(label, style);
+        let (pw, _) = ui.p.measure(&percent, style.weight(650.0));
+        let (rw, _) = ui.p.measure(&reset, style);
+        let rw = rw.min(r.w - lw - pw - 24.0).max(0.0);
+        ui.p.text(
+            label,
+            Rect::new(r.x, y, lw, line_h),
+            style,
+            p.on_surface_variant,
+        );
+        ui.p.text(
+            &percent,
+            Rect::new(r.x + lw + 8.0, y, pw, line_h),
+            style.weight(650.0),
+            p.on_surface,
+        );
+        ui.p.text(
+            &reset,
+            Rect::new(r.right() - rw, y, rw, line_h),
+            style,
+            p.on_surface_variant,
+        );
+        let track = Rect::new(r.x, y + line_h, r.w, 3.0);
+        ui.p.rect(track, 1.5, p.on_surface.with_alpha(0.12));
+        ui.p.rect(
+            Rect::new(
+                track.x,
+                track.y,
+                track.w * f32::from(window.used) / 100.0,
+                track.h,
+            ),
+            1.5,
+            main,
+        );
+        y += line_h + 3.0;
+    }
+    rows_h
+}
+
 // ---- calendar ------------------------------------------------------------
 
 pub(super) fn month(ui: &mut Ui, widget: &Widget, r: Rect) {
@@ -248,190 +326,6 @@ pub(super) fn month(ui: &mut Ui, widget: &Widget, r: Rect) {
 }
 
 // ---- system --------------------------------------------------------------
-
-/// How loud the spectrum is at `u` (0–1, low to high), between bands.
-fn band_at(bands: &[f32], u: f32) -> f32 {
-    let x = u.clamp(0.0, 1.0) * (bands.len() - 1) as f32;
-    let i = x.floor() as usize;
-    let j = (i + 1).min(bands.len() - 1);
-    bands[i] + (bands[j] - bands[i]) * (x - i as f32)
-}
-
-/// The audio visualizer: the sound playing (whatever plays it) as bars,
-/// a wave, a ring, liquid, a few pills or a pulse. In the cover's colour
-/// unless the user picked another; it breathes quietly in silence.
-pub(super) fn visualizer(ui: &mut Ui, widget: &Widget, r: Rect) {
-    let sound = ui.state.spectrum;
-    let clock = anim_time(ui.now);
-    let (picked, _, _) = accent(ui, widget);
-    let main = if widget.color == "primary" {
-        ui.state.cover_color.unwrap_or(picked)
-    } else {
-        picked
-    };
-    let light = main.mix(Color::rgba(1.0, 1.0, 1.0, 1.0), 0.35);
-    let quiet = sound.level < 0.01;
-    let level = |u: f32| -> f32 {
-        let idle = if quiet {
-            0.05 + 0.035 * (clock * 1.7 + u * 9.0).sin()
-        } else {
-            0.0
-        };
-        band_at(&sound.bands, u).max(idle).clamp(0.0, 1.0)
-    };
-    let (cx, cy) = r.center();
-    let side = r.w.min(r.h);
-    match widget.style.as_str() {
-        "wave" => {
-            let n = sound.wave.len();
-            let peak = sound.wave.iter().fold(0.0f32, |m, v| m.max(v.abs()));
-            let gain = 1.0 / peak.max(0.25);
-            let amp = r.h * 0.42;
-            let points: Vec<(f32, f32)> = (0..n)
-                .map(|i| {
-                    let u = i as f32 / (n - 1) as f32;
-                    let edge = (u * PI).sin();
-                    let s = if quiet {
-                        0.06 * (u * TAU * 2.0 + clock * 2.0).sin()
-                    } else {
-                        sound.wave[i] * gain
-                    };
-                    (r.x + r.w * u, cy - s * amp * edge)
-                })
-                .collect();
-            let echo: Vec<(f32, f32)> = points
-                .iter()
-                .map(|&(x, y)| (x, cy + (cy - y) * 0.5))
-                .collect();
-            ui.p.polyline(&echo, 1.4, main.with_alpha(0.35));
-            ui.p.polyline(&points, 7.0, main.with_alpha(0.18));
-            ui.p.polyline(&points, 2.2, light);
-        }
-        "circle" => {
-            let base = side * 0.26 * (1.0 + sound.beat * 0.08);
-            let reach = side * 0.22;
-            let n = 72;
-            let width = (TAU * base / n as f32 * 0.55).max(1.5);
-            ui.p.radial(
-                cx,
-                cy,
-                base,
-                &[
-                    (0.0, main.with_alpha(0.2 + 0.3 * sound.beat)),
-                    (1.0, main.with_alpha(0.0)),
-                ],
-            );
-            for i in 0..n {
-                let u = i as f32 / n as f32;
-                // Mirrored: the low end at the top, the highs meet below.
-                let at = if u < 0.5 { u * 2.0 } else { (1.0 - u) * 2.0 };
-                let v = level(at);
-                let a = -PI / 2.0 + u * TAU;
-                let (c, s) = (a.cos(), a.sin());
-                let far = base + 2.0 + v * reach;
-                ui.p.line(
-                    (cx + c * base, cy + s * base),
-                    (cx + c * far, cy + s * far),
-                    width,
-                    main.mix(light, v),
-                );
-            }
-            ui.p.outline(
-                Rect::new(cx - base, cy - base, base * 2.0, base * 2.0),
-                base,
-                1.5,
-                light.with_alpha(0.6),
-            );
-        }
-        "fluid" => {
-            let layers = [
-                (main, 0.5, 0.0),
-                (light, 0.35, 1.7),
-                (ui.pal.tertiary.mix(main, 0.5), 0.28, 3.1),
-            ];
-            for (k, (colour, alpha, phase)) in layers.into_iter().enumerate() {
-                let k = k as f32;
-                let steps = 40;
-                let mut points: Vec<(f32, f32)> = (0..=steps)
-                    .map(|i| {
-                        let u = i as f32 / steps as f32;
-                        let swell =
-                            (u * TAU * (1.2 + k * 0.4) + clock * (0.9 + k * 0.35) + phase).sin();
-                        let h = r.h
-                            * (0.16 + 0.5 * level(u) + 0.07 * swell + 0.08 * sound.beat)
-                            * (1.0 - k * 0.18);
-                        (r.x + r.w * u, r.bottom() - h.max(4.0))
-                    })
-                    .collect();
-                points.push((r.right(), r.bottom()));
-                points.push((r.x, r.bottom()));
-                ui.p.shape(
-                    &points,
-                    colour.with_alpha(alpha),
-                    colour.with_alpha(alpha * 0.15),
-                    None,
-                );
-            }
-        }
-        "minimal" => {
-            let n = 5;
-            let bw = (r.h * 0.13).clamp(5.0, 14.0);
-            let gap = bw * 0.8;
-            let total = n as f32 * bw + (n - 1) as f32 * gap;
-            for i in 0..n {
-                let v = level((i as f32 + 0.5) / n as f32 * 0.8);
-                let h = (bw + v * r.h * 0.8).min(r.h);
-                let x = cx - total / 2.0 + i as f32 * (bw + gap);
-                ui.p.rect(
-                    Rect::new(x, cy - h / 2.0, bw, h),
-                    bw / 2.0,
-                    main.mix(light, v),
-                );
-            }
-        }
-        "pulse" => {
-            let base = side * 0.17;
-            let beat = sound.beat;
-            ui.p.radial(
-                cx,
-                cy,
-                side * 0.5 * (0.7 + 0.3 * beat),
-                &[
-                    (0.0, main.with_alpha(0.35 + 0.3 * beat)),
-                    (1.0, main.with_alpha(0.0)),
-                ],
-            );
-            for k in 0..3 {
-                let phase = (clock * 0.8 + k as f32 / 3.0).fract();
-                let radius = base + phase * side * 0.32;
-                ui.p.outline(
-                    Rect::new(cx - radius, cy - radius, radius * 2.0, radius * 2.0),
-                    radius,
-                    1.5,
-                    light.with_alpha((1.0 - phase) * (0.2 + 0.5 * sound.level)),
-                );
-            }
-            ui.p.circle(cx, cy, base * (1.0 + 0.35 * beat), light);
-            ui.p.circle(cx, cy, base * 0.55 * (1.0 + 0.2 * beat), main);
-        }
-        _ => {
-            let n = ((r.w / 11.0) as usize).clamp(12, 40);
-            let slot = r.w / n as f32;
-            let bw = (slot * 0.62).max(2.0);
-            for i in 0..n {
-                let v = level((i as f32 + 0.5) / n as f32);
-                let h = (v * r.h).max(bw.min(6.0));
-                let x = r.x + slot * i as f32 + (slot - bw) / 2.0;
-                ui.p.rect_vgradient(
-                    Rect::new(x, r.bottom() - h, bw, h),
-                    bw / 2.0,
-                    light,
-                    main.with_alpha(0.55),
-                );
-            }
-        }
-    }
-}
 
 pub(super) fn system(ui: &mut Ui, widget: &Widget, r: Rect) {
     let t = *ui.t;

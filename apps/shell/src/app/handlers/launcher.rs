@@ -79,6 +79,7 @@ impl App {
     }
 
     pub(in crate::app) fn open_keyboard_drawer(&mut self, index: usize, launcher: bool) {
+        self.wall.target = None;
         self.close_keyboard_languages();
         let now = Instant::now();
         let scale = self.config.appearance.anim();
@@ -338,6 +339,14 @@ impl App {
             return;
         }
         self.input.start_checks = 0;
+        if kromashell_shell::start_menu::needs_hiding() {
+            kromashell_shell::start_menu::hide();
+        }
+        if !hotkeys::super_opens_launcher() {
+            // Nothing takes its place: it only goes away.
+            shell_launcher::press_escape();
+            return;
+        }
         let Some(i) = self.pointer_screen() else {
             return;
         };
@@ -494,14 +503,24 @@ impl App {
     /// put away when it has only one. `new`: another window of it.
     pub(in crate::app) fn app_key(&mut self, index: usize, new: bool) {
         let desktop = self.state.desktops.current;
-        let Some(app) = self
+        // With a bar per monitor, the one under the pointer, or the one
+        // showing the numbers.
+        let monitor = self
             .state
-            .desktop_apps
-            .get(desktop)
-            .and_then(|apps| apps.get(index))
-            .cloned()
-        else {
+            .numbers_on
+            .filter(|_| self.state.app_numbers)
+            .or_else(|| self.pointer_screen().map(|i| self.screens[i].monitor));
+        let Some(app) = monitor.and_then(|monitor| {
+            let mut apps = self.state.bar_apps(&self.config, monitor);
+            let list = apps.get_mut(desktop).filter(|list| index < list.len())?;
+            Some(list.swap_remove(index))
+        }) else {
             return;
+        };
+        let windows = if app.windows.is_empty() {
+            &app.elsewhere
+        } else {
+            &app.windows
         };
         self.close_keyboard_drawers();
         // Windows lets only who had the last input bring a window forward,
@@ -509,14 +528,14 @@ impl App {
         shell_launcher::claim_input();
         if new {
             self.perform(Action::Launch(app.app_id));
-        } else if app.windows.is_empty() {
+        } else if windows.is_empty() {
             let now = Instant::now();
             if !starting(self.input.app_key_launch.as_ref(), &app.app_id, now) {
                 self.input.app_key_launch = Some((app.app_id.clone(), now));
                 self.perform(Action::Launch(app.app_id));
             }
         } else {
-            self.activate_app(desktop, &app.windows);
+            self.activate_app(desktop, windows);
         }
     }
 
@@ -524,6 +543,9 @@ impl App {
     pub(in crate::app) fn show_app_numbers(&mut self, show: bool) {
         if self.state.app_numbers != show {
             self.state.app_numbers = show;
+            self.state.numbers_on = (show && self.state.bars_differ(&self.config))
+                .then(|| self.pointer_screen().map(|i| self.screens[i].monitor))
+                .flatten();
             hotkeys::set_numbers_shown(show);
             self.mark_all_dirty();
         }

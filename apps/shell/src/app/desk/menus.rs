@@ -1,15 +1,27 @@
-use kromashell_config::{WIDGET_PARTS, WIDGET_STYLES, widget_size};
-use kromashell_shell::desktop_items;
+use std::path::Path;
+
+use kromashell_config::{Visual, WIDGET_STYLES, widget_parts};
+use kromashell_shell::{
+    desktop_items,
+    wallpaper::{Media, media},
+};
 
 use crate::{
     actions::{Action, Desk},
     app::App,
     menu::Entry,
-    modules::widgets,
+    modules::{
+        music_wall::{Choose, Panel},
+        visualizer, widgets,
+    },
     strings::{self, word},
 };
 
+use super::actions::wear_style;
 use super::open_item;
+
+/// The first id of a widget's choices about the sound in its menu.
+const VISUAL_MENU: u32 = 20;
 
 const COLORS: [&str; 3] = ["primary", "secondary", "tertiary"];
 const BACKGROUNDS: [&str; 4] = ["glass", "liquid", "solid", "none"];
@@ -23,6 +35,8 @@ const WIDGET_GLYPHS: [char; widgets::KINDS.len()] = [
     crate::icons::MEMORY,
     crate::icons::TERMINAL,
     crate::icons::GRAPHIC_EQ,
+    crate::icons::APPS,
+    crate::icons::EDIT,
 ];
 
 /// Vertical tilt presets of the widget menu: degrees and their words.
@@ -104,11 +118,16 @@ impl App {
             .iter()
             .find(|(k, _)| *k == widget.kind)
             .map_or(&[], |(_, styles)| styles);
-        let parts: &[(&str, bool)] = WIDGET_PARTS
-            .iter()
-            .find(|(k, _)| *k == widget.kind)
-            .map_or(&[], |(_, parts)| parts);
+        let parts = widget_parts(&widget.kind, &widget.style);
+        let visuals = Visual::of(&widget.kind, &widget.style);
         let mut entries = Vec::new();
+        if widget.kind == "text" {
+            entries.push(Entry::Icon(
+                11,
+                word("text_write").into(),
+                crate::icons::EDIT,
+            ));
+        }
         if styles.len() > 1 {
             entries.push(Entry::SubIcon(
                 word("menu_style").into(),
@@ -122,11 +141,38 @@ impl App {
                     .collect(),
             ));
         }
+        // Ids 20…69: ten for each.
+        for (n, &visual) in visuals.iter().enumerate() {
+            entries.push(Entry::SubIcon(
+                visualizer::name(visual).into(),
+                visualizer::glyph(visual),
+                visual
+                    .choices()
+                    .iter()
+                    .enumerate()
+                    .map(|(k, choice)| {
+                        Entry::Check(
+                            VISUAL_MENU + 10 * n as u32 + k as u32,
+                            visualizer::choice_name(visual, choice).into(),
+                            visual.chosen(&widget, choice),
+                        )
+                    })
+                    .collect(),
+            ));
+        }
+        entries.push(Entry::Check(5, word("depth").into(), widget.depth));
+        let still = self.on_screen(widget.screen, |app| {
+            crate::ui::still_wallpaper(&app.config, &app.state)
+        });
+        if widget.in_depth() && still {
+            entries.push(Entry::Icon(
+                9,
+                word("depth_choose").into(),
+                crate::icons::BRUSH,
+            ));
+        }
         if widget.kind == "clock" {
-            entries.push(Entry::Check(5, word("depth").into(), widget.depth));
-            if widget.shows("date") {
-                entries.push(Entry::Check(6, word("date_free").into(), widget.date_free));
-            }
+            entries.push(Entry::Check(10, word("clock_split").into(), widget.split));
         }
         if !parts.is_empty() {
             entries.push(Entry::SubIcon(
@@ -159,7 +205,7 @@ impl App {
                 .map(|(n, b)| Entry::Check(400 + n as u32, word(b).into(), widget.background == *b))
                 .collect(),
         ));
-        if matches!(widget.kind.as_str(), "clock" | "lyrics") {
+        if matches!(widget.kind.as_str(), "clock" | "lyrics" | "date" | "text") {
             let mut fonts = vec![Entry::Check(
                 600,
                 word("font_theme").into(),
@@ -211,13 +257,6 @@ impl App {
                     })
                     .collect(),
             ));
-            if self.state.drip.level(widget.screen) > 0.0 {
-                entries.push(Entry::Icon(
-                    3,
-                    word("drip_clean").into(),
-                    crate::icons::CLEANING_SERVICES,
-                ));
-            }
         }
         entries.push(Entry::SubIcon(
             word("menu_tilt").into(),
@@ -249,6 +288,29 @@ impl App {
                 })
                 .collect(),
         ));
+        // Over or under the widgets it touches, where they may overlap.
+        let number = self.desk_number(i);
+        let (bounds, safe) = self.widget_space(&self.desk.desks[i]);
+        let mine = widgets::rect_of(&widget, bounds, safe);
+        let touching: Vec<i32> = self
+            .config
+            .desktop
+            .widgets
+            .iter()
+            .enumerate()
+            .filter(|(n, w)| *n != index && w.screen == number)
+            .filter(|(_, w)| widgets::overlaps(mine, &[widgets::rect_of(w, bounds, safe)]))
+            .map(|(_, w)| w.layer)
+            .collect();
+        if !touching.is_empty() {
+            entries.push(Entry::Separator);
+            entries.push(Entry::Icon(
+                7,
+                word("widget_front").into(),
+                crate::icons::EXPAND_LESS,
+            ));
+            entries.push(Entry::Item(8, word("widget_back").into()));
+        }
         entries.push(Entry::Separator);
         entries.push(Entry::Icon(
             1,
@@ -274,10 +336,32 @@ impl App {
         match chosen {
             1 => self.perform(Action::Desk(Desk::Edit(!self.desk.editing))),
             2 => self.perform(Action::Desk(Desk::Remove(index))),
-            3 => self.perform(Action::CleanDrip(widget.screen)),
             4 => self.perform(Action::Desk(Desk::NotesFolder)),
             5 => self.perform(Action::Desk(Desk::ToggleDepth(index))),
-            6 => self.perform(Action::Desk(Desk::ToggleDate(index))),
+            10 => self.perform(Action::Desk(Desk::ToggleSplit(index))),
+            11 => self.perform(Action::Desk(Desk::WriteNote(index))),
+            9 => self.perform(Action::Desk(Desk::DepthByHand(true, self.desk_number(i)))),
+            7 | 8 => {
+                // Just over (or under) every widget it touches.
+                let layer = if chosen == 7 {
+                    touching.iter().max().map_or(0, |l| l + 1)
+                } else {
+                    touching.iter().min().map_or(0, |l| l - 1)
+                };
+                if let Some(w) = self.config.desktop.widgets.get_mut(index) {
+                    w.layer = layer;
+                }
+                self.save_desktop();
+                self.mark_desks_dirty();
+            }
+            n if (VISUAL_MENU..100).contains(&n) => {
+                let n = (n - VISUAL_MENU) as usize;
+                if let Some(&visual) = visuals.get(n / 10)
+                    && let Some(choice) = visual.choices().get(n % 10)
+                {
+                    self.perform(Action::Desk(Desk::SetVisual(index, visual, choice)));
+                }
+            }
             n if n >= crate::app::LYRICS_MENU => {
                 if let Some(song) = playing {
                     self.lyrics_chosen(&song, n);
@@ -291,11 +375,7 @@ impl App {
                 match n / 100 {
                     1 => {
                         if let Some(style) = styles.get(k) {
-                            w.style = (*style).to_string();
-                            // Each style has its own designed size.
-                            let (width, height) = widget_size(&w.kind, style);
-                            w.width = width;
-                            w.height = height;
+                            wear_style(w, style);
                         }
                     }
                     2 => {
@@ -354,6 +434,24 @@ impl App {
     /// first, then Windows' (New, Paste, Display settings, Personalize…).
     fn desktop_menu(&mut self, i: usize, at: (i32, i32)) {
         let s = strings::text();
+        // What is about the wallpaper is only for the screen clicked on, and
+        // says which one that is.
+        let number = self.desk_number(i);
+        let several = self.desk.desks.len() > 1;
+        let here = |label: &str| {
+            if several {
+                format!("{label} · {}", crate::app::wallpaper::screen_name(number))
+            } else {
+                label.to_string()
+            }
+        };
+        let own = self.config.desktop.own_wallpaper(number).to_string();
+        let playing = if own.is_empty() {
+            &self.config.desktop.live_wallpaper
+        } else {
+            &own
+        };
+        let plays = media(Path::new(playing)).is_some_and(Media::moves);
         let names: [&str; widgets::KINDS.len()] = [
             s.w_clock,
             s.w_music,
@@ -363,6 +461,8 @@ impl App {
             s.w_system,
             "Claude",
             word("visualizer"),
+            word("w_date"),
+            word("w_text"),
         ];
         let entries = vec![
             Entry::SubIcon(
@@ -387,6 +487,11 @@ impl App {
             ),
             Entry::Check(5, word("show_icons").into(), self.config.desktop.icons),
             Entry::Check(
+                15,
+                word("widgets_overlap").into(),
+                self.config.desktop.overlap,
+            ),
+            Entry::Check(
                 11,
                 word("neon_frame").into(),
                 self.config.appearance.neon_frame,
@@ -400,8 +505,9 @@ impl App {
             Entry::Separator,
             Entry::Icon(3, word("refresh").into(), crate::icons::CACHED),
             Entry::Icon(4, word("open_desktop_folder").into(), crate::icons::FOLDER),
-            Entry::Icon(6, word("wallpapers").into(), crate::icons::WALLPAPER),
-            Entry::Icon(12, word("live_wallpaper").into(), crate::icons::WALLPAPER),
+            Entry::Icon(6, here(word("wallpapers")), crate::icons::WALLPAPER),
+            Entry::Icon(12, here(word("live_wallpaper")), crate::icons::WALLPAPER),
+            self.music_wall_entry(number, here(word("music_wall"))),
             Entry::Icon(
                 8,
                 word("kromashell_settings").into(),
@@ -410,7 +516,17 @@ impl App {
         ];
         // With more than one arrangement of screens saved: copy this one.
         let mut entries = entries;
-        if !self.config.desktop.live_wallpaper.is_empty()
+        // What goes in front, for the widgets in depth: also without going
+        // through one of them.
+        if self.can_paint_front(number)
+            && let Some(at) = entries.iter().position(|e| matches!(e, Entry::Icon(6, ..)))
+        {
+            entries.insert(
+                at + 1,
+                Entry::Icon(16, here(word("depth_edit")), crate::icons::BRUSH),
+            );
+        }
+        if plays
             && let Some(at) = entries
                 .iter()
                 .position(|e| matches!(e, Entry::Icon(12, ..)))
@@ -420,16 +536,22 @@ impl App {
                 Entry::Icon(13, word("live_wallpaper_off").into(), crate::icons::CLOSE),
             );
         }
-        let number = self.desk_number(i);
-        if self.state.drip.level(number) > 0.0 {
+        // With several screens, each but the main one can have its own.
+        if number > 0
+            && let Some(at) = entries.iter().position(|e| matches!(e, Entry::Icon(6, ..)))
+        {
+            let screens = &self.config.desktop.screens;
+            let own = screens.contains_key(&number.to_string());
             entries.insert(
-                4,
-                Entry::Icon(
-                    10,
-                    word("drip_clean").into(),
-                    crate::icons::CLEANING_SERVICES,
-                ),
+                at + 1,
+                Entry::Icon(21, word("screen_wall").into(), crate::icons::WALLPAPER),
             );
+            if own {
+                entries.insert(
+                    at + 2,
+                    Entry::Icon(22, word("screen_wall_off").into(), crate::icons::CLOSE),
+                );
+            }
         }
         if self
             .config
@@ -461,9 +583,9 @@ impl App {
             return;
         }
         match chosen {
-            n if (600..607).contains(&n) => {
+            n if (600..600 + widgets::KINDS.len() as u32).contains(&n) => {
                 let kind = widgets::KINDS[(n - 600) as usize].to_string();
-                self.perform(Action::Desk(Desk::Add(kind, number)));
+                self.perform(Action::Desk(Desk::Add(kind, self.desk_number(i))));
             }
             1 => self.perform(Action::Desk(Desk::Edit(!self.desk.editing))),
             3 => {
@@ -479,19 +601,116 @@ impl App {
                 self.perform(Action::ToggleDesktopIcons);
             }
             6 => {
-                self.open_launcher_at("wallpaper ");
+                self.open_gallery_for(number);
             }
             8 => self.perform(Action::OpenSettings),
             9 => self.sync_layouts(),
-            10 => self.perform(Action::CleanDrip(number)),
             11 => self.perform(Action::ToggleNeon),
             14 => self.perform(Action::ToggleLiquidGlass),
+            15 => {
+                let on = !self.config.desktop.overlap;
+                self.config.desktop.overlap = on;
+                self.save_config(|c| c.desktop.overlap = on);
+            }
             // An animated wallpaper: a GIF or a video, behind everything.
             12 => {
-                self.pick_live_wallpaper(self.desk.desks[i].hwnd);
+                self.pick_live_wallpaper(self.desk.desks[i].hwnd, Some(number));
             }
-            13 => self.stop_live_wallpaper(),
+            13 => self.stop_live_on(Some(number)),
+            21 => self.pick_screen_wall(number, self.desk.desks[i].hwnd),
+            22 => self.follow_main(number),
+            17 => self.set_music_wall(Some(number), !self.musical(number)),
+            18 => self.colour_music_wall(number, "song"),
+            19 => self.colour_music_wall(number, "theme"),
+            20 => {
+                // Chosen over the wallpaper itself.
+                self.set_music_wall(Some(number), true);
+                if self.musical(number) {
+                    self.take_desk_keys();
+                    self.state.beats = Default::default();
+                    self.state.wall_panel = Some(Panel::on(number));
+                    self.mark_desks_dirty();
+                }
+            }
+            16 => self.perform(Action::Desk(Desk::DepthByHand(true, number))),
             _ => {}
         }
+    }
+
+    /// The musical wallpaper's part of the desktop's menu: its switch and
+    /// where its colour comes from.
+    fn music_wall_entry(&self, number: u32, label: String) -> Entry {
+        let chosen = self.config.desktop.music_look(number);
+        let colour = chosen.color;
+        let own = crate::modules::music_wall::own(chosen);
+        let shown = self.has_own_wall(number);
+        Entry::SubIcon(
+            label,
+            crate::icons::MUSIC_NOTE,
+            vec![
+                Entry::Check(
+                    17,
+                    word("music_wall_switch").into(),
+                    self.config.desktop.music_on(number, shown),
+                ),
+                Entry::Separator,
+                Entry::Check(
+                    18,
+                    word("music_wall_song").into(),
+                    !own && colour != "theme",
+                ),
+                Entry::Check(19, word("music_wall_theme").into(), colour == "theme"),
+                Entry::Check(20, word("music_wall_own").into(), own),
+            ],
+        )
+    }
+
+    /// What was chosen in the panel of the musical wallpaper's colours.
+    pub(in crate::app) fn choose_wall(&mut self, choose: Choose) {
+        let number = self.state.wall_panel.as_ref().map_or(0, |p| p.screen);
+        match choose {
+            Choose::Hold => {}
+            Choose::Side(right) => {
+                if let Some(panel) = &mut self.state.wall_panel {
+                    panel.right = right;
+                }
+            }
+            Choose::Song => self.colour_music_wall(number, "song"),
+            Choose::Theme => self.colour_music_wall(number, "theme"),
+            Choose::Own => {
+                self.own_wall_colours(number);
+                self.colour_music_wall(number, "own");
+            }
+            Choose::Done => self.state.wall_panel = None,
+        }
+        self.mark_desks_dirty();
+    }
+
+    /// The user's own colours, from the ones there are until they change.
+    pub(super) fn own_wall_colours(&mut self, number: u32) {
+        let chosen = self.config.desktop.music_look(number);
+        if crate::modules::music_wall::own(chosen) {
+            return;
+        }
+        let kept = |hex: &str| kromashell_config::parse_hex(hex).is_some();
+        // Picked before: those come back.
+        let (left, right) = if kept(chosen.left) && kept(chosen.right) {
+            (chosen.left.to_string(), chosen.right.to_string())
+        } else {
+            let (left, right) =
+                crate::modules::music_wall::pair(chosen, &self.state, &self.theme.palette);
+            (format!("#{}", left.hex()), format!("#{}", right.hex()))
+        };
+        let desktop = &mut self.config.desktop;
+        desktop.set_music_look(number, "own", &left, &right);
+    }
+
+    /// Where the colours of screen `number`'s musical wallpaper come from.
+    fn colour_music_wall(&mut self, number: u32, colour: &str) {
+        self.part_screens(number);
+        let chosen = self.config.desktop.music_look(number);
+        let (left, right) = (chosen.left.to_string(), chosen.right.to_string());
+        self.change_desktop(|d| d.set_music_look(number, colour, &left, &right));
+        self.mark_desks_dirty();
     }
 }

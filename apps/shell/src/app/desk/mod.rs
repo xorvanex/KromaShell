@@ -30,6 +30,7 @@ impl App {
         if !self.config.desktop.enabled {
             crate::desktop::hide_windows_icons(false);
             self.desk.desks.clear();
+            self.sync_screen_walls();
             self.desk.editing = false;
             self.desk.note = None;
             return;
@@ -44,7 +45,9 @@ impl App {
             .retain(|d| screens.iter().any(|(m, _, _)| *m == d.monitor));
         for (monitor, rect, scale) in screens {
             if let Some(desk) = self.desk.desks.iter_mut().find(|d| d.monitor == monitor) {
-                if (desk.rect != rect || (desk.scale - scale).abs() > f32::EPSILON)
+                if (desk.rect != rect
+                    || (desk.scale - scale).abs() > f32::EPSILON
+                    || crate::screen::out_of_place(desk.hwnd, rect))
                     && let Err(error) = desk.relocate(&self.gpu, rect, scale)
                 {
                     kromashell_shell::log::line(&format!("desktop: {error:#}"));
@@ -67,6 +70,7 @@ impl App {
         if self.state.wallpaper.is_none() {
             self.load_backdrop(self.wall.generation);
         }
+        self.sync_screen_walls();
         // KromaShell's icons in place of Windows' ones, never both.
         crate::desktop::hide_windows_icons(
             !self.desk.desks.is_empty() && self.config.desktop.icons,
@@ -182,39 +186,39 @@ impl App {
             && self.config.desktop.icon_cells.is_empty()
             && let Some(main) = (0..self.desk.desks.len()).find(|&i| self.desk_number(i) == 0)
         {
-            {
-                let desk = &self.desk.desks[main];
+            let cell = widgets::icon_cell(self.config.desktop.icon_size_px());
+            for (id, x, y) in layout {
+                // On the screen where Windows has it.
+                let i = self.layer_at((*x, *y)).unwrap_or(main);
+                let desk = &self.desk.desks[i];
                 let work = desk.work_area();
-                let s = desk.scale;
-                let cell = widgets::icon_cell(self.config.desktop.icon_size_px());
-                for (id, x, y) in layout {
-                    let lx = *x as f32 / s - work.x;
-                    let ly = *y as f32 / s - work.y;
-                    let col = (lx / cell.0).round().max(0.0) as u32;
-                    let row = (ly / cell.1).round().max(0.0) as u32;
-                    self.config
-                        .desktop
-                        .icon_cells
-                        .entry(id.to_lowercase())
-                        .or_insert([col, row]);
-                }
-                self.save_icon_cells();
+                let (x, y) = desk.to_logical(x - desk.rect.left, y - desk.rect.top);
+                let col = ((x - work.x) / cell.0).round().max(0.0) as i64;
+                let row = ((y - work.y) / cell.1).round().max(0.0) as i64;
+                self.keep_cell(id, self.desk_number(i), (col, row));
             }
+            self.save_icon_cells();
         }
         for item in &items {
             let _ = self.state.icons.get(&item.id);
         }
         self.desk.items = items;
+        self.land_items();
         self.mark_desks_dirty();
     }
 
-    /// Which cells of the main screen's icon grid widgets cover.
     /// A screen's whole area, and the part of it widgets can use (without
     /// the bar and the frame).
     pub(in crate::app) fn widget_space(&self, desk: &DesktopLayer) -> (Rect, Rect) {
         let bounds = desk.bounds();
         let tokens = Tokens::for_scale(&self.config, desk.scale);
-        (bounds, widgets::safe_area(&self.config, &tokens, bounds))
+        let safe = widgets::safe_area_with_bar(
+            &self.config,
+            &tokens,
+            bounds,
+            self.screen_shows_bar(desk.monitor),
+        );
+        (bounds, safe)
     }
 
     /// Where desktop icons go: Windows' work area, but never under the bar
@@ -229,9 +233,11 @@ impl App {
         Rect::new(left, top, right - left, bottom - top)
     }
 
+    /// Which cells of screen `number`'s icon grid its widgets cover.
     pub(in crate::app) fn widget_cells(
         &self,
         desk: &DesktopLayer,
+        number: u32,
         work: Rect,
         cols: u32,
         rows: u32,
@@ -242,7 +248,7 @@ impl App {
             .desktop
             .widgets
             .iter()
-            .filter(|w| w.screen == 0)
+            .filter(|w| w.screen == number)
             .map(|w| widgets::rect_of(w, bounds, safe))
             .collect();
         widgets::blocked_cells(
@@ -256,11 +262,15 @@ impl App {
 
     pub(in crate::app) fn save_icon_cells(&mut self) {
         let cells = self.config.desktop.icon_cells.clone();
-        self.save_config(|c| c.desktop.icon_cells = cells);
+        let screens = self.config.desktop.icon_screens.clone();
+        self.save_config(|c| {
+            c.desktop.icon_cells = cells;
+            c.desktop.icon_screens = screens;
+        });
     }
 
     /// Reads Claude Code's logs on a worker (only what is new since the
-    /// last time) and sends the totals back.
+    /// last time) and sends the totals back, with the plan quota's snapshot.
     pub(in crate::app) fn request_claude(&self) {
         use std::sync::atomic::Ordering;
         if self.desk.claude_busy.swap(true, Ordering::AcqRel) {
@@ -279,9 +289,11 @@ impl App {
                         kromashell_shell::claude_usage::local_offset(),
                     )
                 });
+                let quota =
+                    kromashell_config::quota::load(&kromashell_config::quota::default_path());
                 busy.store(false, Ordering::Release);
                 if let Some(usage) = usage {
-                    let _ = tx.send(Work::Claude(usage));
+                    let _ = tx.send(Work::Claude(usage, quota));
                     wake(control);
                 }
             });
@@ -308,16 +320,19 @@ impl App {
         self.mark_desks_dirty();
     }
 
-    pub(super) fn desk_ids(&self) -> Vec<isize> {
+    pub(in crate::app) fn desk_ids(&self) -> Vec<isize> {
         self.desk.desks.iter().map(DesktopLayer::id).collect()
     }
 
     /// Puts each layer back right in front of Windows' desktop.
-    pub(in crate::app) fn keep_desks_low(&self) {
+    /// Whether any had to move.
+    pub(in crate::app) fn keep_desks_low(&self) -> bool {
         let ids = self.desk_ids();
+        let mut moved = false;
         for desk in &self.desk.desks {
-            desk.keep_low(&ids);
+            moved |= desk.keep_low(&ids);
         }
+        moved
     }
 
     /// Which screen number (0 = main, then left to right) a layer shows,
@@ -371,53 +386,15 @@ impl App {
             .any(|d| (d.dirty || d.tick) && (!d.covered || d.raised()))
     }
 
-    /// Drops the wallpaper's cut out subject, its copy on the card too.
-    pub(in crate::app) fn forget_subject(&mut self) {
-        if let Some((number, _)) = self.state.subject.take() {
-            crate::render::paint::forget_image(crate::modules::clocks::subject_key(number));
+    /// Learns which layers windows cover. Seen again, the musical wallpaper
+    /// goes on with the word being sung now.
+    pub(in crate::app) fn look_for_cover(&mut self) {
+        let mut changed = false;
+        for desk in &mut self.desk.desks {
+            changed |= desk.check_covered();
         }
-    }
-
-    /// Looks for what stands out in the wallpaper while a depth clock is on
-    /// the desktop, once for each wallpaper, on a worker.
-    fn keep_subject(&mut self) {
-        let wanted = self.config.desktop.widgets.iter().any(Widget::in_depth)
-            && crate::ui::still_wallpaper(&self.config, &self.state);
-        if !wanted {
-            if self.state.subject.is_some() {
-                self.forget_subject();
-                self.mark_desks_dirty();
-            }
-            return;
-        }
-        let Some((number, image)) = self.state.wallpaper.clone() else {
-            return;
-        };
-        if self.wall.subject_wanted.is_some()
-            || self.state.subject.as_ref().map(|(n, _)| *n) == Some(number)
-        {
-            return;
-        }
-        self.wall.subject_wanted = Some(number);
-        let tx = self.workers.work_tx.clone();
-        let control = self.control.0 as isize;
-        let started = std::thread::Builder::new()
-            .name("wallpaper-subject".into())
-            .spawn(move || {
-                let _com = ComApartment::mta();
-                // SAFETY: Adjusts priority of this worker thread only.
-                unsafe {
-                    use windows::Win32::System::Threading::{
-                        GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
-                    };
-                    let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-                }
-                let subject = kromashell_shell::subject::Subject::find(&image);
-                let _ = tx.send(super::Work::Subject(number, subject));
-                super::wake(control);
-            });
-        if started.is_err() {
-            self.wall.subject_wanted = None;
+        if changed && self.music_wall() {
+            self.sync_lyrics();
         }
     }
 
@@ -429,9 +406,7 @@ impl App {
         }
         // Explorer, restarted, shows its icons again.
         crate::desktop::hide_windows_icons(self.config.desktop.icons);
-        for desk in &mut self.desk.desks {
-            desk.check_covered();
-        }
+        self.look_for_cover();
         // Covered, the fade had no frames to end in.
         if self
             .state
@@ -442,6 +417,7 @@ impl App {
             self.drop_old_wallpaper();
         }
         self.sync_live();
+        self.sync_screen_walls();
         self.keep_subject();
         if self.config.desktop.icons && desktop_items::stamp() != self.desk.items_stamp {
             self.request_desk_items();
@@ -479,7 +455,8 @@ impl App {
                 needs |= match widget.kind.as_str() {
                     "clock" => widget.shows("seconds") || clock_minute_changed,
                     "music" => playing,
-                    "calendar" => clock_minute_changed,
+                    "calendar" | "date" => clock_minute_changed,
+                    "claude" => clock_minute_changed && self.state.claude_quota.is_some(),
                     "system" => {
                         sample = true;
                         true

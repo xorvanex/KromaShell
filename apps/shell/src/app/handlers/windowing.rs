@@ -99,15 +99,28 @@ pub(crate) fn take_focus(hwnd: HWND) {
         let front = GetForegroundWindow();
         let front_thread = GetWindowThreadProcessId(front, None);
         let me = GetCurrentThreadId();
+        let ask = || {
+            let _ = SetForegroundWindow(hwnd);
+            if GetForegroundWindow() != hwnd {
+                // Refused (the bare desktop in front does it): asked again as
+                // the program behind the last input.
+                shell_launcher::claim_input();
+                let _ = SetForegroundWindow(hwnd);
+            }
+        };
+        // A game's input is not borrowed unless there is no other way:
+        // sharing it mixes its hidden pointer with ours, and the pointer
+        // could stay on screen when going back to it.
+        let game = full_screen_app();
+        if game {
+            ask();
+        }
         let attached = front_thread != 0
             && front_thread != me
+            && GetForegroundWindow() != hwnd
             && AttachThreadInput(me, front_thread, true).as_bool();
-        let _ = SetForegroundWindow(hwnd);
         if GetForegroundWindow() != hwnd {
-            // Refused (the bare desktop in front does it): asked again as the
-            // program behind the last input.
-            shell_launcher::claim_input();
-            let _ = SetForegroundWindow(hwnd);
+            ask();
         }
         // Refused again, the focus would be lost at once, and what was just
         // opened would close with it.
@@ -236,6 +249,15 @@ impl App {
         let count = self.state.desktops.list.len();
         let mut apps: Vec<Vec<DesktopApp>> = vec![Vec::new(); count];
         for window in self.win.tracker.list_with_workspaces(true) {
+            if tracker::is_empty_frame(window.hwnd)
+                && self
+                    .win
+                    .window_desktops
+                    .as_ref()
+                    .is_none_or(|d| d.is_on_current(window.hwnd))
+            {
+                continue;
+            }
             let index = self
                 .win
                 .window_desktops
@@ -251,6 +273,7 @@ impl App {
                 None => list.push(DesktopApp {
                     app_id: window.app_id.clone(),
                     windows: vec![window.hwnd],
+                    ..Default::default()
                 }),
             }
         }
@@ -297,10 +320,14 @@ impl App {
             let mut front: Vec<DesktopApp> = Vec::new();
             for pin in &self.win.pins {
                 match list.iter().position(|app| pin.owns(&app.app_id)) {
-                    Some(i) => front.push(list.remove(i)),
+                    Some(i) => front.push(DesktopApp {
+                        pinned: true,
+                        ..list.remove(i)
+                    }),
                     None => front.push(DesktopApp {
                         app_id: pin.id.clone(),
-                        windows: Vec::new(),
+                        pinned: true,
+                        ..Default::default()
                     }),
                 }
             }
@@ -320,8 +347,38 @@ impl App {
             }
         }
         self.state.desktop_apps = apps;
+        self.state.window_monitors = self.window_monitors();
         self.sync_window_panels();
         self.mark_all_dirty();
+    }
+
+    /// The monitor each app window is on now. A minimized one is on none: it
+    /// stays where it was last seen, or where it will come back.
+    pub(in crate::app) fn window_monitors(&self) -> std::collections::HashMap<isize, isize> {
+        use windows::Win32::Graphics::Gdi::{
+            MONITOR_DEFAULTTONEAREST, MonitorFromRect, MonitorFromWindow,
+        };
+        let known = |monitor: &isize| self.state.monitors.iter().any(|(m, _)| m == monitor);
+        let windows = self.state.desktop_apps.iter().flatten();
+        windows
+            .flat_map(|app| app.windows.iter().copied())
+            .filter_map(|key| {
+                let hwnd = HWND(key as *mut _);
+                // SAFETY: Read-only queries; a closed window has no monitor.
+                let monitor = unsafe {
+                    if windows::Win32::UI::WindowsAndMessaging::IsIconic(hwnd).as_bool() {
+                        let last = self.state.window_monitors.get(&key).copied();
+                        last.filter(known).or_else(|| {
+                            let rect = tracker::normal_rect(key)?;
+                            Some(MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST).0 as isize)
+                        })
+                    } else {
+                        Some(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST).0 as isize)
+                    }
+                };
+                Some((key, monitor.filter(known)?))
+            })
+            .collect()
     }
 
     /// Keeps each open windows panel in step with the app's windows: a
@@ -330,18 +387,20 @@ impl App {
     pub(in crate::app) fn sync_window_panels(&mut self) {
         let now = Instant::now();
         let scale = self.config.appearance.anim();
-        let apps = &self.state.desktop_apps;
-        let find = |app_id: &str| {
-            apps.iter()
+        let state = &self.state;
+        let config = &self.config;
+        let find = |app_id: &str, monitor: isize| {
+            state
+                .bar_apps(config, monitor)
+                .into_iter()
                 .flatten()
                 .find(|app| app.app_id == app_id && !app.windows.is_empty())
-                .cloned()
         };
         for screen in &mut self.screens {
             let Some((rect, shown)) = screen.window_app.clone() else {
                 continue;
             };
-            match find(&shown.app_id) {
+            match find(&shown.app_id, screen.monitor) {
                 Some(app) => {
                     if app.windows != shown.windows {
                         screen.window_app = Some((rect, app));
