@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, env, fs, fs::File, io::Write, path::PathBuf};
 
 use kromashell_config::{BarFolder, Config, DesktopTheme, Widget};
-use kromashell_shell::wallpaper::Media;
+use kromashell_shell::wallpaper::{self, Media};
 use zip::ZipWriter;
 
 use super::{
