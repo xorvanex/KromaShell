@@ -6,6 +6,12 @@ section!(
         source: SchemeSource = SchemeSource::Wallpaper,
         /// `#rrggbb`, used when `source` is `custom`.
         source_color: String = "#9ccbfb".into(),
+        /// More `#rrggbb` colours for the `custom` source; empty ones come
+        /// from `source_color`.
+        custom_secondary: String = String::new(),
+        custom_tertiary: String = String::new(),
+        custom_surface: String = String::new(),
+        custom_text: String = String::new(),
         mode: Mode = Mode::Dark,
         /// Material scheme variant: tonalSpot, vibrant, expressive, neutral,
         /// monochrome, fidelity, content, rainbow, fruitSalad.
@@ -39,9 +45,12 @@ section!(
         /// The "Game Over" screens before shutting down, restarting,
         /// signing out or sleeping.
         shutdown_animation: bool = true,
-        /// A soft neon light around the windows' area, in the playing
-        /// song's cover colour, beating with the music.
+        /// A soft neon light around the windows' area, beating with the
+        /// music.
         neon_frame: bool = true,
+        /// Its colour (`#rrggbb`), lit without music too; empty follows the
+        /// playing song's cover, and goes out with it.
+        neon_color: String = String::new(),
         /// How fast the neon wave travels (1 = the design's rhythm).
         neon_speed: f32 = 1.0,
         /// Thickness multiplier of the neon tube (1 = the design's width).

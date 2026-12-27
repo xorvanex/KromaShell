@@ -47,16 +47,19 @@ pub const WIDGET_STYLES: &[(&str, &[&str])] = &[
     ("calendar", &["month"]),
     ("notes", &["paper", "list", "sticky", "terminal"]),
     ("system", &["rings", "bars"]),
+    ("text", &["plain", "duotone", "neon", "outline", "liquid"]),
     (
         "visualizer",
-        &["bars", "wave", "circle", "fluid", "minimal", "pulse"],
+        &[
+            "bars", "wave", "circle", "fluid", "minimal", "pulse", "mouth",
+        ],
     ),
 ];
 
 /// Pieces each widget kind can show or hide, and whether each shows by
 /// default.
 pub const WIDGET_PARTS: &[(&str, &[(&str, bool)])] = &[
-    ("clock", &[("date", true), ("seconds", false)]),
+    ("clock", &[("seconds", false)]),
     (
         "music",
         &[
@@ -69,7 +72,24 @@ pub const WIDGET_PARTS: &[(&str, &[(&str, bool)])] = &[
         ],
     ),
     ("lyrics", &[("title", true)]),
+    ("visualizer", &[("peaks", false), ("eye", true)]),
 ];
+
+/// The pieces a widget of this kind and style can show.
+#[must_use]
+pub fn widget_parts(kind: &str, style: &str) -> &'static [(&'static str, bool)] {
+    if kind == "visualizer" {
+        return match style {
+            "bars" | "circle" => &[("peaks", false)],
+            "mouth" => &[("eye", true)],
+            _ => &[],
+        };
+    }
+    WIDGET_PARTS
+        .iter()
+        .find(|(k, _)| *k == kind)
+        .map_or(&[], |(_, parts)| parts)
+}
 
 /// Smallest size of each widget kind, in logical pixels.
 #[must_use]
@@ -84,6 +104,8 @@ pub fn widget_min_size(kind: &str, style: &str) -> (f32, f32) {
         ("clock", "orbit") => (180.0, 180.0),
         ("clock", "dots") => (250.0, 110.0),
         ("clock", _) => (230.0, 120.0),
+        ("date", _) => (120.0, 36.0),
+        ("text", _) => (64.0, 32.0),
         ("music", "wave") => (360.0, 160.0),
         ("music", "vinyl") => (400.0, 170.0),
         ("music", "poster") => (230.0, 320.0),
@@ -102,9 +124,10 @@ pub fn widget_min_size(kind: &str, style: &str) -> (f32, f32) {
         ("notes", _) => (190.0, 150.0),
         ("system", "bars") => (250.0, 160.0),
         ("system", _) => (270.0, 130.0),
-        ("claude", "chart") => (270.0, 200.0),
-        ("claude", _) => (270.0, 160.0),
+        ("claude", "chart") => (270.0, 220.0),
+        ("claude", _) => (270.0, 170.0),
         ("visualizer", "circle" | "pulse") => (150.0, 150.0),
+        ("visualizer", "mouth") => (180.0, 120.0),
         ("visualizer", _) => (160.0, 70.0),
         _ => (120.0, 80.0),
     }
@@ -116,6 +139,8 @@ pub fn widget_min_size(kind: &str, style: &str) -> (f32, f32) {
 pub fn widget_size(kind: &str, style: &str) -> (f32, f32) {
     match (kind, style) {
         ("clock", "analog") => (240.0, 240.0),
+        ("date", _) => (340.0, 70.0),
+        ("text", _) => (420.0, 120.0),
         ("clock", "stacked") => (220.0, 300.0),
         ("clock", "flip") => (380.0, 180.0),
         ("clock", "neon") => (360.0, 170.0),
@@ -151,6 +176,7 @@ pub fn widget_size(kind: &str, style: &str) -> (f32, f32) {
         ("claude", _) => (330.0, 180.0),
         ("visualizer", "circle" | "pulse") => (240.0, 240.0),
         ("visualizer", "minimal") => (220.0, 100.0),
+        ("visualizer", "mouth") => (400.0, 340.0),
         ("visualizer", _) => (380.0, 160.0),
         _ => (240.0, 160.0),
     }

@@ -3,13 +3,15 @@ use crate::defaults::{WIDGET_PARTS, widget};
 section!(
     /// One widget on the desktop.
     Widget {
-        /// `clock`, `music`, `lyrics`, `calendar`, `notes`, `system` or
-        /// `claude` (Claude Code's tokens).
+        /// `clock`, `music`, `lyrics`, `calendar`, `notes`, `system`,
+        /// `claude` (Claude Code's tokens) or `text` (the user's own words).
         kind: String = "clock".into(),
         /// How it looks; each kind has its own (see `WIDGET_STYLES`).
         style: String = String::new(),
         /// Theme colour it is drawn in: `primary`, `secondary` or `tertiary`.
         color: String = "primary".into(),
+        /// The colour a `duotone` text ends in, as `color`.
+        color2: String = "tertiary".into(),
         /// Card behind it: `glass` (frosted wallpaper), `solid` or `none`.
         background: String = "glass".into(),
         /// Which screen: 0 is the main one, then the others left to right.
@@ -21,7 +23,7 @@ section!(
         /// Size in logical pixels.
         width: f32 = 300.0,
         height: f32 = 160.0,
-        /// The text of a `notes` widget.
+        /// The text of a `notes` or a `text` widget.
         text: String = String::new(),
         /// Which kept note a `notes` widget shows (the shell keeps every
         /// note apart from the widgets, in `notes\notes.json`); 0 = none yet.
@@ -38,33 +40,191 @@ section!(
         /// brings its top closer and sends the bottom back. Combines with
         /// `tilt`.
         tilt_y: f32 = 0.0,
-        /// How fast a `drip` music widget drips and fills the desktop:
+        /// Which widgets are drawn over which where they overlap: a higher
+        /// layer is in front; equal layers keep the list's order.
+        layer: i32 = 0,
+        /// How fast a `drip` music widget drips:
         /// `slow`, `normal` or `fast`.
         drip: String = "normal".into(),
-        /// A clock behind what stands out in the wallpaper.
+        /// How it shows the sound, for the ones that do (see [`Visual`]):
+        /// how many bars; 0 is as many as fit.
+        bars: u32 = 0,
+        /// Where the low end is, from which it spreads: `right` (left to
+        /// right), `left`, `center` (outwards) or `edges` (inwards); empty
+        /// is the style's own.
+        flow: String = String::new(),
+        /// What the bars grow from: `bottom`, `middle` or `top`.
+        grow: String = "bottom".into(),
+        /// How much it moves: `low`, `normal` or `high`.
+        sense: String = "normal".into(),
+        /// What it brings out: `even`, `bass`, `voice` or `treble`.
+        tone: String = "even".into(),
+        /// A mouth in full `color`, only its `line`, or that line in `neon`.
+        look: String = "color".into(),
+        /// How much of the wallpaper's light and shade a mouth takes: `none`,
+        /// `soft` or `strong`.
+        blend: String = "none".into(),
+        /// It goes behind what stands out in the wallpaper.
         depth: bool = false,
-        /// A clock's date apart from it, to be moved on its own.
+        /// Legacy field read only to migrate detached clock dates into `date` widgets.
+        #[serde(skip_serializing)]
         date_free: bool = false,
-        /// Where that date is (top-left corner, as a fraction of the
-        /// screen); below 0, under the clock.
+        #[serde(skip_serializing)]
         date_x: f32 = -1.0,
+        #[serde(skip_serializing)]
         date_y: f32 = -1.0,
-        /// The size of its letters, in logical pixels.
+        #[serde(skip_serializing)]
         date_size: f32 = 22.0,
+        /// A clock's hours and minutes apart, each moved and sized on its own.
+        split: bool = false,
+        /// Where the minutes are (top-left corner, as a fraction of the
+        /// screen); below 0, beside the hours.
+        minutes_x: f32 = -1.0,
+        minutes_y: f32 = -1.0,
+        /// Their size in logical pixels; 0, the clock's own.
+        minutes_w: f32 = 0.0,
+        minutes_h: f32 = 0.0,
+        /// While drawn: the whole time (0), only the hours (1) or only the
+        /// minutes (2). Never saved.
+        #[serde(skip)]
+        piece: u8 = 0,
     }
 );
+
+/// A choice about how a widget shows the sound.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Visual {
+    Bars,
+    Flow,
+    Grow,
+    Sense,
+    Tone,
+    Look,
+    Blend,
+}
+
+impl Visual {
+    /// The ones a widget of this kind and style has.
+    #[must_use]
+    pub fn of(kind: &str, style: &str) -> &'static [Self] {
+        use Visual::{Bars, Blend, Flow, Grow, Look, Sense, Tone};
+        match (kind, style) {
+            ("visualizer", "wave") => &[Flow, Sense, Tone],
+            ("visualizer", "circle" | "minimal") => &[Bars, Flow, Sense, Tone],
+            ("visualizer", "fluid") => &[Flow, Grow, Sense, Tone],
+            ("visualizer", "pulse") => &[Sense, Tone],
+            ("visualizer", "mouth") => &[Look, Blend, Sense],
+            ("visualizer", _) => &[Bars, Flow, Grow, Sense, Tone],
+            ("music", "spectrum") => &[Bars, Flow, Sense, Tone],
+            _ => &[],
+        }
+    }
+
+    /// What can be chosen, as it is kept.
+    #[must_use]
+    pub fn choices(self) -> &'static [&'static str] {
+        match self {
+            Self::Bars => &["0", "16", "24", "32", "48", "64", "96", "128"],
+            Self::Flow => &["right", "left", "center", "edges"],
+            Self::Grow => &["bottom", "middle", "top"],
+            Self::Sense => &["low", "normal", "high"],
+            Self::Tone => &["even", "bass", "voice", "treble"],
+            Self::Look => &["color", "line", "neon"],
+            Self::Blend => &["none", "soft", "strong"],
+        }
+    }
+
+    /// Whether `widget` has this choice made.
+    #[must_use]
+    pub fn chosen(self, widget: &Widget, choice: &str) -> bool {
+        match self {
+            Self::Bars => choice == widget.bars.to_string(),
+            Self::Flow => choice == widget.flow(),
+            Self::Grow => choice == widget.grow,
+            Self::Sense => choice == widget.sense,
+            Self::Tone => choice == widget.tone,
+            Self::Look => choice == widget.look,
+            Self::Blend => choice == widget.blend,
+        }
+    }
+
+    pub fn choose(self, widget: &mut Widget, choice: &str) {
+        if !self.choices().contains(&choice) {
+            return;
+        }
+        match self {
+            Self::Bars => widget.bars = choice.parse().unwrap_or(0),
+            Self::Flow => widget.flow = choice.into(),
+            Self::Grow => widget.grow = choice.into(),
+            Self::Sense => widget.sense = choice.into(),
+            Self::Tone => widget.tone = choice.into(),
+            Self::Blend => widget.blend = choice.into(),
+            Self::Look => {
+                widget.look = choice.into();
+                if choice != "color" {
+                    widget.background = "none".into();
+                }
+            }
+        }
+    }
+}
 
 impl Widget {
     /// Whether it goes behind the wallpaper's subject.
     #[must_use]
     pub fn in_depth(&self) -> bool {
-        self.depth && self.kind == "clock"
+        self.depth
     }
 
-    /// Whether its date goes on its own.
+    /// Which way the sound spreads over it: the user's choice, or the
+    /// style's own.
+    #[must_use]
+    pub fn flow(&self) -> &str {
+        match (self.flow.as_str(), self.style.as_str()) {
+            ("", "circle" | "wave" | "pulse") => "center",
+            ("", _) => "right",
+            (flow, _) => flow,
+        }
+    }
+
+    /// Whether its hours and minutes go apart.
+    #[must_use]
+    pub fn split_time(&self) -> bool {
+        self.split && self.kind == "clock"
+    }
+
+    /// Legacy shim retained until Wave 4 updates clock callers.
     #[must_use]
     pub fn free_date(&self) -> bool {
         self.date_free && self.kind == "clock" && self.shows("date")
+    }
+
+    /// The date an older version let the user move apart from this clock,
+    /// as a widget of its own where they had put it.
+    pub(crate) fn take_date(&mut self) -> Option<Self> {
+        let shown = self.parts.is_empty() || self.parts.iter().any(|p| p == "date");
+        let moved = self.date_x >= 0.0 && self.date_y >= 0.0;
+        let apart = std::mem::take(&mut self.date_free) || self.split;
+        let (x, y) = (self.date_x, self.date_y);
+        (self.date_x, self.date_y) = (-1.0, -1.0);
+        if self.kind != "clock" || !(shown && moved && apart) {
+            return None;
+        }
+        let size = self.date_size.clamp(10.0, 160.0);
+        Some(Self {
+            kind: "date".into(),
+            style: String::new(),
+            x,
+            y,
+            width: (size * 13.0 + 30.0).max(120.0),
+            height: (size * 1.62 + 30.0).max(36.0),
+            background: "none".into(),
+            color: self.color.clone(),
+            font: self.font.clone(),
+            screen: self.screen,
+            layer: self.layer,
+            ..Self::default()
+        })
     }
 
     /// Whether it shows `part` (its own choice, or the kind's default).
@@ -126,8 +286,31 @@ section!(
         background: String = "glass".into(),
         /// Rolls up to its title unless the pointer is over it.
         auto_hide: bool = false,
+        /// Which screen it is on, numbered as the widgets' are.
+        #[serde(skip_serializing_if = "is_main")]
+        screen: u32 = 0,
     }
 );
+
+section!(
+    /// What one screen has of its own.
+    ScreenLook {
+        /// Its own wallpaper: a picture, a GIF or a video. Empty: the one
+        /// every screen shows.
+        wallpaper: String = String::new(),
+        /// Whether it shows the musical wallpaper: `on` or `off`. Empty: as
+        /// the main one, unless it has its own wallpaper.
+        music: String = String::new(),
+        /// Its colours, as the ones every screen shows; empty for those.
+        music_color: String = String::new(),
+        music_left: String = String::new(),
+        music_right: String = String::new(),
+    }
+);
+
+fn is_main(screen: &u32) -> bool {
+    *screen == 0
+}
 
 section!(
     /// A saved arrangement of the desktop, applied from Settings.
@@ -170,6 +353,16 @@ section!(
         /// cell (column, row). Unknown items fill the first free cells; at
         /// first the layout comes from Windows' desktop.
         icon_cells: std::collections::BTreeMap<String, [u32; 2]> = std::collections::BTreeMap::new(),
+        /// The screen of each desktop item that is not on the main one (id,
+        /// lowercase -> number). With that screen away it shows on the main
+        /// one, and goes back when the screen does.
+        icon_screens: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new(),
+        /// With several screens, new items and boxes go on to the next one
+        /// once they fill half of the main one. Off, only when it is full.
+        spread: bool = true,
+        /// What each screen but the main one has of its own, by its number (1
+        /// and on, left to right).
+        screens: std::collections::BTreeMap<String, ScreenLook> = std::collections::BTreeMap::new(),
         /// How icons are laid out: `free` (where the user puts them) or
         /// `categories` (grouped in a box per category, placed by the shell).
         arrange: String = "free".into(),
@@ -183,12 +376,29 @@ section!(
         /// while it runs, always comes first.
         #[serde(skip_serializing_if = "String::is_empty")]
         live_wallpaper: String = String::new(),
+        /// The musical wallpaper: the word being sung over a gradient, in
+        /// place of any other wallpaper but Wallpaper Engine's.
+        music_wallpaper: bool = false,
+        /// Its colours: `song` (the cover's), `theme`, or the user's `own`.
+        music_color: String = "song".into(),
+        /// The user's own, at the left and at the right (`#rrggbb`).
+        music_left: String = String::new(),
+        music_right: String = String::new(),
         /// Arrangements the user saved as themes.
         themes: Vec<DesktopTheme> = Vec::new(),
         /// The widgets of each arrangement of screens (keyed by their sizes,
         /// main screen first: `1536x864+1920x1080`), so the laptop alone
         /// and the laptop with a monitor each keep their own desk.
         layouts: std::collections::BTreeMap<String, Vec<Widget>> = std::collections::BTreeMap::new(),
+        /// Widgets may be dropped on or against each other; off, one let go
+        /// on another moves to the nearest free place.
+        overlap: bool = false,
+        /// The depth editor's tools show only their icons.
+        tools_compact: bool = false,
+        /// Where they are (top-left corner, as a fraction of the screen);
+        /// below 0, at the left.
+        tools_x: f32 = -1.0,
+        tools_y: f32 = -1.0,
         /// The arrangement `widgets` belongs to.
         layout_key: String = String::new(),
         widgets: Vec<Widget> = vec![
@@ -198,7 +408,95 @@ section!(
     }
 );
 
+/// Where the musical wallpaper's colours come from, and the user's own two.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MusicLook<'a> {
+    pub color: &'a str,
+    pub left: &'a str,
+    pub right: &'a str,
+}
+
 impl Desktop {
+    /// Whether screen `number` is to show the musical wallpaper; `own`: its
+    /// own wallpaper shows.
+    #[must_use]
+    pub fn music_on(&self, number: u32, own: bool) -> bool {
+        let look = self.screens.get(&number.to_string());
+        match look.filter(|_| number > 0).map(|look| look.music.as_str()) {
+            Some("on") => true,
+            Some("off") => false,
+            _ => self.music_wallpaper && !own,
+        }
+    }
+
+    /// The colours of screen `number`'s musical wallpaper.
+    #[must_use]
+    pub fn music_look(&self, number: u32) -> MusicLook<'_> {
+        match self.screens.get(&number.to_string()) {
+            Some(look) if number > 0 && !look.music_color.is_empty() => MusicLook {
+                color: &look.music_color,
+                left: &look.music_left,
+                right: &look.music_right,
+            },
+            _ => MusicLook {
+                color: &self.music_color,
+                left: &self.music_left,
+                right: &self.music_right,
+            },
+        }
+    }
+
+    /// Sets the colours of screen `number`'s musical wallpaper.
+    pub fn set_music_look(&mut self, number: u32, color: &str, left: &str, right: &str) {
+        if number == 0 {
+            self.music_color = color.into();
+            self.music_left = left.into();
+            self.music_right = right.into();
+        } else {
+            let look = self.screens.entry(number.to_string()).or_default();
+            look.music_color = color.into();
+            look.music_left = left.into();
+            look.music_right = right.into();
+        }
+    }
+
+    /// Gives screen `number` as its own all it takes from the main one now
+    /// (`shared`: the wallpaper there is), so that either can change without
+    /// the other. Nothing it shows changes.
+    pub fn keep_screen(&mut self, number: u32, shared: &str) {
+        if number == 0 {
+            return;
+        }
+        let musical = self.music_on(number, !self.own_wallpaper(number).is_empty());
+        let colours = self.music_look(number);
+        let (color, left, right) = (
+            colours.color.to_string(),
+            colours.left.to_string(),
+            colours.right.to_string(),
+        );
+        if musical {
+            self.set_music_look(number, &color, &left, &right);
+        }
+        let look = self.screens.entry(number.to_string()).or_default();
+        look.music = if musical { "on" } else { "off" }.into();
+        if look.wallpaper.is_empty() {
+            look.wallpaper = shared.into();
+        }
+    }
+
+    /// The wallpaper screen `number` has of its own; empty for none. The
+    /// main one never does: it shows the wallpaper itself, which gives the
+    /// colours.
+    #[must_use]
+    pub fn own_wallpaper(&self, number: u32) -> &str {
+        if number == 0 {
+            return "";
+        }
+        self.screens
+            .get(&number.to_string())
+            .map_or("", |look| look.wallpaper.as_str())
+    }
+
     /// The desktop icon image size selected by the user, in logical pixels.
     #[must_use]
     pub fn icon_size_px(&self) -> u32 {

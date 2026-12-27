@@ -12,15 +12,20 @@
 
 mod defaults;
 mod migrate;
+pub mod quota;
 mod schema;
 mod store;
 
-pub use defaults::{WIDGET_FONTS, WIDGET_PARTS, WIDGET_STYLES, widget_min_size, widget_size};
+pub use defaults::{
+    WIDGET_FONTS, WIDGET_PARTS, WIDGET_STYLES, widget_min_size, widget_parts, widget_size,
+};
 pub use schema::{
-    Appearance, Bar, BarClock, BarFolder, BarPopouts, Border, CURRENT_VERSION, Config, Dashboard,
-    Desktop, DesktopTheme, Entry, FenceSetting, FontConfig, FontFamily, GalleryStyle, General,
-    Language, Launcher, Mode, Osd, Paths, Performance, Scale, SchemeSource, ScrollActions,
-    Services, Session, Side, ThemeConfig, Transparency, Widget, Workspaces, swap_apps_and_name,
+    Appearance, Bar, BarClock, BarFolder, BarMonitors, BarMonitorsMode, BarPopouts, Border,
+    CURRENT_VERSION, Config, DEFAULT_BAR_TITLE, Dashboard, Desktop, DesktopTheme, Entry,
+    FenceSetting, FontConfig, FontFamily, GalleryStyle, General, LYRICS_SOURCES, Language,
+    Launcher, Mode, MusicLook, Osd, Paths, Performance, Scale, SchemeSource, ScreenLook,
+    ScrollActions, Services, Session, Side, ThemeConfig, Transparency, Visual, Widget, Workspaces,
+    swap_apps_and_name,
 };
 pub use store::{
     ConfigError, data_dir, default_path, load, load_or_default, parse_hex, patch, save, update,
@@ -98,11 +103,10 @@ mod tests {
         assert_eq!(config.border.rounding, 25.0);
         assert!(config.bar.clock.show_date);
         assert!(config.bar.clock.show_icon);
+        assert_eq!(config.bar.scale, 1.0);
         assert_eq!(config.desktop.icon_size, "medium");
         assert_eq!(config.desktop.icon_size_px(), 46);
-        assert_eq!(config.bar.entries.len(), 11);
-        assert_eq!(config.dashboard.sections.len(), 5);
-        assert!(!config.dashboard.sections.iter().any(|id| id == "terminal"));
+        assert_eq!(config.bar.entries.len(), 12);
         Ok(())
     }
 
@@ -151,13 +155,16 @@ mod tests {
         )?;
         let mut config = config.sanitized();
         let ids: Vec<&str> = config.bar.entries.iter().map(|e| e.id.as_str()).collect();
-        assert_eq!(ids, ["logo", "music", "weather", "clock", "power"]);
+        assert_eq!(
+            ids,
+            ["logo", "music", "weather", "claudeQuota", "clock", "power"]
+        );
         assert!(config.bar.entries[1].enabled);
         assert!(!config.bar.entries[2].enabled);
         // Once there, it stays where the user put it.
         config.bar.entries.swap(2, 0);
         let config = config.sanitized();
-        assert_eq!(config.bar.entries.len(), 5);
+        assert_eq!(config.bar.entries.len(), 6);
         assert_eq!(config.bar.entries[0].id, "weather");
         Ok(())
     }
@@ -318,6 +325,116 @@ mod tests {
         let entries: Vec<_> = fs::read_dir(path.parent().unwrap_or(&dir))?.collect();
         assert_eq!(entries.len(), 1);
         let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn a_screen_changes_without_the_others() {
+        let mut desktop = Desktop {
+            music_wallpaper: true,
+            music_color: "theme".into(),
+            ..Desktop::default()
+        };
+        assert!(desktop.music_on(1, false));
+        assert!(!desktop.music_on(1, true));
+        desktop.keep_screen(1, "C:\\a.jpg");
+        desktop.music_wallpaper = false;
+        desktop.set_music_look(0, "own", "#000000", "#ffffff");
+        assert_eq!(desktop.own_wallpaper(1), "C:\\a.jpg");
+        assert!(desktop.music_on(1, true) && !desktop.music_on(0, false));
+        assert_eq!(desktop.music_look(1).color, "theme");
+        assert_eq!(desktop.music_look(0).color, "own");
+        desktop.keep_screen(0, "C:\\b.jpg");
+        assert!(!desktop.screens.contains_key("0"));
+    }
+
+    #[test]
+    fn every_clock_style_splits_and_none_has_a_date() {
+        for (_, styles) in WIDGET_STYLES.iter().filter(|(kind, _)| *kind == "clock") {
+            for style in *styles {
+                let clock = Widget {
+                    kind: "clock".into(),
+                    style: (*style).into(),
+                    split: true,
+                    piece: 2,
+                    ..Widget::default()
+                };
+                assert!(clock.split_time() && !clock.shows("date"), "{style}");
+                let saved = serde_json::to_string(&clock).unwrap_or_default();
+                assert!(!saved.contains("piece") && saved.contains("\"split\":true"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_date_moved_apart_from_its_clock_becomes_a_widget() -> Result<(), serde_json::Error> {
+        let mut config: Config = serde_json::from_str(
+            r#"{"desktop":{"widgets":[
+                {"kind":"clock","dateFree":true,"dateX":0.4,"dateY":0.6,"dateSize":40,"font":"Impact"},
+                {"kind":"clock","dateFree":true},
+                {"kind":"clock","dateFree":true,"dateX":0.4,"dateY":0.6,"parts":["seconds"]},
+                {"kind":"clock"}]}}"#,
+        )?;
+        config = config.sanitized();
+        let kinds = |c: &Config| -> Vec<String> {
+            c.desktop.widgets.iter().map(|w| w.kind.clone()).collect()
+        };
+        assert_eq!(kinds(&config), ["clock", "clock", "clock", "clock", "date"]);
+        let date = &config.desktop.widgets[4];
+        assert_eq!((date.x, date.y, date.font.as_str()), (0.4, 0.6, "Impact"));
+        let again: Config = serde_json::from_str(&serde_json::to_string(&config)?)?;
+        assert_eq!(kinds(&again.sanitized()).len(), 5);
+        Ok(())
+    }
+
+    #[test]
+    fn visual_choices_bar_monitors_title_mixer_and_confirm_round_trip()
+    -> Result<(), serde_json::Error> {
+        for (kind, styles) in WIDGET_STYLES {
+            for style in *styles {
+                for visual in Visual::of(kind, style) {
+                    let mut w = Widget {
+                        kind: (*kind).into(),
+                        style: (*style).into(),
+                        ..Widget::default()
+                    };
+                    for choice in visual.choices() {
+                        visual.choose(&mut w, choice);
+                        assert!(visual.chosen(&w, choice));
+                    }
+                }
+            }
+        }
+        let mut config = Config::default();
+        config.bar.monitors = BarMonitors {
+            mode: BarMonitorsMode::Selected,
+            selected: vec![" B ".into(), "".into(), "b".into(), "a".into()],
+        };
+        config.bar.default_title = "   ".into();
+        config.bar.scale = 9.0;
+        config.bar.custom_icon_size = 300;
+        config.bar.logo_rounding = 400;
+        config.osd.volume_icon_opens_mixer = true;
+        config.dashboard.lyrics_source = "nowhere".into();
+        config.appearance.neon_color = "red".into();
+        config.launcher.win_numbers = "invalid".into();
+        let config = config.sanitized();
+        assert_eq!(config.bar.monitors.selected, ["b", "a"]);
+        assert_eq!(config.bar.default_title, DEFAULT_BAR_TITLE);
+        assert_eq!(config.bar.scale, 1.5);
+        assert_eq!(config.bar.custom_icon_size, 100);
+        assert_eq!(config.bar.logo_rounding, 100);
+        assert!(
+            config
+                .bar
+                .status_icons
+                .iter()
+                .any(|e| e.id == "audio" && e.enabled)
+        );
+        assert_eq!(config.dashboard.lyrics_source, "auto");
+        assert_eq!(config.appearance.neon_color, "");
+        assert_eq!(config.launcher.win_numbers, "apps");
+        assert!(config.session.confirm_power);
         Ok(())
     }
 }

@@ -1,10 +1,22 @@
 use super::types::{GalleryStyle, Side};
 
+/// The values of `dashboard.lyrics_source`.
+pub const LYRICS_SOURCES: &[&str] = &[
+    "auto",
+    "lrclib",
+    "unison",
+    "betterLyrics",
+    "netease",
+    "kugou",
+    "qq",
+];
+
 section!(
     /// The drawer at the top: date, calendar, media, resources.
     Dashboard {
         enabled: bool = true,
-        /// Ordered dashboard tabs. `terminal` is available but hidden by default.
+        /// Deprecated since v1.3.0; retained temporarily until settings/shell cleanup completes.
+        #[serde(skip_serializing)]
         sections: Vec<String> = vec!["dashboard".into(), "media".into(), "performance".into(), "weather".into(), "workspaces".into()],
         show_on_hover: bool = true,
         drag_threshold: f32 = 50.0,
@@ -20,6 +32,10 @@ section!(
         /// (the word being sung stands out), `line` (whole lines slide in)
         /// or `fade` (lines fade into each other).
         lyrics_animation: String = "sweep".into(),
+        /// Where the lyrics are looked up: `auto` (every service at once) or
+        /// only one of them: `lrclib`, `unison`, `betterLyrics`, `netease`,
+        /// `kugou` or `qq`.
+        lyrics_source: String = "auto".into(),
         /// How the playing song looks: `front` (the cover fills the card,
         /// the title over it) or `classic` (a round cover in a progress arc).
         media_style: String = "front".into(),
@@ -45,6 +61,9 @@ section!(
         /// command's id (`wallpaper`, `neon`…) and its keys
         /// (`ctrl+shift+w`).
         shortcuts: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new(),
+        /// What Win+1 … Win+9 do: `apps` (that app of the bar) or
+        /// `desktops` (go to that desktop). Ctrl+Win+number does the other.
+        win_numbers: String = "apps".into(),
         enable_calculator: bool = true,
         /// Wallpaper gallery selection style.
         gallery_style: GalleryStyle = GalleryStyle::Cinematic,
@@ -66,6 +85,10 @@ section!(
         enable_microphone: bool = false,
         /// Each app's volume beside the main one, as Windows' mixer.
         enable_mixer: bool = true,
+        /// Clicking the bar's volume icon opens the volume mixer instead of
+        /// muting. While the mixer is enabled this also turns the audio
+        /// status icon on in the bar.
+        volume_icon_opens_mixer: bool = false,
         /// Where along the edge they come out, and so where resting the
         /// pointer opens them: `top`, `center` or `bottom`.
         position: String = "center".into(),
@@ -80,6 +103,9 @@ section!(
         drag_threshold: f32 = 30.0,
         /// `ctrl+alt+delete`-free shortcut for the session menu.
         hotkey: String = "ctrl+alt+end".into(),
+        /// Ask for confirmation in KromaShell's own UI before shutting down or
+        /// restarting (not for lock, sleep, hibernate or sign out).
+        confirm_power: bool = true,
     }
 );
 

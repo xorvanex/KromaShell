@@ -11,6 +11,6 @@ pub mod motion;
 pub mod search;
 
 pub use content::{calendar, lyrics};
-pub use geometry::{geom, sdf};
+pub use geometry::{crop, geom, sdf};
 pub use motion::{anim, spring};
 pub use search::{calc, fuzzy};

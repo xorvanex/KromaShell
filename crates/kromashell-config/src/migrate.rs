@@ -1,6 +1,6 @@
 use crate::{
     defaults::{WIDGET_STYLES, widget_min_size},
-    schema::{CURRENT_VERSION, Config, Entry},
+    schema::{CURRENT_VERSION, Config, DEFAULT_BAR_TITLE, Entry, LYRICS_SOURCES, Visual, Widget},
     store::parse_hex,
 };
 
@@ -12,6 +12,9 @@ pub(crate) fn sanitize(mut config: Config) -> Config {
     b.smoothing = b.smoothing.clamp(0.0, 80.0);
     let a = &mut config.appearance;
     a.anim_scale = a.anim_scale.clamp(0.0, 5.0);
+    if parse_hex(&a.neon_color).is_none() {
+        a.neon_color.clear();
+    }
     a.neon_speed = a.neon_speed.clamp(0.25, 4.0);
     a.neon_width = a.neon_width.clamp(0.25, 4.0);
     a.neon_height = a.neon_height.clamp(0.25, 4.0);
@@ -28,22 +31,38 @@ pub(crate) fn sanitize(mut config: Config) -> Config {
     a.transparency.base = a.transparency.base.clamp(0.0, 1.0);
     a.transparency.layers = a.transparency.layers.clamp(0.0, 1.0);
     config.bar.workspaces.shown = config.bar.workspaces.shown.clamp(1, 20);
+    config.bar.custom_icon_size = config.bar.custom_icon_size.clamp(20, 100);
+    config.bar.logo_rounding = config.bar.logo_rounding.min(100);
+    let title = config.bar.default_title.trim().to_string();
+    config.bar.default_title = if title.is_empty() {
+        DEFAULT_BAR_TITLE.to_string()
+    } else {
+        title
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    config.bar.monitors.selected = std::mem::take(&mut config.bar.monitors.selected)
+        .into_iter()
+        .map(|id| id.trim().to_string())
+        .filter(|id| !id.is_empty() && seen.insert(id.clone()))
+        .collect();
     // Lists saved before an item existed lack it: it joins, switched off,
     // before the clock (or last), so Settings offers it.
-    if !config.bar.entries.iter().any(|e| e.id == "weather") {
-        let at = config
-            .bar
-            .entries
-            .iter()
-            .position(|e| e.id == "clock")
-            .unwrap_or(config.bar.entries.len());
-        config.bar.entries.insert(
-            at,
-            Entry {
-                id: "weather".to_string(),
-                enabled: false,
-            },
-        );
+    for id in ["weather", "claudeQuota"] {
+        if !config.bar.entries.iter().any(|e| e.id == id) {
+            let at = config
+                .bar
+                .entries
+                .iter()
+                .position(|e| e.id == "clock")
+                .unwrap_or(config.bar.entries.len());
+            config.bar.entries.insert(
+                at,
+                Entry {
+                    id: id.to_string(),
+                    enabled: false,
+                },
+            );
+        }
     }
     // The bar's music item, new: before the tray (or the weather, or
     // the clock), on, since it only shows while something plays.
@@ -82,6 +101,9 @@ pub(crate) fn sanitize(mut config: Config) -> Config {
     if config.launcher.action_prefix.trim().is_empty() {
         config.launcher.action_prefix = ">".into();
     }
+    if config.launcher.win_numbers != "desktops" {
+        config.launcher.win_numbers = "apps".into();
+    }
     // Settings clears a shortcut by leaving it empty.
     config.launcher.shortcuts = std::mem::take(&mut config.launcher.shortcuts)
         .into_iter()
@@ -105,16 +127,63 @@ pub(crate) fn sanitize(mut config: Config) -> Config {
             }),
         }
     }
+    let desktop = &mut config.desktop;
+    for list in std::iter::once(&mut desktop.widgets)
+        .chain(desktop.layouts.values_mut())
+        .chain(desktop.themes.iter_mut().map(|t| &mut t.widgets))
+    {
+        let dates: Vec<Widget> = list.iter_mut().filter_map(Widget::take_date).collect();
+        list.extend(dates);
+    }
+    if config.osd.volume_icon_opens_mixer && config.osd.enable_mixer {
+        match config.bar.status_icons.iter_mut().find(|e| e.id == "audio") {
+            Some(entry) => entry.enabled = true,
+            None => {
+                let at = config
+                    .bar
+                    .status_icons
+                    .iter()
+                    .position(|e| e.id == "lockStatus")
+                    .map_or(0, |i| i + 1);
+                config.bar.status_icons.insert(
+                    at,
+                    Entry {
+                        id: "audio".to_string(),
+                        enabled: true,
+                    },
+                );
+            }
+        }
+        match config
+            .bar
+            .entries
+            .iter_mut()
+            .find(|e| e.id == "statusIcons")
+        {
+            Some(entry) => entry.enabled = true,
+            None => {
+                let at = ["clock", "power"]
+                    .iter()
+                    .find_map(|id| config.bar.entries.iter().position(|e| e.id == *id))
+                    .unwrap_or(config.bar.entries.len());
+                config.bar.entries.insert(
+                    at,
+                    Entry {
+                        id: "statusIcons".to_string(),
+                        enabled: true,
+                    },
+                );
+            }
+        }
+    }
     // 0.1.96 had depth as a style of its own, always without a card and
     // white unless given a colour.
-    let desktop = &mut config.desktop;
     for w in desktop
         .widgets
         .iter_mut()
         .chain(desktop.layouts.values_mut().flatten())
         .chain(desktop.themes.iter_mut().flat_map(|t| &mut t.widgets))
     {
-        w.date_size = w.date_size.clamp(10.0, 160.0);
         if w.kind == "clock" && w.style == "depth" {
             w.style = "huge".into();
             w.depth = true;
@@ -123,13 +192,20 @@ pub(crate) fn sanitize(mut config: Config) -> Config {
                 w.color = "#ffffff".into();
             }
         }
+        if w.kind == "claude" && w.style == "limits" {
+            w.style = "summary".into();
+        }
     }
     config.dashboard.scale = config.dashboard.scale.clamp(0.7, 1.5);
+    config.bar.scale = config.bar.scale.clamp(0.7, 1.5);
     if !matches!(
         config.dashboard.lyrics_animation.as_str(),
         "beautiful" | "sweep" | "word" | "line" | "fade"
     ) {
         config.dashboard.lyrics_animation = "sweep".into();
+    }
+    if !LYRICS_SOURCES.contains(&config.dashboard.lyrics_source.as_str()) {
+        config.dashboard.lyrics_source = "auto".into();
     }
     if !matches!(config.osd.position.as_str(), "top" | "center" | "bottom") {
         config.osd.position = "center".into();
@@ -161,13 +237,30 @@ pub(crate) fn sanitize(mut config: Config) -> Config {
         if !styles.contains(&w.style.as_str()) {
             w.style = styles.first().copied().unwrap_or_default().into();
         }
-        if !matches!(w.color.as_str(), "primary" | "secondary" | "tertiary")
-            && parse_hex(&w.color).is_none()
-        {
-            w.color = "primary".into();
+        for (color, own) in [(&mut w.color, "primary"), (&mut w.color2, "tertiary")] {
+            if !matches!(color.as_str(), "primary" | "secondary" | "tertiary")
+                && parse_hex(color).is_none()
+            {
+                *color = own.into();
+            }
         }
         if !matches!(w.background.as_str(), "glass" | "liquid" | "solid" | "none") {
             w.background = "glass".into();
+        }
+        w.bars = w.bars.min(256);
+        if !Visual::Flow.choices().contains(&w.flow.as_str()) {
+            w.flow.clear();
+        }
+        for (value, choices, own) in [
+            (&mut w.grow, Visual::Grow.choices(), "bottom"),
+            (&mut w.sense, Visual::Sense.choices(), "normal"),
+            (&mut w.tone, Visual::Tone.choices(), "even"),
+            (&mut w.look, Visual::Look.choices(), "color"),
+            (&mut w.blend, Visual::Blend.choices(), "none"),
+        ] {
+            if !choices.contains(&value.as_str()) {
+                *value = own.into();
+            }
         }
         let (min_w, min_h) = widget_min_size(&w.kind, &w.style);
         w.width = w.width.clamp(min_w, 2000.0);

@@ -22,9 +22,12 @@ mod shell;
 mod types;
 
 pub use appearance::{Appearance, Performance, ThemeConfig};
-pub use bar::{Bar, BarClock, BarFolder, BarPopouts, Border, General, ScrollActions, Workspaces};
-pub use desktop::{Desktop, DesktopTheme, FenceSetting, Widget};
-pub use shell::{Dashboard, Launcher, Osd, Paths, Services, Session};
+pub use bar::{
+    Bar, BarClock, BarFolder, BarMonitors, BarMonitorsMode, BarPopouts, Border, DEFAULT_BAR_TITLE,
+    General, ScrollActions, Workspaces,
+};
+pub use desktop::{Desktop, DesktopTheme, FenceSetting, MusicLook, ScreenLook, Visual, Widget};
+pub use shell::{Dashboard, LYRICS_SOURCES, Launcher, Osd, Paths, Services, Session};
 pub use types::{
     Entry, FontConfig, FontFamily, GalleryStyle, Language, Mode, Scale, SchemeSource, Side,
     Transparency, swap_apps_and_name,
