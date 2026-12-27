@@ -1,11 +1,12 @@
 //! Synced lyrics for the playing song, looked up off the main thread on
-//! three services at once: lrclib.net, Unison (Better Lyrics' community
-//! lyrics, unison.betterlyrics.org) and the Better Lyrics API
-//! (api.betterlyrics.org, by boidushya). Lyrics timed word by word win over
-//! those timed by lines. Only the title, the artist, the album and the
-//! length are sent, and only while the user has the lyrics island on.
-//! Results (found or not) are kept for the session, so a song is looked up
-//! once.
+//! several services at once: lrclib.net, Unison (Better Lyrics' community
+//! lyrics, unison.betterlyrics.org), the Better Lyrics API
+//! (api.betterlyrics.org, by boidushya), NetEase Cloud Music, Kugou and QQ
+//! Music; or only the one chosen in `dashboard.lyricsSource`. Lyrics timed
+//! word by word win over those timed by lines. Only the title, the artist,
+//! the album and the length are sent, and only while the user has the lyrics
+//! island on. Results (found or not) are kept for the session, so a song is
+//! looked up once.
 
 use std::{
     collections::HashMap,
@@ -26,6 +27,13 @@ use windows::Win32::{
 const LRCLIB: &str = "lrclib.net";
 const UNISON: &str = "unison.betterlyrics.org";
 const BETTER_LYRICS: &str = "api.betterlyrics.org";
+const NETEASE: &str = "music.163.com";
+const KUGOU: &str = "lyrics.kugou.com";
+const QQ: &str = "c.y.qq.com";
+/// QQ Music answers only requests that come from its own site.
+const QQ_HEADERS: &str = "Referer: https://y.qq.com/\r\n";
+/// Versions of the song a search service offers to choose from; each is a request.
+const SEARCH_TRIES: usize = 3;
 /// Unison versions fetched to choose from; each is a request.
 const UNISON_TRIES: usize = 3;
 /// How long the other services may still take once one has the lyrics.
@@ -57,8 +65,8 @@ pub struct Version {
 
 /// A finished lookup: what each service has for the song (nothing when it
 /// has no synced lyrics), or `Err` when a service could not be reached,
-/// which is tried again later.
-pub type Found = (Song, Result<Vec<Version>, ()>);
+/// which is tried again later. The middle value is the service filter, if any.
+pub type Found = (Song, Option<usize>, Result<Vec<Version>, ()>);
 
 /// A song to look up.
 struct Request {
@@ -66,6 +74,8 @@ struct Request {
     length: Option<Duration>,
     /// Wait for every service, however slow: one of them was asked for.
     patient: bool,
+    /// Ask only this service.
+    only: Option<usize>,
 }
 
 /// A song already looked up.
@@ -85,6 +95,7 @@ pub struct Fetcher {
     failed: Option<(Song, u32, Instant)>,
     chosen: Chosen,
     choices_path: std::path::PathBuf,
+    only: Option<usize>,
 }
 
 fn retry_after(failures: u32) -> Duration {
@@ -112,7 +123,18 @@ impl Fetcher {
             failed: None,
             chosen: Chosen::load(&choices_path),
             choices_path,
+            only: None,
         })
+    }
+
+    /// Asks only that service from now on (`None`: all of them).
+    pub fn use_source(&mut self, only: Option<usize>) {
+        if self.only != only {
+            self.only = only;
+            self.cache.clear();
+            self.pending = None;
+            self.failed = None;
+        }
     }
 
     /// The lyrics for `song` if they are known; otherwise starts a lookup
@@ -144,6 +166,7 @@ impl Fetcher {
             song: song.clone(),
             length,
             patient,
+            only: self.only,
         };
         if self.pending.as_ref() != Some(song) && self.requests.try_send(request).is_ok() {
             self.pending = Some(song.clone());
@@ -179,7 +202,10 @@ impl Fetcher {
             .lock()
             .map(|mut results| std::mem::take(&mut *results))
             .unwrap_or_default();
-        for (song, outcome) in finished {
+        for (song, only, outcome) in finished {
+            if only != self.only {
+                continue;
+            }
             if self.pending.as_ref() == Some(&song) {
                 self.pending = None;
             }
@@ -264,13 +290,13 @@ impl Chosen {
             .0
             .iter()
             .find(|(title, artist, _)| *title == song.title && *artist == song.artist)?;
-        SOURCES.iter().position(|(name, _)| name == service)
+        SOURCES.iter().position(|(name, ..)| name == service)
     }
 
     fn set(&mut self, song: &Song, source: Option<usize>) {
         self.0
             .retain(|(title, artist, _)| *title != song.title || *artist != song.artist);
-        if let Some((name, _)) = source.and_then(|source| SOURCES.get(source)) {
+        if let Some((name, ..)) = source.and_then(|source| SOURCES.get(source)) {
             let name = (*name).to_string();
             self.0.push((song.title.clone(), song.artist.clone(), name));
         }
@@ -281,9 +307,9 @@ impl Chosen {
 
 fn run(inbox: &Receiver<Request>, results: &Mutex<Vec<Found>>, window: isize, message: u32) {
     while let Ok(request) = inbox.recv() {
-        let outcome = lookup(&request.song, request.length, request.patient);
+        let outcome = lookup(&request.song, request.length, request.patient, request.only);
         if let Ok(mut queue) = results.lock() {
-            queue.push((request.song, outcome));
+            queue.push((request.song, request.only, outcome));
         }
         // SAFETY: Posts a notification by value to the shell's own window.
         unsafe {
@@ -294,17 +320,28 @@ fn run(inbox: &Receiver<Request>, results: &Mutex<Vec<Found>>, window: isize, me
 
 pub type Source = fn(&Song, Option<Duration>) -> Result<Option<Vec<Line>>, ()>;
 
-/// Where lyrics come from, the most trusted first.
-pub const SOURCES: [(&str, Source); 3] = [
-    ("LRCLIB", lrclib),
-    ("Unison", unison),
-    ("Better Lyrics", better_lyrics),
+/// Where lyrics come from, the most trusted first: display name, config key, lookup.
+pub const SOURCES: [(&str, &str, Source); 6] = [
+    ("LRCLIB", "lrclib", lrclib),
+    ("Unison", "unison", unison),
+    ("Better Lyrics", "betterLyrics", better_lyrics),
+    ("NetEase", "netease", netease),
+    ("Kugou", "kugou", kugou),
+    ("QQ Music", "qq", qq_music),
 ];
 
-/// Looks the song up under each name it may have until one has lyrics. The
-/// lookup fails (tried again later) only when a service could not be
-/// reached and none found the lyrics.
-fn lookup(song: &Song, length: Option<Duration>, patient: bool) -> Result<Vec<Version>, ()> {
+/// The service a setting's key names; `None` for `auto` or unknown.
+#[must_use]
+pub fn source_of(key: &str) -> Option<usize> {
+    SOURCES.iter().position(|(_, k, _)| *k == key)
+}
+
+fn lookup(
+    song: &Song,
+    length: Option<Duration>,
+    patient: bool,
+    only: Option<usize>,
+) -> Result<Vec<Version>, ()> {
     let mut failed = false;
     let has_album = !song.album.trim().is_empty();
     for (title, artist) in lyrics::names(&song.title, &song.artist, has_album) {
@@ -313,7 +350,7 @@ fn lookup(song: &Song, length: Option<Duration>, patient: bool) -> Result<Vec<Ve
             artist,
             ..song.clone()
         };
-        match ask_all(&named, length, patient) {
+        match ask_all(&named, length, patient, only) {
             Ok(versions) if versions.is_empty() => {}
             Ok(versions) => return Ok(versions),
             Err(()) => failed = true,
@@ -322,12 +359,17 @@ fn lookup(song: &Song, length: Option<Duration>, patient: bool) -> Result<Vec<Ve
     if failed { Err(()) } else { Ok(Vec::new()) }
 }
 
-/// Asks every service at once, and once one answers with lyrics gives the
-/// others a moment more (all they need, if `patient`): theirs may have word
-/// times.
-fn ask_all(song: &Song, length: Option<Duration>, patient: bool) -> Result<Vec<Version>, ()> {
+fn ask_all(
+    song: &Song,
+    length: Option<Duration>,
+    patient: bool,
+    only: Option<usize>,
+) -> Result<Vec<Version>, ()> {
     let (answers, inbox) = mpsc::channel();
-    for (i, (_, source)) in SOURCES.into_iter().enumerate() {
+    for (i, (_, _, source)) in SOURCES.into_iter().enumerate() {
+        if only.is_some_and(|only| only != i) {
+            continue;
+        }
         let (answers, song) = (answers.clone(), song.clone());
         // Not waited for: one that is too late finds nobody listening. If it
         // can't start, its sender goes with it and nobody waits for it.
@@ -577,16 +619,305 @@ fn better_lyrics(song: &Song, length: Option<Duration>) -> Result<Option<Vec<Lin
         .filter(|lines| !lines.is_empty()))
 }
 
+fn matching<'a>(
+    songs: impl Iterator<Item = (String, &'a str, String, Option<f64>, String)>,
+    title: &str,
+    artist: &str,
+) -> Vec<(String, Option<f64>, String)> {
+    let (title, artist) = (title.to_lowercase(), artist.to_lowercase());
+    songs
+        .filter(|(_, name, singers, ..)| {
+            lyrics::clean_title(name, singers).to_lowercase() == title
+                && (artist.is_empty() || singers.to_lowercase().contains(&artist))
+        })
+        .take(SEARCH_TRIES)
+        .map(|(id, _, _, duration, album)| (id, duration, album))
+        .collect()
+}
+
+fn pick_lyrics(
+    song: &Song,
+    length: Option<Duration>,
+    found: Vec<(String, Option<f64>, String)>,
+    mut fetch: impl FnMut(&str) -> Result<Option<String>, ()>,
+) -> Result<Option<Vec<Line>>, ()> {
+    let mut versions = Vec::new();
+    let mut candidates = Vec::new();
+    for (id, duration, album) in found {
+        let Some(lrc) = fetch(&id)? else {
+            continue;
+        };
+        let lines = tidy(lyrics::parse(&lrc), song);
+        let Some(first) = lines.first() else {
+            continue;
+        };
+        candidates.push(lyrics::Candidate {
+            duration,
+            album,
+            first: first.at,
+        });
+        versions.push(lines);
+    }
+    Ok(
+        lyrics::pick(&candidates, length.map(|l| l.as_secs_f64()), &song.album)
+            .map(|chosen| versions.swap_remove(chosen)),
+    )
+}
+
+fn tidy(lines: Vec<Line>, song: &Song) -> Vec<Line> {
+    let heading = (
+        lyrics::clean_title(&song.title, &song.artist).to_lowercase(),
+        lyrics::main_artist(&song.artist).to_lowercase(),
+    );
+    let lines: Vec<Line> = lines
+        .into_iter()
+        .filter(|line| !(line.at < Duration::from_secs(40) && is_credit(&line.text, &heading)))
+        .collect();
+    if lines.iter().all(|line| line.text.trim().is_empty()) {
+        return Vec::new();
+    }
+    lines
+}
+
+fn is_credit(text: &str, (title, artist): &(String, String)) -> bool {
+    let text = text.trim();
+    if let Some((left, right)) = text.to_lowercase().split_once(" - ")
+        && !title.is_empty()
+        && left.contains(title.as_str())
+        && right.contains(artist.as_str())
+    {
+        return true;
+    }
+    let Some((role, _)) = text.split_once([':', '：']) else {
+        return false;
+    };
+    let role = role.trim().to_lowercase();
+    let chinese = role.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
+    role.chars().count() <= 24
+        && (chinese
+            || role.ends_with(" by")
+            || matches!(
+                role.as_str(),
+                "lyrics" | "lyricist" | "music" | "composer" | "producer" | "arranger" | "writer"
+            ))
+}
+
+fn names(list: Option<&serde_json::Value>) -> String {
+    list.and_then(serde_json::Value::as_array)
+        .map(|list| {
+            list.iter()
+                .map(|a| field(a, "name"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .unwrap_or_default()
+}
+
+fn netease(song: &Song, length: Option<Duration>) -> Result<Option<Vec<Line>>, ()> {
+    let title = lyrics::clean_title(&song.title, &song.artist);
+    let artist = lyrics::main_artist(&song.artist);
+    if title.is_empty() {
+        return Ok(None);
+    }
+    let path = format!(
+        "/api/search/get?type=1&limit=10&s={}",
+        encode(format!("{title} {artist}").trim())
+    );
+    let Some(body) = get(NETEASE, &path)? else {
+        return Ok(None);
+    };
+    let Ok(found) = serde_json::from_slice::<serde_json::Value>(&body) else {
+        return Ok(None);
+    };
+    let songs = found
+        .pointer("/result/songs")
+        .and_then(serde_json::Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let found = matching(
+        songs.iter().map(|entry| {
+            (
+                entry.get("id").map(ToString::to_string).unwrap_or_default(),
+                field(entry, "name"),
+                names(entry.get("artists")),
+                entry
+                    .get("duration")
+                    .and_then(serde_json::Value::as_f64)
+                    .map(|ms| ms / 1000.0),
+                entry
+                    .pointer("/album/name")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+            )
+        }),
+        &title,
+        &artist,
+    );
+    pick_lyrics(song, length, found, |id| {
+        let path = format!("/api/song/lyric?id={id}&lv=1&kv=1&tv=-1");
+        let Some(body) = get(NETEASE, &path)? else {
+            return Ok(None);
+        };
+        Ok(serde_json::from_slice::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|value| {
+                value
+                    .pointer("/lrc/lyric")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string)
+            })
+            .filter(|lrc| !lrc.trim().is_empty()))
+    })
+}
+
+fn kugou(song: &Song, length: Option<Duration>) -> Result<Option<Vec<Line>>, ()> {
+    let title = lyrics::clean_title(&song.title, &song.artist);
+    let artist = lyrics::main_artist(&song.artist);
+    if title.is_empty() {
+        return Ok(None);
+    }
+    let keyword = if artist.is_empty() {
+        title.clone()
+    } else {
+        format!("{artist} - {title}")
+    };
+    let mut path = format!(
+        "/search?ver=1&man=yes&client=pc&keyword={}",
+        encode(&keyword)
+    );
+    if let Some(length) = length.filter(|l| !l.is_zero()) {
+        path.push_str(&format!("&duration={}", length.as_millis()));
+    }
+    let Some(body) = get(KUGOU, &path)? else {
+        return Ok(None);
+    };
+    let Ok(found) = serde_json::from_slice::<serde_json::Value>(&body) else {
+        return Ok(None);
+    };
+    let entries = found
+        .get("candidates")
+        .and_then(serde_json::Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let found = matching(
+        entries.iter().map(|entry| {
+            (
+                format!(
+                    "{}&accesskey={}",
+                    encode(field(entry, "id")),
+                    encode(field(entry, "accesskey"))
+                ),
+                field(entry, "song"),
+                field(entry, "singer").to_string(),
+                entry
+                    .get("duration")
+                    .and_then(serde_json::Value::as_f64)
+                    .map(|ms| ms / 1000.0),
+                String::new(),
+            )
+        }),
+        &title,
+        &artist,
+    );
+    pick_lyrics(song, length, found, |id| {
+        let path = format!("/download?ver=1&client=pc&fmt=lrc&charset=utf8&id={id}");
+        let Some(body) = get(KUGOU, &path)? else {
+            return Ok(None);
+        };
+        Ok(serde_json::from_slice::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|value| base64(field(&value, "content")))
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .filter(|lrc| !lrc.trim().is_empty()))
+    })
+}
+
+fn qq_music(song: &Song, length: Option<Duration>) -> Result<Option<Vec<Line>>, ()> {
+    let title = lyrics::clean_title(&song.title, &song.artist);
+    let artist = lyrics::main_artist(&song.artist);
+    if title.is_empty() {
+        return Ok(None);
+    }
+    let path = format!(
+        "/soso/fcgi-bin/client_search_cp?format=json&n=10&p=1&w={}",
+        encode(format!("{title} {artist}").trim())
+    );
+    let Some(body) = get_with_headers(QQ, &path, QQ_HEADERS)? else {
+        return Ok(None);
+    };
+    let Ok(found) = serde_json::from_slice::<serde_json::Value>(&body) else {
+        return Ok(None);
+    };
+    let songs = found
+        .pointer("/data/song/list")
+        .and_then(serde_json::Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let found = matching(
+        songs.iter().map(|entry| {
+            (
+                field(entry, "songmid").to_string(),
+                field(entry, "songname"),
+                names(entry.get("singer")),
+                entry.get("interval").and_then(serde_json::Value::as_f64),
+                field(entry, "albumname").to_string(),
+            )
+        }),
+        &title,
+        &artist,
+    );
+    pick_lyrics(song, length, found, |mid| {
+        let path = format!(
+            "/lyric/fcgi-bin/fcg_query_lyric_new.fcg?format=json&nobase64=1&songmid={}",
+            encode(mid)
+        );
+        let Some(body) = get_with_headers(QQ, &path, QQ_HEADERS)? else {
+            return Ok(None);
+        };
+        Ok(serde_json::from_slice::<serde_json::Value>(&body)
+            .ok()
+            .map(|value| field(&value, "lyric").to_string())
+            .filter(|lrc| !lrc.trim().is_empty()))
+    })
+}
+
+fn base64(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let (mut bits, mut count) = (0u32, 0u32);
+    for byte in text.bytes() {
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' | b'\r' | b'\n' => continue,
+            _ => return None,
+        };
+        bits = (bits << 6) | u32::from(value);
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            out.push((bits >> count) as u8);
+            bits &= (1 << count) - 1;
+        }
+    }
+    Some(out)
+}
+
 /// Percent-encodes a query value.
 fn encode(value: &str) -> String {
     crate::integrations::http::percent_encode(value)
 }
 
-/// An HTTPS GET of `path` on `host`: the body of a 200 response,
-/// `Ok(None)` for any other answer (nothing there), `Err` when the service
-/// could not be reached or did not answer in time.
+/// An HTTPS GET of `path` on `host`.
 pub(crate) fn get(host: &str, path: &str) -> Result<Option<Vec<u8>>, ()> {
-    match crate::integrations::http::get_status(host, path, MAX_BYTES, 8000) {
+    get_with_headers(host, path, "")
+}
+
+fn get_with_headers(host: &str, path: &str, headers: &str) -> Result<Option<Vec<u8>>, ()> {
+    match crate::integrations::http::get_status_with_headers(host, path, MAX_BYTES, 8000, headers) {
         Some((200, body)) => Ok(Some(body)),
         Some(_) => Ok(None),
         None => Err(()),
@@ -596,6 +927,45 @@ pub(crate) fn get(host: &str, path: &str) -> Result<Option<Vec<u8>>, ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_lookup_is_not_tried_again_at_once() {
+        let (requests, inbox) = mpsc::sync_channel(1);
+        let mut fetcher = Fetcher {
+            requests,
+            results: Arc::default(),
+            cache: HashMap::new(),
+            pending: None,
+            failed: None,
+            chosen: Chosen::default(),
+            choices_path: std::env::temp_dir().join("kromashell-lyrics-test.json"),
+            only: None,
+        };
+        let song = song("Lullaby", "Someone", "", 200);
+        let asked = |inbox: &Receiver<Request>| inbox.try_recv().is_ok();
+        assert!(fetcher.get(&song, None).is_none());
+        assert!(asked(&inbox));
+        if let Ok(mut results) = fetcher.results.lock() {
+            results.push((song.clone(), None, Err(())));
+        }
+        fetcher.collect();
+        for _ in 0..200 {
+            assert!(fetcher.get(&song, None).is_none());
+        }
+        assert!(!asked(&inbox));
+        fetcher.again(&song, None);
+        assert!(asked(&inbox));
+        fetcher.pending = None;
+        if let Some((_, _, until)) = &mut fetcher.failed {
+            *until = Instant::now();
+        }
+        assert!(fetcher.get(&song, None).is_none());
+        assert!(asked(&inbox));
+        assert_eq!(
+            [1, 2, 3, 4, 5, 90].map(|n| retry_after(n).as_secs()),
+            [5, 10, 20, 40, 60, 60]
+        );
+    }
 
     fn song(title: &str, artist: &str, album: &str, seconds: u64) -> Song {
         Song {
@@ -632,7 +1002,7 @@ mod tests {
 
     /// The lines of the version a lookup prefers.
     fn looked_up(song: &Song, length: Option<Duration>) -> Result<Option<Vec<Line>>, ()> {
-        let versions = lookup(song, length, false)?;
+        let versions = lookup(song, length, false, None)?;
         Ok(versions.get(best(&versions)).map(|v| v.lines.to_vec()))
     }
 
@@ -646,17 +1016,16 @@ mod tests {
             song("Good Things Go", "Linkin Park", "From Zero", 207),
             song("Kings & Queens", "Ava Max", "Heaven & Hell", 162),
         ];
-        let mut unison_found = 0;
-        let mut better_found = 0;
+        let mut found = [0; SOURCES.len()];
         for case in &cases {
             let length = Some(Duration::from_secs(case.seconds));
             println!("== {} - {}", case.artist, case.title);
-            show("lrclib", lrclib(case, length));
-            unison_found += show("unison", unison(case, length)).min(1);
-            better_found += show("better lyrics", better_lyrics(case, length)).min(1);
+            for (i, (name, _, source)) in SOURCES.into_iter().enumerate() {
+                found[i] += show(name, source(case, length)).min(1);
+            }
             assert!(show("lookup", looked_up(case, length)) > 0);
         }
-        assert!(unison_found > 0 && better_found > 0);
+        assert!(found.iter().all(|&n| n > 0), "{found:?}");
     }
 
     /// Songs from `KROMASHELL_LYRICS_SONGS` ("title|artist|seconds;…"),
@@ -675,7 +1044,7 @@ mod tests {
             println!("== {artist} - {title}");
             for (title, artist) in lyrics::names(title, artist, false) {
                 let case = song(&title, &artist, "", case.seconds);
-                for (name, source) in SOURCES {
+                for (name, _, source) in SOURCES {
                     show(name, source(&case, length));
                 }
             }
@@ -744,6 +1113,57 @@ mod tests {
         }
         assert_eq!(chosen.0.len(), CHOICES);
         assert_eq!(chosen.get(&b), None);
+    }
+
+    #[test]
+    fn a_new_source_setting_forgets_what_the_other_found() {
+        let (requests, inbox) = mpsc::sync_channel(1);
+        let mut fetcher = Fetcher {
+            requests,
+            results: Arc::default(),
+            cache: HashMap::new(),
+            pending: None,
+            failed: None,
+            chosen: Chosen::default(),
+            choices_path: std::env::temp_dir().join("kromashell-lyrics-source-test.json"),
+            only: None,
+        };
+        let song = song("Lullaby", "Someone", "", 200);
+        let lines = Arc::new(lyrics::parse("[00:01.00]la"));
+        let found = vec![Version { source: 3, lines }];
+        assert!(fetcher.get(&song, None).is_none());
+        assert_eq!(inbox.try_recv().map(|r| r.only).ok(), Some(None));
+        fetcher.use_source(source_of("netease"));
+        if let Ok(mut results) = fetcher.results.lock() {
+            results.push((song.clone(), None, Ok(found.clone())));
+        }
+        fetcher.collect();
+        assert!(fetcher.get(&song, None).is_none());
+        assert_eq!(inbox.try_recv().map(|r| r.only).ok(), Some(Some(3)));
+        if let Ok(mut results) = fetcher.results.lock() {
+            results.push((song.clone(), Some(3), Ok(found)));
+        }
+        fetcher.collect();
+        assert!(fetcher.get(&song, None).is_some_and(|l| l.is_some()));
+        assert_eq!((source_of("auto"), source_of("qq")), (None, Some(5)));
+    }
+
+    #[test]
+    fn takes_out_the_credits_and_reads_base64() {
+        let song = song("Blinding Lights", "The Weeknd", "", 200);
+        let lines = tidy(
+            lyrics::parse(
+                "[00:00.00]Blinding Lights (Explicit) - The Weeknd (盆栽)\n[00:01.00] 作词 : Max Martin\n\
+                 [00:04.69]Lyrics by：Abel\n[00:09.00]Composed by: Max\n\
+                 [00:20.00]Yeah: I've been tryna call",
+            ),
+            &song,
+        );
+        let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(texts, ["Yeah: I've been tryna call"]);
+        assert!(tidy(lyrics::parse("[00:01.00]作曲 : X"), &song).is_empty());
+        assert_eq!(base64("aGk/IOW9sQ==").as_deref(), Some("hi? 影".as_bytes()));
+        assert_eq!(base64("a!b"), None);
     }
 
     #[test]

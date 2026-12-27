@@ -12,19 +12,23 @@ use std::{
 
 use windows::{
     Win32::{
-        Foundation::HWND,
         System::{
-            Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree, IServiceProvider},
+            Com::{
+                CLSCTX_ALL, CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile,
+                IServiceProvider,
+            },
+            Ole::IDropTarget,
             Variant::VARIANT,
         },
         UI::{
             Shell::{
-                FO_DELETE, FO_MOVE, FOF_ALLOWUNDO, FOLDERID_Desktop, FOLDERID_PublicDesktop,
-                IFolderView2, IShellBrowser, IShellItem, IShellWindows, KF_FLAG_DEFAULT,
+                BHID_SFUIObject, FO_DELETE, FO_MOVE, FO_RENAME, FOF_ALLOWUNDO, FOF_NOCONFIRMATION,
+                FOF_WANTNUKEWARNING, FOLDERID_Desktop, FOLDERID_PublicDesktop, IFolderView2,
+                IShellBrowser, IShellItem, IShellLinkW, IShellWindows, KF_FLAG_DEFAULT,
                 SHCreateItemFromParsingName, SHFILEOPSTRUCTW, SHFileOperationW,
-                SHGetKnownFolderPath, SHOP_FILEPATH, SHObjectProperties, SID_STopLevelBrowser,
-                SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_NORMALDISPLAY, SVGIO_ALLVIEW, SWC_DESKTOP,
-                SWFO_NEEDDISPATCH, ShellWindows,
+                SHGetKnownFolderPath, SHOP_FILEPATH, SHObjectProperties, SHParseDisplayName,
+                SID_STopLevelBrowser, SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_NORMALDISPLAY,
+                SVGIO_ALLVIEW, SWC_DESKTOP, SWFO_NEEDDISPATCH, ShellLink, ShellWindows,
             },
             WindowsAndMessaging::SW_SHOWNORMAL,
         },
@@ -297,24 +301,21 @@ pub fn reveal(path: &Path) {
     }
 }
 
-/// Moves a file or folder to the Recycle Bin, with Explorer's own
-/// confirmation and progress. `true` if it went.
-pub fn recycle(owner: isize, path: &Path) -> bool {
-    // Double-null-terminated list of one path.
-    let from: Vec<u16> = path
-        .as_os_str()
-        .to_string_lossy()
-        .encode_utf16()
-        .chain([0, 0])
-        .collect();
+/// Moves files and folders to the Recycle Bin, with Explorer's progress. It
+/// asks only about what does not fit there and would be deleted for good.
+/// `true` if they went.
+pub fn recycle(paths: &[PathBuf]) -> bool {
+    if paths.is_empty() {
+        return false;
+    }
+    let from = path_list(paths.iter().map(PathBuf::as_path));
     let mut operation = SHFILEOPSTRUCTW {
-        hwnd: HWND(owner as *mut _),
         wFunc: FO_DELETE,
         pFrom: PCWSTR(from.as_ptr()),
-        fFlags: FOF_ALLOWUNDO.0 as u16,
+        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING).0 as u16,
         ..Default::default()
     };
-    // SAFETY: The path buffer outlives the call.
+    // SAFETY: The list ends in two nulls and outlives the call.
     unsafe { SHFileOperationW(&mut operation) == 0 && !operation.fAnyOperationsAborted.as_bool() }
 }
 
@@ -350,12 +351,140 @@ pub fn move_into(paths: &[PathBuf], folder: &Path) -> bool {
     unsafe { SHFileOperationW(&mut operation) == 0 && !operation.fAnyOperationsAborted.as_bool() }
 }
 
+/// Whether Windows takes `name` for a file or folder.
+#[must_use]
+pub fn valid_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default().trim_end();
+    let device = ["CON", "PRN", "AUX", "NUL"]
+        .iter()
+        .any(|d| d.eq_ignore_ascii_case(stem))
+        || (stem.len() == 4
+            && stem.is_ascii()
+            && ["COM", "LPT"]
+                .iter()
+                .any(|d| d.eq_ignore_ascii_case(&stem[..3]))
+            && matches!(stem.as_bytes()[3], b'1'..=b'9'));
+    !name.is_empty()
+        && !device
+        && !name.ends_with(['.', ' '])
+        && !name
+            .chars()
+            .any(|c| c.is_control() || r#"\/:*?"<>|"#.contains(c))
+}
+
+/// Where the item at `path`, shown as `shown`, goes when it is called
+/// `typed`: beside itself, and still the same type of file when its
+/// extension is hidden or left out.
+#[must_use]
+pub fn renamed(path: &Path, shown: &str, typed: &str) -> PathBuf {
+    let extension = path
+        .extension()
+        .filter(|_| !path.is_dir())
+        .map(|x| format!(".{}", x.to_string_lossy()))
+        .unwrap_or_default();
+    let ends = |name: &str| name.to_lowercase().ends_with(&extension.to_lowercase());
+    let keep = !ends(typed) && (!ends(shown) || !typed.contains('.'));
+    path.with_file_name(format!("{typed}{}", if keep { &extension } else { "" }))
+}
+
+/// Renames a file or folder as Explorer does: Windows says why if it cannot,
+/// and Ctrl+Z in Explorer takes it back. `true` if it was renamed.
+pub fn rename(path: &Path, to: &Path) -> bool {
+    let (from, to) = (path_list([path]), path_list([to]));
+    let mut operation = SHFILEOPSTRUCTW {
+        wFunc: FO_RENAME,
+        pFrom: PCWSTR(from.as_ptr()),
+        pTo: PCWSTR(to.as_ptr()),
+        fFlags: FOF_ALLOWUNDO.0 as u16,
+        ..Default::default()
+    };
+    // SAFETY: Both lists end in two nulls and outlive the call.
+    unsafe { SHFileOperationW(&mut operation) == 0 && !operation.fAnyOperationsAborted.as_bool() }
+}
+
 /// Explorer's Properties window for an item.
 pub fn properties(id: &str) {
     // SAFETY: The string lives for the call.
     unsafe {
         let _ = SHObjectProperties(None, SHOP_FILEPATH, &HSTRING::from(id), PCWSTR::null());
     }
+}
+
+/// What Explorer does with things dropped on an item: a folder (the Desktop
+/// itself included) moves or copies them there, or makes a shortcut to an
+/// app; the Recycle Bin deletes them. Needs OLE on the calling thread, which
+/// uses it.
+#[must_use]
+pub fn drop_target(id: &str) -> Option<IDropTarget> {
+    // SAFETY: Documented shell calls with a string alive for them.
+    unsafe {
+        let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(id), None).ok()?;
+        item.BindToHandler(None, &BHID_SFUIObject).ok()
+    }
+}
+
+/// `name` without what Windows does not take in a file's name.
+fn file_name_for(name: &str) -> String {
+    let clean: String = name
+        .chars()
+        .map(|c| {
+            if c.is_control() || r#"\/:*?"<>|"#.contains(c) {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    let clean = clean.trim().trim_end_matches('.').trim_end();
+    if valid_name(clean) {
+        clean.to_string()
+    } else {
+        "App".into()
+    }
+}
+
+/// A path in `folder` that nothing has yet: `name.ext`, `name (2).ext`…
+fn free_path(folder: &Path, name: &str, extension: &str) -> Option<PathBuf> {
+    (1..1000)
+        .map(|n| match n {
+            1 => folder.join(format!("{name}.{extension}")),
+            n => folder.join(format!("{name} ({n}).{extension}")),
+        })
+        .find(|path| !path.exists())
+}
+
+/// Puts a shortcut to the app `id` (an app's place in the shell, a program
+/// or a shortcut) on the user's Desktop, and returns it. Requires COM.
+#[must_use]
+pub fn add_shortcut(id: &str, name: &str) -> Option<PathBuf> {
+    make_shortcut(id, name, &folders().into_iter().next()?)
+}
+
+fn make_shortcut(id: &str, name: &str, folder: &Path) -> Option<PathBuf> {
+    let name = file_name_for(name);
+    let source = Path::new(id);
+    if let Some(extension) = source.extension().filter(|_| source.is_file())
+        && (extension.eq_ignore_ascii_case("lnk") || extension.eq_ignore_ascii_case("url"))
+    {
+        let to = free_path(folder, &name, &extension.to_string_lossy())?;
+        return std::fs::copy(source, &to).ok().map(|_| to);
+    }
+    let to = free_path(folder, &name, "lnk")?;
+    // SAFETY: Documented shell calls; the strings outlive them and the ID
+    // list is freed once the shortcut has its copy.
+    unsafe {
+        let mut list = std::ptr::null_mut();
+        SHParseDisplayName(&HSTRING::from(id), None, &mut list, 0, None).ok()?;
+        let saved = CoCreateInstance::<_, IShellLinkW>(&ShellLink, None, CLSCTX_INPROC_SERVER)
+            .and_then(|link| {
+                link.SetIDList(list)?;
+                link.cast::<IPersistFile>()?
+                    .Save(&HSTRING::from(to.as_os_str()), true)
+            });
+        CoTaskMemFree(Some(list as *const _));
+        saved.ok()?;
+    }
+    Some(to)
 }
 
 /// Makes a new folder on the user's Desktop ("New folder", "New folder (2)"
@@ -380,6 +509,91 @@ pub fn new_folder(base: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_windows_refuses_are_told() {
+        for name in ["Notas 2", "año.txt", ".git", "común", "COM10", "console"] {
+            assert!(valid_name(name), "{name}");
+        }
+        for name in ["", "a/b", r"a\b", "que?", "fin.", "nul", "Com1.txt", "a\tb"] {
+            assert!(!valid_name(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_shortcut_to_an_app_leads_to_it() -> windows::core::Result<()> {
+        // SAFETY: Initializes COM for this test thread.
+        unsafe {
+            windows::Win32::System::Com::CoInitializeEx(
+                None,
+                windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
+            )
+            .ok()?;
+        }
+        let base = std::env::temp_dir().join(format!("kromashell-link-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&base);
+        let app = r"C:\Windows\System32\notepad.exe";
+        let made = make_shortcut(app, "Bloc: de notas?", &base);
+        let again = made
+            .as_ref()
+            .and_then(|link| make_shortcut(&link.to_string_lossy(), "Bloc  de notas", &base));
+        let target = made.as_deref().and_then(shortcut_target);
+        let names: Vec<_> = [&made, &again]
+            .into_iter()
+            .flatten()
+            .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+            .collect();
+        let _ = std::fs::remove_dir_all(&base);
+        assert_eq!(names, ["Bloc  de notas.lnk", "Bloc  de notas (2).lnk"]);
+        assert!(target.is_some_and(|t| t.eq_ignore_ascii_case(app)));
+        assert_eq!(file_name_for("???"), "App");
+        Ok(())
+    }
+
+    #[test]
+    fn a_renamed_file_keeps_its_type() {
+        let to = |file: &str, shown: &str, typed: &str| {
+            let new = renamed(&Path::new(r"C:\no-hay").join(file), shown, typed);
+            new.file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default()
+        };
+        assert_eq!(to("Juego.lnk", "Juego", "Mi juego 1.2"), "Mi juego 1.2.lnk");
+        assert_eq!(to("foto.png", "foto", "playa"), "playa.png");
+        assert_eq!(to("foto.png", "foto", "playa.PNG"), "playa.PNG");
+        assert_eq!(to("foto.png", "foto.png", "playa"), "playa.png");
+        assert_eq!(to("nota.txt", "nota.txt", "nota.md"), "nota.md");
+        assert_eq!(to("sin", "sin", "otro"), "otro");
+    }
+
+    #[test]
+    fn files_and_folders_are_renamed() -> std::io::Result<()> {
+        let base = std::env::temp_dir().join(format!("kromashell-rename-{}", std::process::id()));
+        std::fs::create_dir_all(base.join("v1.0"))?;
+        std::fs::write(base.join("uña.txt"), "x")?;
+        let folder = renamed(&base.join("v1.0"), "v1.0", "v2");
+        let file = base.join("Uña.txt");
+        let done = rename(&base.join("v1.0"), &folder) && rename(&base.join("uña.txt"), &file);
+        let names: Vec<_> = std::fs::read_dir(&base)?
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
+        std::fs::remove_dir_all(&base)?;
+        assert!(done && names.contains(&"v2".into()) && names.contains(&"Uña.txt".into()));
+        Ok(())
+    }
+
+    /// Leaves a small file in the user's Recycle Bin: run by hand.
+    #[test]
+    #[ignore = "puts a file in the Recycle Bin"]
+    fn files_go_to_the_bin() -> std::io::Result<()> {
+        let base = std::env::temp_dir().join(format!("kromashell-bin-{}", std::process::id()));
+        std::fs::create_dir_all(&base)?;
+        std::fs::write(base.join("kromashell ñ.txt"), "x")?;
+        assert!(!recycle(&[]));
+        assert!(recycle(std::slice::from_ref(&base)) && !base.exists());
+        Ok(())
+    }
 
     #[test]
     fn files_go_into_the_folder() -> std::io::Result<()> {

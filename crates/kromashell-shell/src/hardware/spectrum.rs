@@ -11,7 +11,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use windows::Win32::{
@@ -23,11 +23,17 @@ use windows::Win32::{
 };
 
 /// Bands in [`Frame::bands`].
-pub const BANDS: usize = 48;
+pub const BANDS: usize = 96;
 /// Points in [`Frame::wave`].
 pub const WAVE: usize = 128;
-/// Samples each analysis looks at (a power of two).
-const WINDOW: usize = 1024;
+/// Samples each analysis looks at (a power of two): low notes need a long window.
+const WINDOW: usize = 2048;
+/// The latest samples used for loudness and waveform.
+const LATEST: usize = 1024;
+/// Interval between consecutive analysis snapshots.
+const EVERY: Duration = Duration::from_millis(30);
+/// Snapshots a peak stays held before decaying.
+const HOLD: u8 = 10;
 
 /// One look at the sound.
 #[derive(Clone, Copy, Debug)]
@@ -37,10 +43,22 @@ pub struct Frame {
     /// The spectrum, low to high on a logarithmic scale, each 0–1:
     /// quick to rise, slower to fall, as a meter.
     pub bands: [f32; BANDS],
+    /// The highest each band has been: it stays a moment, then falls.
+    pub peaks: [f32; BANDS],
+    /// Recent maximum band height so meters scale cleanly at any volume.
+    pub top: f32,
     /// The waveform of the latest moment, −1–1.
     pub wave: [f32; WAVE],
+    /// How strongly somebody sings or speaks, 0–1, syllable by syllable.
+    pub voice: f32,
+    /// Vowel brightness: 0 for dark vowels (o, u), 1 for bright ones (i, e).
+    pub wide: f32,
     /// Jumps to 1 on a beat (a kick in the low end) and falls away.
     pub beat: f32,
+    /// Count of detected transient hits across low, mid, and high bands.
+    pub hits: u32,
+    /// Strength of the most recent hit, 0–1.
+    pub hit: f32,
 }
 
 impl Default for Frame {
@@ -48,38 +66,86 @@ impl Default for Frame {
         Self {
             level: 0.0,
             bands: [0.0; BANDS],
+            peaks: [0.0; BANDS],
+            top: 0.0,
             wave: [0.0; WAVE],
+            voice: 0.0,
+            wide: 0.5,
             beat: 0.0,
+            hits: 0,
+            hit: 0.0,
         }
     }
 }
 
+impl Frame {
+    /// Interpolates this frame toward `next` by `amount` (0–1).
+    fn towards(&self, next: &Self, amount: f32) -> Self {
+        let mix = |a: f32, b: f32| a + (b - a) * amount;
+        let mut out = *next;
+        out.level = mix(self.level, next.level);
+        out.beat = mix(self.beat, next.beat);
+        out.voice = mix(self.voice, next.voice);
+        out.wide = mix(self.wide, next.wide);
+        out.top = mix(self.top, next.top);
+        for (out, before) in out.bands.iter_mut().zip(&self.bands) {
+            *out = mix(*before, *out);
+        }
+        for (out, before) in out.peaks.iter_mut().zip(&self.peaks) {
+            *out = mix(*before, *out);
+        }
+        out
+    }
+}
+
+/// The last two snapshots, and when the latest was captured.
+struct Looks {
+    before: Frame,
+    latest: Frame,
+    at: Instant,
+}
+
 /// The running analysis; stops when dropped.
 pub struct Spectrum {
-    frame: Arc<Mutex<Frame>>,
+    looks: Arc<Mutex<Looks>>,
     stop: Arc<AtomicBool>,
 }
 
 impl Spectrum {
     #[must_use]
     pub fn start() -> Self {
-        let frame = Arc::new(Mutex::new(Frame::default()));
+        let looks = Arc::new(Mutex::new(Looks {
+            before: Frame::default(),
+            latest: Frame::default(),
+            at: Instant::now(),
+        }));
         let stop = Arc::new(AtomicBool::new(false));
         {
-            let (frame, stop) = (frame.clone(), stop.clone());
+            let (looks, stop) = (looks.clone(), stop.clone());
             let _ = thread::Builder::new()
                 .name("kromashell-spectrum".into())
                 .spawn(move || {
-                    let _ = listen(&frame, &stop);
+                    let _ = listen(&looks, &stop);
                 });
         }
-        Self { frame, stop }
+        Self { looks, stop }
     }
 
-    /// The latest look at the sound.
+    /// Temporary shim kept until Wave 4 migrates callers to [`Self::frame_at`].
     #[must_use]
     pub fn frame(&self) -> Frame {
-        self.frame.lock().map(|f| *f).unwrap_or_default()
+        self.frame_at(Instant::now())
+    }
+
+    /// Interpolated audio state at `now` between the last two snapshots.
+    #[must_use]
+    pub fn frame_at(&self, now: Instant) -> Frame {
+        let Ok(looks) = self.looks.lock() else {
+            return Frame::default();
+        };
+        let since = now.saturating_duration_since(looks.at).as_secs_f32();
+        let amount = (since / EVERY.as_secs_f32()).min(1.0);
+        looks.before.towards(&looks.latest, amount)
     }
 }
 
@@ -89,8 +155,9 @@ impl Drop for Spectrum {
     }
 }
 
-/// In-place radix-2 FFT of `re`/`im` (length a power of two).
-fn fft(re: &mut [f32], im: &mut [f32]) {
+/// In-place radix-2 FFT of `re`/`im` (length a power of two), using
+/// precomputed twiddle factors from [`turns`].
+fn fft(re: &mut [f32], im: &mut [f32], turns: &[(f32, f32)]) {
     let n = re.len();
     let mut j = 0;
     for i in 1..n {
@@ -107,11 +174,10 @@ fn fft(re: &mut [f32], im: &mut [f32]) {
     }
     let mut len = 2;
     while len <= n {
-        let angle = -2.0 * PI / len as f32;
-        let (w_im, w_re) = angle.sin_cos();
+        let step = n / len;
         for start in (0..n).step_by(len) {
-            let (mut c_re, mut c_im) = (1.0_f32, 0.0_f32);
             for k in 0..len / 2 {
+                let (c_re, c_im) = turns[k * step];
                 let (a, b) = (start + k, start + k + len / 2);
                 let t_re = re[b] * c_re - im[b] * c_im;
                 let t_im = re[b] * c_im + im[b] * c_re;
@@ -119,38 +185,171 @@ fn fft(re: &mut [f32], im: &mut [f32]) {
                 im[b] = im[a] - t_im;
                 re[a] += t_re;
                 im[a] += t_im;
-                let next = c_re * w_re - c_im * w_im;
-                c_im = c_re * w_im + c_im * w_re;
-                c_re = next;
             }
         }
         len <<= 1;
     }
 }
 
+/// Precomputed FFT twiddle factors for a window of `n` samples.
+fn turns(n: usize) -> Vec<(f32, f32)> {
+    (0..n / 2)
+        .map(|k| {
+            let (sin, cos) = (-2.0 * PI * k as f32 / n as f32).sin_cos();
+            (cos, sin)
+        })
+        .collect()
+}
+
+/// Mapping from a visual band back to the FFT's bins.
+struct Band {
+    between: Option<f32>,
+    first: usize,
+    last: usize,
+    lift: f32,
+    bass: bool,
+    hz: f32,
+}
+
+fn bands(rate: f32) -> Vec<Band> {
+    let bin_hz = rate / WINDOW as f32;
+    let (low, high) = (40.0_f32, 16_000.0_f32.min(rate / 2.0));
+    (0..BANDS)
+        .map(|k| {
+            let at = |k: f32| low * (high / low).powf(k / BANDS as f32);
+            let (from, middle, to) = (at(k as f32), at(k as f32 + 0.5), at(k as f32 + 1.0));
+            let first = ((from / bin_hz) as usize).clamp(1, WINDOW / 2 - 1);
+            Band {
+                between: (to - from < bin_hz * 1.5)
+                    .then(|| (middle / bin_hz).min((WINDOW / 2 - 2) as f32)),
+                first,
+                last: ((to / bin_hz) as usize).clamp(first + 1, WINDOW / 2),
+                lift: (1.5 * (middle / 1000.0).log2()).clamp(-6.0, 6.0),
+                bass: to <= 150.0,
+                hz: middle,
+            }
+        })
+        .collect()
+}
+
+/// Vocal-range energy accumulator for a single analysis window.
+#[derive(Default)]
+struct Voice {
+    dark: (f32, f32),
+    clear: (f32, f32),
+    most: f32,
+}
+
+impl Voice {
+    fn hear(&mut self, hz: f32, value: f32) {
+        let part = match hz {
+            250.0..900.0 => &mut self.dark,
+            900.0..3400.0 => &mut self.clear,
+            _ => return,
+        };
+        part.0 += value;
+        part.1 += 1.0;
+        self.most = self.most.max(value);
+    }
+
+    fn said(&self, (least, top): &mut (f32, f32)) -> (f32, f32) {
+        let (dark, clear) = (
+            self.dark.0 / self.dark.1.max(1.0),
+            self.clear.0 / self.clear.1.max(1.0),
+        );
+        let now = (self.dark.0 + self.clear.0) / (self.dark.1 + self.clear.1).max(1.0);
+        if *top < 0.05 {
+            (*least, *top) = (now * 0.7, now);
+        }
+        *least += (now - *least) * if now < *least { 0.3 } else { 0.012 };
+        *top += (now - *top) * if now > *top { 0.3 } else { 0.015 };
+        let room = (*top - *least).max(0.11);
+        let tones = ((self.most - now) / 0.16).clamp(0.35, 1.0);
+        let heard = (self.most * 4.0 - 0.6).clamp(0.0, 1.0);
+        let open = ((now - *least) / room).clamp(0.0, 1.0) * tones * heard;
+        (open, clear - dark)
+    }
+}
+
+/// Frequency cutoffs (Hz) separating transient detection ranges.
+const PARTS: [f32; 3] = [150.0, 600.0, 3500.0];
+/// Minimum snapshots between consecutive detected hits.
+const HIT_APART: u8 = 3;
+
+/// Multi-band adaptive transient detector.
+#[derive(Default)]
+struct Hits {
+    before: Vec<f32>,
+    usual: [f32; PARTS.len() + 1],
+    wait: u8,
+}
+
+impl Hits {
+    fn hear(&mut self, now: &[f32], bands: &[Band]) -> Option<f32> {
+        self.before.resize(now.len(), 0.0);
+        let mut rises = [(0.0_f32, 0.0_f32); PARTS.len() + 1];
+        for ((now, before), band) in now.iter().zip(&mut self.before).zip(bands) {
+            let part = &mut rises[PARTS.iter().take_while(|top| band.hz > **top).count()];
+            part.0 += (now - before.max(0.07)).max(0.0);
+            part.1 += 1.0;
+            *before = *now;
+        }
+        let (mut most, mut parts, mut low) = (0.0_f32, 0, false);
+        for (n, ((sum, count), usual)) in rises.iter().zip(&mut self.usual).enumerate() {
+            let rise = sum / count.max(1.0);
+            let over = rise / (*usual * 1.35 + 0.012);
+            if over > 1.0 {
+                most = most.max(over);
+                parts += 1;
+                low |= n == 0;
+            }
+            *usual += (rise - *usual) * 0.06;
+        }
+        self.wait = self.wait.saturating_sub(1);
+        if parts == 0 || self.wait > 0 {
+            return None;
+        }
+        self.wait = HIT_APART;
+        let whole = if low || parts > 1 { 0.75 } else { 0.4 };
+        Some((whole + (most - 1.0) * 0.25).min(1.0))
+    }
+}
+
 /// What the analysis keeps between looks.
 struct Analysis {
-    rate: f32,
-    window: [f32; WINDOW],
-    /// The latest samples, oldest first.
+    window: Vec<f32>,
+    turns: Vec<(f32, f32)>,
+    bands: Vec<Band>,
+    re: Vec<f32>,
+    im: Vec<f32>,
+    holds: [u8; BANDS],
     samples: Vec<f32>,
     frame: Frame,
-    /// The low end's recent average, for the beat.
+    voice_range: (f32, f32),
+    clearness: f32,
     bass_average: f32,
+    raw: Vec<f32>,
+    hits: Hits,
 }
 
 impl Analysis {
     fn new(rate: f32) -> Self {
-        let mut window = [0.0; WINDOW];
-        for (i, w) in window.iter_mut().enumerate() {
-            *w = 0.5 - 0.5 * (2.0 * PI * i as f32 / (WINDOW - 1) as f32).cos();
-        }
         Self {
-            rate,
-            window,
+            window: (0..WINDOW)
+                .map(|i| 0.5 - 0.5 * (2.0 * PI * i as f32 / (WINDOW - 1) as f32).cos())
+                .collect(),
+            turns: turns(WINDOW),
+            bands: bands(rate),
+            re: vec![0.0; WINDOW],
+            im: vec![0.0; WINDOW],
+            holds: [0; BANDS],
             samples: vec![0.0; WINDOW],
             frame: Frame::default(),
+            voice_range: (0.0, 0.0),
+            clearness: 0.0,
             bass_average: 0.0,
+            raw: Vec::with_capacity(BANDS),
+            hits: Hits::default(),
         }
     }
 
@@ -164,9 +363,11 @@ impl Analysis {
     fn look(&mut self, heard: bool) -> Frame {
         let f = &mut self.frame;
         if !heard {
+            self.hits.before.fill(0.0);
             f.level *= 0.85;
             f.beat *= 0.85;
-            for b in &mut f.bands {
+            f.voice *= 0.8;
+            for b in f.bands.iter_mut().chain(&mut f.peaks) {
                 *b *= 0.85;
             }
             for w in &mut f.wave {
@@ -174,65 +375,88 @@ impl Analysis {
             }
             return *f;
         }
-        let latest = &self.samples[self.samples.len() - WINDOW..];
-        // Loudness.
-        let rms = (latest.iter().map(|s| s * s).sum::<f32>() / WINDOW as f32).sqrt();
+        let whole = &self.samples[self.samples.len() - WINDOW..];
+        let latest = &whole[WINDOW - LATEST..];
+        let rms = (latest.iter().map(|s| s * s).sum::<f32>() / LATEST as f32).sqrt();
         let level = (rms * 3.2).min(1.0);
         f.level = if level > f.level {
             level
         } else {
             f.level * 0.9 + level * 0.1
         };
-        // The waveform: the latest moment, evenly picked.
-        let step = WINDOW / WAVE;
+        let step = LATEST / WAVE;
         for (i, w) in f.wave.iter_mut().enumerate() {
             *w = latest[i * step].clamp(-1.0, 1.0);
         }
-        // The spectrum.
-        let mut re: Vec<f32> = latest
-            .iter()
-            .zip(&self.window)
-            .map(|(s, w)| s * w)
-            .collect();
-        let mut im = vec![0.0; WINDOW];
-        fft(&mut re, &mut im);
-        let bin_hz = self.rate / WINDOW as f32;
-        let (low, high) = (40.0_f32, 16_000.0_f32.min(self.rate / 2.0));
-        let mut bass = 0.0;
-        for (k, band) in f.bands.iter_mut().enumerate() {
-            let from = low * (high / low).powf(k as f32 / BANDS as f32);
-            let to = low * (high / low).powf((k + 1) as f32 / BANDS as f32);
-            let first = ((from / bin_hz) as usize).max(1);
-            let last = ((to / bin_hz) as usize).max(first + 1).min(WINDOW / 2);
-            let mut energy = 0.0_f32;
-            for i in first..last {
-                energy = energy.max((re[i] * re[i] + im[i] * im[i]).sqrt());
-            }
-            // To decibels, then 0–1 over a 60 dB range.
-            let db = 20.0 * (energy / (WINDOW as f32 / 4.0)).max(1e-6).log10();
-            let value = ((db + 62.0) / 58.0).clamp(0.0, 1.0);
-            *band = if value > *band {
-                *band * 0.3 + value * 0.7
-            } else {
-                *band * 0.82 + value * 0.18
+        for ((re, s), w) in self.re.iter_mut().zip(whole).zip(&self.window) {
+            *re = s * w;
+        }
+        self.im.fill(0.0);
+        fft(&mut self.re, &mut self.im, &self.turns);
+        let (re, im) = (&self.re, &self.im);
+        let strength = |i: usize| re[i].hypot(im[i]);
+        let (mut bass, mut lows, mut most) = (0.0_f32, 0.0_f32, 0.0_f32);
+        let mut voice = Voice::default();
+        self.raw.clear();
+        for (k, band) in self.bands.iter().enumerate() {
+            let energy = match band.between {
+                Some(at) => {
+                    let (i, part) = (at as usize, at.fract());
+                    strength(i) * (1.0 - part) + strength(i + 1) * part
+                }
+                None => (band.first..band.last).map(strength).fold(0.0, f32::max),
             };
-            if to <= 150.0 {
-                bass += value;
+            let db = 20.0 * (energy / (WINDOW as f32 / 4.0)).max(1e-6).log10();
+            let scale = |db: f32| ((db + 62.0) / 58.0).clamp(0.0, 1.0);
+            let value = scale(db + band.lift * scale(db));
+            voice.hear(band.hz, scale(db));
+            self.raw.push(scale(db));
+            let shown = &mut f.bands[k];
+            *shown = if value > *shown {
+                *shown * 0.3 + value * 0.7
+            } else {
+                *shown * 0.82 + value * 0.18
+            };
+            most = most.max(*shown);
+            let peak = &mut f.peaks[k];
+            if *shown >= *peak {
+                *peak = *shown;
+                self.holds[k] = HOLD;
+            } else if self.holds[k] > 0 {
+                self.holds[k] -= 1;
+            } else {
+                *peak = (*peak - 0.025).max(*shown);
+            }
+            if band.bass {
+                bass += scale(db);
+                lows += 1.0;
             }
         }
-        // A beat: the low end jumping well above its recent average.
+        f.top += (most - f.top) * if most > f.top { 0.25 } else { 0.012 };
+        let (open, clear) = voice.said(&mut self.voice_range);
+        f.voice += (open - f.voice) * if open > f.voice { 0.7 } else { 0.45 };
+        if open > 0.2 {
+            self.clearness += (clear - self.clearness) * 0.02;
+            let wide = (0.5 + (clear - self.clearness) * 4.0).clamp(0.0, 1.0);
+            f.wide += (wide - f.wide) * 0.4;
+        }
+        let bass = bass / lows.max(1.0) * 10.0;
         if bass > self.bass_average * 1.35 && bass > 0.6 && f.beat < 0.5 {
             f.beat = 1.0;
         } else {
             f.beat *= 0.86;
         }
         self.bass_average = self.bass_average * 0.92 + bass * 0.08;
+        if let Some(strength) = self.hits.hear(&self.raw, &self.bands) {
+            f.hits = f.hits.wrapping_add(1);
+            f.hit = strength;
+        }
         *f
     }
 }
 
-/// Listens to the default output until `stop`, keeping the latest frame.
-fn listen(frame: &Mutex<Frame>, stop: &AtomicBool) -> Option<()> {
+/// Listens to the default output until `stop`, keeping the latest two frames.
+fn listen(looks: &Mutex<Looks>, stop: &AtomicBool) -> Option<()> {
     let enumerator = crate::audio_devices::device_enumerator()?;
     // SAFETY: Shared-mode loopback capture on objects created here; each
     // packet is read within its GetBuffer/ReleaseBuffer pair and its length
@@ -259,7 +483,7 @@ fn listen(frame: &Mutex<Frame>, stop: &AtomicBool) -> Option<()> {
         let mut analysis = Analysis::new(rate.max(8000.0));
         let mut mono = Vec::new();
         while !stop.load(Ordering::Relaxed) {
-            thread::sleep(Duration::from_millis(30));
+            thread::sleep(EVERY);
             let mut heard = false;
             loop {
                 let packet = capture.GetNextPacketSize().unwrap_or(0);
@@ -286,8 +510,10 @@ fn listen(frame: &Mutex<Frame>, stop: &AtomicBool) -> Option<()> {
                 let _ = capture.ReleaseBuffer(frames);
             }
             let look = analysis.look(heard);
-            if let Ok(mut shared) = frame.lock() {
-                *shared = look;
+            if let Ok(mut looks) = looks.lock() {
+                looks.before = looks.latest;
+                looks.latest = look;
+                looks.at = Instant::now();
             }
         }
         let _ = client.Stop();
@@ -323,5 +549,215 @@ mod tests {
             (BANDS as f32 * (1000.0_f32 / 40.0).ln() / (16_000.0_f32 / 40.0).ln()) as usize;
         assert!(loudest.abs_diff(expected) <= 1, "{loudest} vs {expected}");
         assert!(frame.level > 0.5);
+    }
+
+    #[test]
+    fn the_quick_transform_is_right() {
+        let n = 64;
+        let signal: Vec<f32> = (0..n)
+            .map(|i| (i as f32 * 0.7).sin() + 0.3 * (i as f32 * 2.1).cos())
+            .collect();
+        let (mut re, mut im) = (signal.clone(), vec![0.0; n]);
+        fft(&mut re, &mut im, &turns(n));
+        for k in 0..n {
+            let (mut a, mut b) = (0.0_f32, 0.0_f32);
+            for (i, s) in signal.iter().enumerate() {
+                let angle = -2.0 * PI * (i * k) as f32 / n as f32;
+                a += s * angle.cos();
+                b += s * angle.sin();
+            }
+            assert!((a - re[k]).abs() < 0.01 && (b - im[k]).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn low_notes_are_told_apart() {
+        let rate = 48_000.0;
+        let loudest = |hz: f32| {
+            let mut analysis = Analysis::new(rate);
+            let tone: Vec<f32> = (0..WINDOW)
+                .map(|i| (2.0 * PI * hz * i as f32 / rate).sin() * 0.3)
+                .collect();
+            analysis.push(&tone);
+            let bands = analysis.look(true).bands;
+            (0..BANDS)
+                .max_by(|&a, &b| bands[a].total_cmp(&bands[b]))
+                .unwrap_or(0)
+        };
+        let (a, b, c) = (loudest(60.0), loudest(90.0), loudest(140.0));
+        assert!(a < b && b < c, "{a} {b} {c}");
+    }
+
+    #[test]
+    fn a_voice_is_told_from_the_rest() {
+        let rate = 48_000.0;
+        let hop = (rate * EVERY.as_secs_f32()) as usize;
+        let swing = |tones: &[f32], words: bool| {
+            let mut analysis = Analysis::new(rate);
+            let (mut least, mut most) = (1.0_f32, 0.0_f32);
+            for look in 0..200 {
+                let sound: Vec<f32> = (0..hop)
+                    .map(|i| {
+                        let t = (look * hop + i) as f32 / rate;
+                        let loud = if words {
+                            (2.0 * PI * 3.0 * t).sin().max(0.0).powi(2) + 0.02
+                        } else {
+                            1.0
+                        };
+                        let sum: f32 = tones.iter().map(|hz| (2.0 * PI * hz * t).sin()).sum();
+                        sum * loud * 0.15
+                    })
+                    .collect();
+                analysis.push(&sound);
+                let voice = analysis.look(true).voice;
+                if look > 100 {
+                    least = least.min(voice);
+                    most = most.max(voice);
+                }
+            }
+            (least, most)
+        };
+        let (closed, open) = swing(&[400.0, 800.0, 1200.0, 2400.0], true);
+        assert!(open > 0.6 && closed < 0.35, "words: {closed}–{open}");
+        let (_, steady) = swing(&[400.0, 800.0, 1200.0, 2400.0], false);
+        assert!(steady < 0.8 * open, "steady: {steady}");
+        let (_, deep) = swing(&[50.0], true);
+        assert!(deep < 0.4, "deep: {deep}");
+    }
+
+    fn hits_in(seconds: f32, sound: impl Fn(f32) -> f32) -> Vec<(f32, f32)> {
+        let rate = 48_000.0;
+        let hop = (rate * EVERY.as_secs_f32()) as usize;
+        let mut analysis = Analysis::new(rate);
+        let (mut found, mut last) = (Vec::new(), 0);
+        for look in 0..(seconds / EVERY.as_secs_f32()) as usize {
+            let part: Vec<f32> = (0..hop)
+                .map(|i| sound((look * hop + i) as f32 / rate))
+                .collect();
+            analysis.push(&part);
+            let frame = analysis.look(true);
+            if frame.hits != last {
+                last = frame.hits;
+                found.push(((look + 1) as f32 * EVERY.as_secs_f32(), frame.hit));
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn every_hit_is_heard_whatever_its_pitch() {
+        let tone = |hz: f32, t: f32| (2.0 * PI * hz * t).sin();
+        let struck = |t: f32, every: f32, from: f32| {
+            let since = (t - from).rem_euclid(every);
+            if t < from { 0.0 } else { (-since * 18.0).exp() }
+        };
+        for loud in [1.0_f32, 0.08] {
+            let song = |t: f32| {
+                let chord = 0.08 * (tone(220.0, t) + tone(277.0, t) + tone(330.0, t));
+                let kick = 0.5 * struck(t, 1.0, 1.0) * tone(60.0, t);
+                let snare = 0.12
+                    * struck(t, 1.0, 1.5)
+                    * (0..14)
+                        .map(|n| tone(900.0 + 173.0 * n as f32, t))
+                        .sum::<f32>();
+                let hat = 0.05
+                    * struck(t, 0.5, 1.25)
+                    * (0..14)
+                        .map(|n| tone(7000.0 + 411.0 * n as f32, t))
+                        .sum::<f32>();
+                loud * (chord + kick + snare + hat)
+            };
+            let found = hits_in(6.0, song);
+            for n in 4..23 {
+                let at = n as f32 * 0.25;
+                assert!(
+                    found.iter().any(|(t, _)| (0.0..0.075).contains(&(t - at))),
+                    "none at {at} (loudness {loud}): {found:?}"
+                );
+            }
+            assert!(found.len() < 30, "too many: {found:?}");
+        }
+    }
+
+    #[test]
+    fn a_steady_sound_has_no_hits() {
+        let found = hits_in(4.0, |t| {
+            0.2 * ((2.0 * PI * 220.0 * t).sin() + (2.0 * PI * 1310.0 * t).sin())
+        });
+        assert!(found.iter().all(|(t, _)| *t < 0.2), "{found:?}");
+    }
+
+    #[test]
+    #[ignore = "listens to what the speakers play"]
+    fn hits_of_what_plays() {
+        let sound = Spectrum::start();
+        let began = Instant::now();
+        let (mut hits, mut strong, mut kicks) = (0, 0, 0);
+        let (mut last, mut beat) = (0, 0.0);
+        while began.elapsed() < Duration::from_secs(8) {
+            thread::sleep(Duration::from_millis(15));
+            let frame = sound.frame_at(Instant::now());
+            if frame.hits != last {
+                last = frame.hits;
+                hits += 1;
+                strong += u32::from(frame.hit >= 0.75);
+            }
+            kicks += u32::from(frame.beat > 0.5 && beat <= 0.5);
+            beat = frame.beat;
+        }
+        println!("hits {hits}, strong {strong}; kicks as before {kicks}");
+    }
+
+    #[test]
+    fn vowels_are_told_apart() {
+        let rate = 48_000.0;
+        let hop = (rate * EVERY.as_secs_f32()) as usize;
+        let mut analysis = Analysis::new(rate);
+        let (mut dark, mut clear) = (Vec::new(), Vec::new());
+        for look in 0..300 {
+            let (bright, within) = ((look / 16) % 2 == 1, look % 16);
+            let sound: Vec<f32> = (0..hop)
+                .map(|i| {
+                    let t = (look * hop + i) as f32 / rate;
+                    let tone = |hz: f32| (2.0 * PI * hz * t).sin();
+                    let loud = 0.1 + 0.9 * (PI * within as f32 / 16.0).sin();
+                    let (low, high) = if bright { (0.4, 0.5) } else { (1.0, 0.03) };
+                    let vowel =
+                        low * (tone(400.0) + tone(700.0)) + high * (tone(1900.0) + tone(2500.0));
+                    vowel * loud * 0.12
+                })
+                .collect();
+            analysis.push(&sound);
+            let wide = analysis.look(true).wide;
+            if look > 120 && within == 10 {
+                if bright {
+                    clear.push(wide);
+                } else {
+                    dark.push(wide);
+                }
+            }
+        }
+        let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
+        let (dark, clear) = (mean(&dark), mean(&clear));
+        assert!(clear > dark + 0.4, "o {dark}, e {clear}");
+    }
+
+    #[test]
+    fn peaks_wait_then_fall() {
+        let rate = 48_000.0;
+        let mut analysis = Analysis::new(rate);
+        let tone: Vec<f32> = (0..WINDOW)
+            .map(|i| (2.0 * PI * 1000.0 * i as f32 / rate).sin() * 0.5)
+            .collect();
+        analysis.push(&tone);
+        let k = BANDS * 54 / 100;
+        let up = analysis.look(true).peaks[k];
+        analysis.push(&vec![0.0; WINDOW]);
+        let soon = analysis.look(true);
+        assert!(soon.peaks[k] >= up && soon.bands[k] < up);
+        for _ in 0..60 {
+            analysis.look(true);
+        }
+        assert!(analysis.look(true).peaks[k] < up * 0.5);
     }
 }

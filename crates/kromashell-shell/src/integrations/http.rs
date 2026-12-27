@@ -71,7 +71,19 @@ unsafe fn open_get(
     path: &str,
     timeouts: Timeouts,
 ) -> Result<(Handle, Handle, Handle, u32), String> {
+    // SAFETY: Delegates with no custom headers.
+    unsafe { open_get_with_headers(host, path, timeouts, "") }
+}
+
+/// Opens a secure GET request with optional extra CRLF-terminated headers.
+unsafe fn open_get_with_headers(
+    host: &str,
+    path: &str,
+    timeouts: Timeouts,
+    headers: &str,
+) -> Result<(Handle, Handle, Handle, u32), String> {
     let fail = || format!("could not reach {host}");
+    let headers_w: Vec<u16> = headers.encode_utf16().collect();
     // SAFETY: Caller upholds plain WinHTTP usage; buffers outlive each call.
     unsafe {
         let session = Handle::new(WinHttpOpen(
@@ -109,7 +121,8 @@ unsafe fn open_get(
             WINHTTP_FLAG_SECURE,
         ))
         .ok_or_else(fail)?;
-        WinHttpSendRequest(request.0, None, None, 0, 0, 0).map_err(|_| fail())?;
+        let header_slice = (!headers_w.is_empty()).then_some(headers_w.as_slice());
+        WinHttpSendRequest(request.0, header_slice, None, 0, 0, 0).map_err(|_| fail())?;
         WinHttpReceiveResponse(request.0, std::ptr::null_mut()).map_err(|_| fail())?;
         let mut status = 0u32;
         let mut size = std::mem::size_of::<u32>() as u32;
@@ -147,10 +160,21 @@ pub(crate) fn get_status(
     max: usize,
     timeout_ms: i32,
 ) -> Option<(u32, Vec<u8>)> {
-    // SAFETY: Handles come from `open_get` and remain valid until dropped.
+    get_status_with_headers(host, path, max, timeout_ms, "")
+}
+
+/// Fetches `https://host/path` with optional CRLF-terminated headers.
+pub(crate) fn get_status_with_headers(
+    host: &str,
+    path: &str,
+    max: usize,
+    timeout_ms: i32,
+    headers: &str,
+) -> Option<(u32, Vec<u8>)> {
+    // SAFETY: Handles come from `open_get_with_headers` and remain valid until dropped.
     unsafe {
         let (_session, _connection, request, status) =
-            open_get(host, path, Timeouts::uniform(timeout_ms)).ok()?;
+            open_get_with_headers(host, path, Timeouts::uniform(timeout_ms), headers).ok()?;
         if status != 200 {
             return Some((status, Vec::new()));
         }

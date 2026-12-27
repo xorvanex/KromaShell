@@ -232,6 +232,58 @@ pub fn install(family: &Family) -> Result<usize, String> {
     Ok(installed)
 }
 
+/// Fetches `https://host/path` using the shared WinHTTP helper.
+pub fn get(host: &str, path: &str, max: usize) -> Result<Vec<u8>, String> {
+    crate::integrations::http::get(host, path, max)
+}
+
+/// This user's fonts folder.
+fn folder() -> Result<PathBuf, String> {
+    let folder = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("no LOCALAPPDATA")?)
+        .join("Microsoft")
+        .join("Windows")
+        .join("Fonts");
+    std::fs::create_dir_all(&folder)
+        .map_err(|e| format!("could not make the fonts folder: {e}"))?;
+    Ok(folder)
+}
+
+/// Installs a font file for this user as `file`, listed as `name`
+/// (`Rubik Bold (TrueType)`). A file of that name already there stays as it
+/// is. [`tell_fonts_changed`] goes after the last one.
+pub fn install_file(name: &str, file: &std::ffi::OsStr, bytes: &[u8]) -> Result<(), String> {
+    let kind = Path::new(file).extension().unwrap_or_default();
+    let known = ["ttf", "otf", "ttc"]
+        .iter()
+        .any(|k| kind.eq_ignore_ascii_case(k));
+    let starts: [&[u8]; 4] = [&[0, 1, 0, 0], b"OTTO", b"ttcf", b"true"];
+    if !known || !starts.iter().any(|start| bytes.starts_with(start)) {
+        return Err("not a font".into());
+    }
+    let path = folder()?.join(file);
+    if !path.exists() {
+        std::fs::write(&path, bytes)
+            .map_err(|e| format!("could not save {}: {e}", path.display()))?;
+    }
+    register(name, &path)
+}
+
+/// Every app learns the fonts changed.
+pub fn tell_fonts_changed() {
+    // SAFETY: A broadcast that gives up on windows that do not answer.
+    unsafe {
+        let _ = SendMessageTimeoutW(
+            HWND_BROADCAST,
+            WM_FONTCHANGE,
+            WPARAM(0),
+            LPARAM(0),
+            SMTO_ABORTIFHUNG,
+            1000,
+            None,
+        );
+    }
+}
+
 /// Lists the font file under this user's fonts, as Windows' "Install" does,
 /// and loads it for this session.
 fn register(name: &str, file: &Path) -> Result<(), String> {

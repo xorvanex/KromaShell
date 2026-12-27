@@ -2,6 +2,7 @@
 
 pub mod autostart;
 pub mod com;
+pub mod elevation;
 pub mod log;
 pub mod session;
 pub mod sound;

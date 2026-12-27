@@ -2,6 +2,7 @@
 
 pub mod appbar;
 pub mod desktops;
+pub mod monitors;
 pub mod pins;
 pub mod taskbar;
 pub mod tracker;
