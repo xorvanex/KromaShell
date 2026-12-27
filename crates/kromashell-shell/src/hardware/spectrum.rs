@@ -131,12 +131,6 @@ impl Spectrum {
         Self { looks, stop }
     }
 
-    /// Temporary shim kept until Wave 4 migrates callers to [`Self::frame_at`].
-    #[must_use]
-    pub fn frame(&self) -> Frame {
-        self.frame_at(Instant::now())
-    }
-
     /// Interpolated audio state at `now` between the last two snapshots.
     #[must_use]
     pub fn frame_at(&self, now: Instant) -> Frame {

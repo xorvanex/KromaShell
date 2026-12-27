@@ -85,12 +85,6 @@ fn whole(image: &IconImage) -> bool {
 }
 
 impl Subject {
-    /// Legacy convenience wrapper retained until Wave 4 updates callers.
-    #[must_use]
-    pub fn find(image: &IconImage) -> Option<Self> {
-        Self::of(image, &Choice::default())
-    }
-
     /// The front of `image`, found or chosen. `None` when nothing stands
     /// out, or nearly everything does: there would be no depth to show.
     #[must_use]

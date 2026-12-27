@@ -193,12 +193,6 @@ impl Widget {
         self.split && self.kind == "clock"
     }
 
-    /// Legacy shim retained until Wave 4 updates clock callers.
-    #[must_use]
-    pub fn free_date(&self) -> bool {
-        self.date_free && self.kind == "clock" && self.shows("date")
-    }
-
     /// The date an older version let the user move apart from this clock,
     /// as a widget of its own where they had put it.
     pub(crate) fn take_date(&mut self) -> Option<Self> {
