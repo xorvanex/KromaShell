@@ -42,7 +42,7 @@ pub(crate) fn sanitize(mut config: Config) -> Config {
     let mut seen = std::collections::BTreeSet::new();
     config.bar.monitors.selected = std::mem::take(&mut config.bar.monitors.selected)
         .into_iter()
-        .map(|id| id.trim().to_string())
+        .map(|id| id.trim().to_lowercase())
         .filter(|id| !id.is_empty() && seen.insert(id.clone()))
         .collect();
     // Lists saved before an item existed lack it: it joins, switched off,
