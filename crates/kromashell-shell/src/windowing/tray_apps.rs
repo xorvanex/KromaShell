@@ -7,11 +7,17 @@
 //!
 //! Icons are decoded with WIC: call [`running`] on a thread with COM.
 
+use std::time::{Duration, Instant};
+
 use windows::Win32::Foundation::{HWND, LPARAM, WAIT_OBJECT_0, WPARAM};
 use windows::{
     Win32::{
         Foundation::{CloseHandle, ERROR_SUCCESS},
         System::{
+            Diagnostics::ToolHelp::{
+                CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+                TH32CS_SNAPPROCESS,
+            },
             ProcessStatus::K32EnumProcesses,
             Registry::{
                 HKEY, HKEY_CURRENT_USER, KEY_READ, RRF_RT_REG_BINARY, RRF_RT_REG_SZ, RegCloseKey,
@@ -23,28 +29,29 @@ use windows::{
                 TerminateProcess, WaitForSingleObject,
             },
         },
-        UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, PostMessageW, WM_CLOSE},
+        UI::WindowsAndMessaging::{
+            EnumWindows, GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible,
+            PostMessageW, WM_CLOSE,
+        },
     },
     core::{BOOL, HSTRING, PCWSTR, PWSTR, w},
 };
 
 /// How long an app gets to close itself before it is ended.
-const GRACE_MS: u32 = 3000;
+const GRACE: Duration = Duration::from_secs(2);
 
-/// Closes the program at `path`: asks each of its windows (hidden ones
-/// too, where tray apps keep theirs) to close, then ends the processes
-/// still running after a grace period. Tray apps often only hide on
-/// close, so asking is not always enough. Blocks: call it off the UI
-/// thread.
-pub fn quit(path: &str) {
-    let pids: Vec<u32> = running_programs()
-        .into_iter()
+/// Closes the program at `path` for good: asks each of its windows (hidden
+/// ones too, where tray apps keep theirs) to close, and ends whatever is
+/// still running after a moment, including helper processes from the same
+/// folder. Returns whether nothing is left running. Blocks: call off UI thread.
+pub fn quit(path: &str) -> bool {
+    let programs = running_programs();
+    let mut pids: Vec<u32> = programs
+        .iter()
         .filter(|(_, running)| running.eq_ignore_ascii_case(path))
-        .map(|(pid, _)| pid)
+        .map(|(pid, _)| *pid)
         .collect();
-    if pids.is_empty() {
-        return;
-    }
+    let helpers = helpers(path, &pids, &programs, &parents(), &Places::here());
     unsafe extern "system" fn ask(hwnd: HWND, data: LPARAM) -> BOOL {
         // SAFETY: `data` is the address of `pids` for this enumeration.
         let pids = unsafe { &*(data.0 as *const Vec<u32>) };
@@ -58,21 +65,154 @@ pub fn quit(path: &str) {
         }
         BOOL(1)
     }
-    // SAFETY: `pids` outlives the enumeration, which is synchronous; each
-    // process handle is closed after use.
+    let helpers: Vec<u32> = helpers
+        .into_iter()
+        .filter(|pid| !shows_window(&[*pid]))
+        .collect();
+    let mut all = true;
+    // SAFETY: `asked` outlives the synchronous enumeration; handles are opened
+    // before waiting so PIDs cannot be recycled, and each is closed after use.
     unsafe {
-        let _ = EnumWindows(Some(ask), LPARAM(&raw const pids as isize));
+        let asked = pids.clone();
+        pids.extend(helpers);
+        let mut open = Vec::new();
         for pid in pids {
-            let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, false, pid)
-            else {
-                continue;
-            };
-            if WaitForSingleObject(process, GRACE_MS) != WAIT_OBJECT_0 {
-                let _ = TerminateProcess(process, 0);
+            match OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, false, pid) {
+                Ok(process) => open.push(process),
+                Err(error) => {
+                    all = false;
+                    crate::log::line(&format!("tray: cannot end {path} ({pid}): {error}"));
+                }
+            }
+        }
+        let _ = EnumWindows(Some(ask), LPARAM(&raw const asked as isize));
+        let end = Instant::now() + GRACE;
+        for process in open {
+            let left = end.saturating_duration_since(Instant::now()).as_millis() as u32;
+            if WaitForSingleObject(process, left) != WAIT_OBJECT_0
+                && let Err(error) = TerminateProcess(process, 0)
+                && WaitForSingleObject(process, 500) != WAIT_OBJECT_0
+            {
+                all = false;
+                crate::log::line(&format!("tray: cannot end {path}: {error}"));
             }
             let _ = CloseHandle(process);
         }
     }
+    all
+}
+
+fn helpers(
+    path: &str,
+    pids: &[u32],
+    programs: &[(u32, String)],
+    parents: &[(u32, u32)],
+    places: &Places,
+) -> Vec<u32> {
+    let Some((folder, _)) = path.rsplit_once('\\') else {
+        return Vec::new();
+    };
+    let folder = format!("{}\\", folder.to_lowercase());
+    if folder.starts_with(&places.windows) {
+        return Vec::new();
+    }
+    let mut family = pids.to_vec();
+    let own = |root: &String| folder.len() > root.len() && folder.starts_with(root);
+    if places.apps.iter().any(own) {
+        let alone = |pid: u32| {
+            parents
+                .iter()
+                .find(|(p, _)| *p == pid)
+                .is_some_and(|(_, of)| !parents.iter().any(|(p, _)| p == of))
+        };
+        for (pid, program) in programs {
+            if program.to_lowercase().starts_with(&folder) && !family.contains(pid) && alone(*pid) {
+                family.push(*pid);
+            }
+        }
+    }
+    let mut next = 0;
+    while let Some(&parent) = family.get(next) {
+        next += 1;
+        for &(pid, _) in parents.iter().filter(|(_, of)| *of == parent) {
+            let ours = programs
+                .iter()
+                .any(|(p, program)| *p == pid && program.to_lowercase().starts_with(&folder));
+            if ours && !family.contains(&pid) {
+                family.push(pid);
+            }
+        }
+    }
+    family.split_off(pids.len())
+}
+
+struct Places {
+    windows: String,
+    apps: Vec<String>,
+}
+
+impl Places {
+    fn here() -> Self {
+        let folder = |name: &str| {
+            let path = std::env::var(name).ok()?.to_lowercase();
+            (!path.is_empty()).then(|| format!("{}\\", path.trim_end_matches('\\')))
+        };
+        Self {
+            windows: folder("SystemRoot").unwrap_or_else(|| r"c:\windows\".into()),
+            apps: ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
+                .into_iter()
+                .filter_map(folder)
+                .collect(),
+        }
+    }
+}
+
+fn parents() -> Vec<(u32, u32)> {
+    let mut all = Vec::new();
+    // SAFETY: Snapshot read into an entry with matching `dwSize`, closed before returning.
+    unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return all;
+        };
+        let mut entry = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut more = Process32FirstW(snapshot, &raw mut entry).is_ok();
+        while more {
+            all.push((entry.th32ProcessID, entry.th32ParentProcessID));
+            more = Process32NextW(snapshot, &raw mut entry).is_ok();
+        }
+        let _ = CloseHandle(snapshot);
+    }
+    all
+}
+
+fn shows_window(pids: &[u32]) -> bool {
+    struct Search<'a> {
+        pids: &'a [u32],
+        found: bool,
+    }
+    unsafe extern "system" fn look(hwnd: HWND, data: LPARAM) -> BOOL {
+        // SAFETY: `data` is the address of `search` for this enumeration.
+        let search = unsafe { &mut *(data.0 as *mut Search) };
+        let mut pid = 0u32;
+        // SAFETY: Plain read-only window queries.
+        search.found = unsafe {
+            GetWindowThreadProcessId(hwnd, Some(&raw mut pid));
+            search.pids.contains(&pid)
+                && IsWindowVisible(hwnd).as_bool()
+                && GetWindowTextLengthW(hwnd) > 0
+                && !crate::tracker::is_cloaked(hwnd)
+        };
+        BOOL(i32::from(!search.found))
+    }
+    let mut search = Search { pids, found: false };
+    // SAFETY: `search` outlives the synchronous enumeration.
+    unsafe {
+        let _ = EnumWindows(Some(look), LPARAM(&raw mut search as isize));
+    }
+    search.found
 }
 
 use crate::{icons::IconImage, imagery};
@@ -304,7 +444,74 @@ fn running_programs() -> Vec<(u32, String)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{leaf, same_program, stem};
+    use super::{Places, helpers, leaf, same_program, shows_window, stem};
+
+    #[test]
+    fn helpers_are_what_a_program_started_from_its_own_folder() {
+        let programs = [
+            (1, r"C:\App\app.exe".to_string()),
+            (2, r"C:\App\bin\web.exe".to_string()),
+            (3, r"C:\App\bin\gpu.exe".to_string()),
+            (4, r"C:\Other\game.exe".to_string()),
+            (5, r"C:\App\bin\web.exe".to_string()),
+        ];
+        let parents = [(1, 9), (2, 1), (3, 2), (4, 1), (5, 9), (9, 1)];
+        let places = |apps: &str| Places {
+            windows: r"c:\windows\".into(),
+            apps: vec![apps.into()],
+        };
+        let find = |parents: &[(u32, u32)], places: &Places| {
+            helpers(r"c:\app\app.exe", &[1], &programs, parents, places)
+        };
+        assert_eq!(find(&parents, &places(r"d:\")), [2, 3]);
+        let left = [(1, 9), (2, 1), (3, 2), (4, 1), (5, 8), (9, 1)];
+        assert_eq!(find(&left, &places(r"d:\")), [2, 3]);
+        assert_eq!(find(&left, &places(r"c:\")), [5, 2, 3]);
+        let system = [
+            (1, r"C:\Windows\System32\tray.exe".to_string()),
+            (2, r"C:\Windows\System32\other.exe".to_string()),
+        ];
+        let path = r"C:\Windows\System32\tray.exe";
+        assert!(helpers(path, &[1], &system, &[(1, 9), (2, 1)], &places(r"c:\")).is_empty());
+    }
+
+    #[test]
+    fn a_program_showing_a_window_is_told_from_one_that_hid() -> windows::core::Result<()> {
+        use windows::{
+            Win32::UI::WindowsAndMessaging::{
+                CreateWindowExW, DestroyWindow, SW_HIDE, SW_SHOWNOACTIVATE, ShowWindow,
+                WS_EX_NOACTIVATE, WS_POPUP,
+            },
+            core::w,
+        };
+        let pid = [std::process::id()];
+        // SAFETY: Window owned by this test and destroyed before returning.
+        let (hidden, shown, hidden_again) = unsafe {
+            let window = CreateWindowExW(
+                WS_EX_NOACTIVATE,
+                w!("STATIC"),
+                w!("Save changes?"),
+                WS_POPUP,
+                0,
+                0,
+                20,
+                20,
+                None,
+                None,
+                None,
+                None,
+            )?;
+            let hidden = shows_window(&pid);
+            let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
+            let shown = shows_window(&pid);
+            let _ = ShowWindow(window, SW_HIDE);
+            let again = shows_window(&pid);
+            DestroyWindow(window)?;
+            (hidden, shown, again)
+        };
+        assert!(!hidden && shown && !hidden_again);
+        Ok(())
+    }
 
     #[test]
     fn names_programs() {

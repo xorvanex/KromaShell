@@ -19,6 +19,8 @@ pub use hardware::{
 };
 pub use integrations::{claude_usage, google_fonts, plugins, user_fonts, weather};
 pub use media::lyrics;
-pub use os::{autostart, log, session, sound, status, sysinfo, system, updates, user, watch};
+pub use os::{
+    autostart, log, session, sound, start_menu, status, sysinfo, system, updates, user, watch,
+};
 pub use programs::{apps, launcher, names, shell_link, userassist};
 pub use windowing::{appbar, desktops, pins, taskbar, tracker, tray_apps, workarea};

@@ -5,6 +5,7 @@ pub mod com;
 pub mod log;
 pub mod session;
 pub mod sound;
+pub mod start_menu;
 pub mod status;
 pub mod sysinfo;
 pub mod system;

@@ -80,8 +80,15 @@ pub struct Fetcher {
     results: Arc<Mutex<Vec<Found>>>,
     cache: HashMap<Song, Known>,
     pending: Option<Song>,
+    /// Exponential backoff after failed lookups so offline playback never
+    /// triggers a continuous retry storm.
+    failed: Option<(Song, u32, Instant)>,
     chosen: Chosen,
     choices_path: std::path::PathBuf,
+}
+
+fn retry_after(failures: u32) -> Duration {
+    Duration::from_secs((5 << failures.saturating_sub(1).min(4)).min(60))
 }
 
 impl Fetcher {
@@ -102,6 +109,7 @@ impl Fetcher {
             results,
             cache: HashMap::new(),
             pending: None,
+            failed: None,
             chosen: Chosen::load(&choices_path),
             choices_path,
         })
@@ -115,7 +123,13 @@ impl Fetcher {
             let version = known.version(self.chosen.get(song));
             return Some(version.map(|version| version.lines.clone()));
         }
-        self.look_up(song, length, self.chosen.get(song).is_some());
+        let waits = self
+            .failed
+            .as_ref()
+            .is_some_and(|(failed, _, until)| failed == song && Instant::now() < *until);
+        if !waits {
+            self.look_up(song, length, self.chosen.get(song).is_some());
+        }
         None
     }
 
@@ -171,6 +185,7 @@ impl Fetcher {
             }
             match outcome {
                 Ok(mut versions) => {
+                    self.failed = None;
                     // Looked up again: a service that does not answer this
                     // time does not take away what it gave before.
                     if let Some(known) = self.cache.remove(&song) {
@@ -190,10 +205,15 @@ impl Fetcher {
                     let auto = best(&versions);
                     self.cache.insert(song, Known { versions, auto });
                 }
-                Err(()) => crate::log::line(&format!(
-                    "lyrics: lookup failed for \"{}\" by {}; will try again",
-                    song.title, song.artist
-                )),
+                Err(()) => {
+                    crate::log::line(&format!(
+                        "lyrics: lookup failed for \"{}\" by {}; will try again",
+                        song.title, song.artist
+                    ));
+                    let before = self.failed.take().filter(|(failed, ..)| *failed == song);
+                    let failures = before.map_or(0, |(_, n, _)| n) + 1;
+                    self.failed = Some((song, failures, Instant::now() + retry_after(failures)));
+                }
             }
         }
     }
