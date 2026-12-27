@@ -77,10 +77,8 @@ mod tests {
     use std::time::Duration;
 
     fn song(playing: bool) -> SystemState {
-        let track = crate::media::Track {
-            playing,
-            ..Default::default()
-        };
+        let mut track = crate::media::Track::default();
+        track.playing = playing;
         SystemState {
             media: Some(track),
             cover_color: Some(Color::rgba(0.0, 1.0, 0.0, 1.0)),

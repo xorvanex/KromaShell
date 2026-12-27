@@ -461,19 +461,6 @@ fn desktop_label(configured: &str) -> String {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_desktop_label_uses_the_configured_title() {
-        assert_eq!(desktop_label("My PC"), "My PC");
-        assert_eq!(desktop_label("  Mi escritorio  "), "Mi escritorio");
-        assert_eq!(desktop_label(""), kromashell_config::DEFAULT_BAR_TITLE);
-        assert_eq!(desktop_label("   "), kromashell_config::DEFAULT_BAR_TITLE);
-    }
-}
-
 pub(super) fn active_window(ui: &mut Ui, rect: Rect, along: Along) {
     let active = ui.state.active.clone();
     let t = *ui.t;
@@ -516,5 +503,18 @@ pub(super) fn active_window(ui: &mut Ui, rect: Rect, along: Along) {
             let text_rect = Rect::new(cx - shown / 2.0, cy - line / 2.0, shown, line);
             ui.p.text(&label, text_rect, style, a);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_desktop_label_uses_the_configured_title() {
+        assert_eq!(desktop_label("My PC"), "My PC");
+        assert_eq!(desktop_label("  Mi escritorio  "), "Mi escritorio");
+        assert_eq!(desktop_label(""), kromashell_config::DEFAULT_BAR_TITLE);
+        assert_eq!(desktop_label("   "), kromashell_config::DEFAULT_BAR_TITLE);
     }
 }
