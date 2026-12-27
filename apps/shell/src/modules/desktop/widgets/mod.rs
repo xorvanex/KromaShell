@@ -28,7 +28,7 @@ use crate::{
 
 use self::{
     clock::clock,
-    common::{accent, card, palette_for},
+    common::{card, palette_for},
     editor::{grid, handles, toolbar},
     icons::{desk_icon, draw_fence, drop_places},
     lyrics::lyrics,

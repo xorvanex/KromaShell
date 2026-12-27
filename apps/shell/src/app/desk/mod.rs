@@ -9,7 +9,6 @@ mod render;
 
 use std::{sync::Arc, thread};
 
-use kromashell_config::Widget;
 use kromashell_core::geom::Rect;
 use kromashell_shell::{
     desktop_items::{self, DesktopItem},

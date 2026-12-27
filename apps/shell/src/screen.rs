@@ -970,11 +970,6 @@ impl Drop for Screen {
     }
 }
 
-/// The HMONITOR as an isize key.
-pub fn monitor_key(monitor: HMONITOR) -> isize {
-    monitor.0 as isize
-}
-
 mod draw;
 mod layout;
 

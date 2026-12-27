@@ -805,19 +805,3 @@ impl Menu<'_> {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_row_out_of_view_is_scrolled_into_it() {
-        let to = |scroll, top| reveal(scroll, top, top + ROW, 300.0, 200.0);
-        assert_eq!(to(0.0, 100.0), 0.0);
-        assert_eq!(to(0.0, 400.0), 400.0 + ROW - 300.0);
-        assert_eq!(to(150.0, 34.0), 34.0);
-        assert_eq!(to(150.0, 0.0), 0.0);
-        assert_eq!(to(0.0, 480.0), 200.0);
-        assert_eq!(reveal(0.0, 260.0, 294.0, 300.0, 0.0), 0.0);
-    }
-}

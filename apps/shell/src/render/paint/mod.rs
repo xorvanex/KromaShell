@@ -32,8 +32,6 @@ use windows_numerics::Matrix3x2;
 use super::{Gpu, Liquid};
 
 pub use cache::{Cache, forget_image, with_cache};
-pub use effects::turned_point;
-pub use layers::Layer;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Align {

@@ -13,7 +13,8 @@ mod wallpaper;
 mod workers;
 
 pub(in crate::app) use handlers::bar_pins::lands;
-pub(in crate::app) use handlers::bar_pins::replace_ids;
+#[cfg(test)]
+use handlers::bar_pins::replace_ids;
 pub(crate) use handlers::media::plays_from;
 pub(in crate::app) use handlers::media::{clipboard_text, song_of};
 pub(in crate::app) use handlers::windowing::belongs_to_an_app;

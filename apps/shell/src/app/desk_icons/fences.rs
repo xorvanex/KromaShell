@@ -399,7 +399,7 @@ impl App {
         self.mark_desks_dirty();
     }
 
-    fn save_fences(&mut self) {
+    pub(super) fn save_fences(&mut self) {
         let fences = self.config.desktop.fences.clone();
         self.save_config(|c| c.desktop.fences = fences);
     }
