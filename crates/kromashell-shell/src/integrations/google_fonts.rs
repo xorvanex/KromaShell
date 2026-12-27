@@ -23,7 +23,6 @@ use windows::{
     core::{HSTRING, w},
 };
 
-use crate::integrations::http::get;
 /// The catalogue is about 3 MB; a font file rarely passes a few MB.
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 /// How long the saved catalogue is used before it is fetched again.

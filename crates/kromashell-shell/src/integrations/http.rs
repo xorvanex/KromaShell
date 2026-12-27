@@ -163,6 +163,14 @@ pub(crate) fn get_status(
     get_status_with_headers(host, path, max, timeout_ms, "")
 }
 
+/// Fetches `https://host/path` up to `max` bytes, returning `None` on non-200 or error.
+pub fn get_large(host: &str, path: &str, max: usize) -> Option<Vec<u8>> {
+    match get_status_with_headers(host, path, max, 10_000, "") {
+        Some((200, body)) => Some(body),
+        _ => None,
+    }
+}
+
 /// Fetches `https://host/path` with optional CRLF-terminated headers.
 pub(crate) fn get_status_with_headers(
     host: &str,
