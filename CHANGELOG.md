@@ -8,15 +8,35 @@ copia la sección de la versión que se publica a la release de GitHub.
 
 > **Origin / Origen:** This repository was created starting from **v0.2.3** of
 > the official [Norbanner](https://github.com/NobodyNot543/Norbanner) repository.
-> Releases `v0.2.4`–`v0.2.9` were integrated into `v1.1.0`, and `v0.2.10`–`v0.2.40`
-> were integrated into `v1.3.0`. Older history was omitted here to keep only
-> the versions published in KromaShell.
+> Releases `v0.2.4`–`v0.2.9` were integrated into `v1.1.0`, `v0.2.10`–`v0.2.40`
+> were integrated into `v1.3.0`, and `v0.2.41` was integrated into `v1.4.0`.
+> Older history was omitted here to keep only the versions published in KromaShell.
 >
 > Este repositorio fue creado a partir de la versión **v0.2.3** del repositorio
 > oficial de [Norbanner](https://github.com/NobodyNot543/Norbanner). Los cambios
-> de `v0.2.4`–`v0.2.9` se integraron en `v1.1.0`, y los de `v0.2.10`–`v0.2.40`
-> en `v1.3.0`. Se omite el historial anterior para conservar únicamente las
-> versiones publicadas en KromaShell.
+> de `v0.2.4`–`v0.2.9` se integraron en `v1.1.0`, los de `v0.2.10`–`v0.2.40`
+> en `v1.3.0` y los de `v0.2.41` en `v1.4.0`. Se omite el historial anterior
+> para conservar únicamente las versiones publicadas en KromaShell.
+
+## [1.4.0]
+
+### English
+
+- **Four new frameless bar styles**: added `islands`, `glass`, `float`, and `dock` bar styles on any edge alongside the existing `frame` style (`Settings → Bar → Bar style`), with `centered` apps mode and live previews.
+- **Notification centre (`inbox`)**: added a bell icon on the bar that stores KromaShell's own notices (charger, timer, updates, wallpaper changes, and errors) persistently in `%APPDATA%\KromaShell\notifications.json`, with a button to open Windows' notification centre (`ms-actioncenter:`).
+- **Low battery notices**: added automatic low battery notices at 20% and 10% (both popout notice and notification centre entry).
+- **Centered app & folder bubbles**: bubbles over hovered bar icons now center cleanly over their app or folder button.
+- **Auto-hide bar fix**: hidden bars wake sooner (especially beside another monitor: `14.0` px reach vs `6.0` px), stay open while a bubble is open or held, and wait `350ms` (`BAR_LEFT`) before hiding again.
+- **Updated icons & localization**: updated `assets/fonts/MaterialSymbolsRounded.ttf` for the `notifications` and `battery_alert` glyphs, and added native localized keys across all 8 Settings locales and all 4 Shell languages.
+
+### Español
+
+- **Cuatro nuevos estilos de barra sin marco**: se añadieron los estilos `islands`, `glass`, `float` y `dock` en cualquier borde junto al estilo `frame` existente (`Ajustes → Barra → Estilo de barra`), con modo de aplicaciones centradas (`centered`) y vistas previas en vivo.
+- **Centro de notificaciones (`inbox`)**: se añadió un icono de campana en la barra que guarda de forma persistente los avisos propios de KromaShell (cargador, temporizador, actualizaciones, cambios de fondo y errores) en `%APPDATA%\KromaShell\notifications.json`, con un botón para abrir el centro de notificaciones de Windows (`ms-actioncenter:`).
+- **Avisos de batería baja**: se añadieron avisos automáticos de batería baja al 20% y al 10% (tanto en popout como en el centro de notificaciones).
+- **Burbujas centradas en apps y carpetas**: las burbujas que aparecen al pasar el ratón sobre los iconos de la barra ahora se centran sobre su botón de aplicación o carpeta.
+- **Corrección de la barra auto-ocultable**: la barra oculta despierta antes (especialmente junto a otro monitor: alcance de `14.0` px frente a `6.0` px), permanece abierta mientras haya una burbuja abierta o sostenida y espera `350ms` (`BAR_LEFT`) antes de volver a ocultarse.
+- **Iconos y traducciones actualizadas**: se actualizó `assets/fonts/MaterialSymbolsRounded.ttf` con los glifos `notifications` y `battery_alert`, y se añadieron las claves localizadas en los 8 idiomas de Ajustes y los 4 idiomas del Shell.
 
 ## [1.3.0]
 
