@@ -7,6 +7,7 @@ use crate::app::UPDATE_EVERY;
 use crate::app::UPDATE_IDLE;
 use crate::media::Control;
 use crate::modules::Edge;
+use crate::strings;
 use kromashell_shell::desktops;
 use std::path::Path;
 use std::path::PathBuf;

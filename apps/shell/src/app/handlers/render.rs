@@ -24,6 +24,7 @@ use crate::hotkeys;
 use crate::modules::Edge;
 use crate::modules::bar;
 use crate::state::Clock;
+use crate::strings;
 use crate::tokens::Tokens;
 use kromashell_config::Side;
 use kromashell_shell::session as shell_session;
