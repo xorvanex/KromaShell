@@ -21,7 +21,7 @@ pub use drawers::{dashboard, launcher, osd, session, weather};
 pub use editor::inspector;
 pub use media::{lyric_fx, lyrics};
 pub use overlays::{confirm, start_play as overlay};
-pub use popouts::{battery, bluetooth, keyboard, mixer, notice, update, wifi};
+pub use popouts::{battery, bluetooth, inbox, keyboard, mixer, notice, update, wifi};
 
 use std::time::Instant;
 

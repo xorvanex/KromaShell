@@ -40,11 +40,13 @@ fn apps_hidden(ui: &Ui, apps: &Apps, fit: Fit) -> Vec<(usize, DesktopApp)> {
 
 pub(super) fn item_height(ui: &Ui, apps: &Apps, index: usize, fit: Fit) -> f32 {
     let shown = apps_shown(ui, apps, index, fit) as f32;
-    (shown * (ui.t.bar_tile + 2.0) - 2.0).max(0.0)
+    let cells = super::cells(ui);
+    (shown * (cells.side + cells.gap) - cells.gap).max(0.0)
 }
 
 pub(super) fn workspaces_height(ui: &Ui, apps: &Apps, fit: Fit) -> f32 {
     let t = ui.t;
+    let pad = super::cells(ui).pad;
     let groups: Vec<f32> = visible_desktops(apps)
         .iter()
         .map(|&i| item_height(ui, apps, i, fit))
@@ -56,19 +58,17 @@ pub(super) fn workspaces_height(ui: &Ui, apps: &Apps, fit: Fit) -> f32 {
         apps.iter().any(|list| list.len() > fit.max_tiles) && ui.config.bar.workspaces.show_windows;
     let folders = folders_length(ui, more);
     if groups.is_empty() {
-        return folders + t.padding.small * 2.0;
+        return folders + pad * 2.0;
     }
-    groups.iter().sum::<f32>()
-        + group_gap(t) * groups.len() as f32
-        + folders
-        + t.padding.small * 2.0
+    groups.iter().sum::<f32>() + group_gap(t) * groups.len() as f32 + folders + pad * 2.0
 }
 
 /// The length the app folders, the + and (with `more`) the button of the
 /// hidden apps take along the bar.
 pub(super) fn folders_length(ui: &Ui, more: bool) -> f32 {
     let n = ui.config.bar.folders.len() + 1 + usize::from(more);
-    n as f32 * (ui.t.bar_tile + 2.0) - 2.0
+    let cells = super::cells(ui);
+    n as f32 * (cells.side + cells.gap) - cells.gap
 }
 
 /// Space between two workspaces' apps, with a divider in it.
@@ -96,13 +96,22 @@ pub(super) fn workspaces(
     }
     let current = ui.state.desktops.current;
     let front = ui.state.active.as_ref().map(|w| w.hwnd);
-    let side = t.bar_tile;
+    let style = super::Pieces::of(ui.config);
+    let super::Cells { side, gap, pad } = super::cells(ui);
+    // On an island of its own every cell is a pane, and the icon in it as
+    // large as anywhere else.
+    let islands = style == Some(super::Pieces::Islands);
+    let round = if islands {
+        t.rounding.medium.min(side / 2.0)
+    } else {
+        side * 0.24
+    };
     let (cx, cy) = rect.center();
     let start = along.span(rect).0;
 
     // Lay out each workspace's apps, a divider between workspaces.
     let mut tiles: Vec<(usize, Rect, DesktopApp)> = Vec::new();
-    let mut pos = start + t.padding.small;
+    let mut pos = start + pad;
     let mut first = true;
     for i in visible_desktops(apps) {
         let shown = apps_shown(ui, apps, i, fit);
@@ -110,17 +119,19 @@ pub(super) fn workspaces(
             continue;
         }
         if !first {
-            let gap = group_gap(&t);
+            let apart = group_gap(&t);
             let divider = match along {
                 Along::Vertical => {
-                    Rect::new(cx - side * 0.3, pos + gap / 2.0 - 0.75, side * 0.6, 1.5)
+                    Rect::new(cx - side * 0.3, pos + apart / 2.0 - 0.75, side * 0.6, 1.5)
                 }
                 Along::Horizontal => {
-                    Rect::new(pos + gap / 2.0 - 0.75, cy - side * 0.3, 1.5, side * 0.6)
+                    Rect::new(pos + apart / 2.0 - 0.75, cy - side * 0.3, 1.5, side * 0.6)
                 }
             };
-            ui.p.rect(divider, 0.75, pal.outline_variant);
-            pos += gap;
+            if !islands {
+                ui.p.rect(divider, 0.75, pal.outline_variant);
+            }
+            pos += apart;
         }
         first = false;
         for app in apps[i].iter().take(shown).cloned() {
@@ -129,9 +140,9 @@ pub(super) fn workspaces(
                 Along::Horizontal => Rect::new(pos, cy - side / 2.0, side, side),
             };
             tiles.push((i, tile, app));
-            pos += side + 2.0;
+            pos += side + gap;
         }
-        pos -= 2.0;
+        pos -= gap;
     }
     state.hidden = apps_hidden(ui, apps, fit);
     let more = (!state.hidden.is_empty()).then_some(MORE);
@@ -139,17 +150,19 @@ pub(super) fn workspaces(
     let mut folder_tiles: Vec<(usize, Rect)> = Vec::new();
     {
         if !first {
-            let gap = group_gap(&t);
+            let apart = group_gap(&t);
             let divider = match along {
                 Along::Vertical => {
-                    Rect::new(cx - side * 0.3, pos + gap / 2.0 - 0.75, side * 0.6, 1.5)
+                    Rect::new(cx - side * 0.3, pos + apart / 2.0 - 0.75, side * 0.6, 1.5)
                 }
                 Along::Horizontal => {
-                    Rect::new(pos + gap / 2.0 - 0.75, cy - side * 0.3, 1.5, side * 0.6)
+                    Rect::new(pos + apart / 2.0 - 0.75, cy - side * 0.3, 1.5, side * 0.6)
                 }
             };
-            ui.p.rect(divider, 0.75, pal.outline_variant);
-            pos += gap;
+            if !islands {
+                ui.p.rect(divider, 0.75, pal.outline_variant);
+            }
+            pos += apart;
         }
         for k in (0..=ui.config.bar.folders.len()).chain(more) {
             let tile = match along {
@@ -157,8 +170,27 @@ pub(super) fn workspaces(
                 Along::Horizontal => Rect::new(pos, cy - side / 2.0, side, side),
             };
             folder_tiles.push((k, tile));
-            pos += side + 2.0;
+            pos += side + gap;
         }
+    }
+
+    match style {
+        Some(style @ super::Pieces::Islands) => {
+            for tile in tiles
+                .iter()
+                .map(|(_, tile, _)| tile)
+                .chain(folder_tiles.iter().map(|(_, tile)| tile))
+            {
+                super::pane(ui, *tile, round, style);
+            }
+        }
+        // Every app stands on a light tile.
+        Some(super::Pieces::Glass) => {
+            for (_, tile, _) in &tiles {
+                ui.p.rect(*tile, round, pal.on_surface.with_alpha(0.12));
+            }
+        }
+        _ => {}
     }
 
     // The selector slides to the app in front: a soft tinted square with a
@@ -193,11 +225,9 @@ pub(super) fn workspaces(
             Along::Vertical => Rect::new(cx - side / 2.0, at, side, side),
             Along::Horizontal => Rect::new(at, cy - side / 2.0, side, side),
         };
-        ui.p.rect(square, side * 0.24, a.with_alpha(0.22));
-        let accent = match along {
-            Along::Vertical => Rect::new(rect.x + 1.5, at + side * 0.25, 3.0, side * 0.5),
-            Along::Horizontal => Rect::new(at + side * 0.25, rect.y + 1.5, side * 0.5, 3.0),
-        };
+        ui.p.rect(square, round, a.with_alpha(0.22));
+        let long = if islands { side * 0.36 } else { side * 0.5 };
+        let accent = super::mark(ui.config, rect, along, at + side / 2.0, long);
         ui.p.rect_gradient(accent, 1.5, a, b);
     }
 
@@ -214,11 +244,13 @@ pub(super) fn workspaces(
         let action = app.action(i);
         let open = !app.windows.is_empty();
         // An open app stands on a tile of its own; a pinned one does not.
-        if open && !is_front && here {
-            ui.p.rect(tile, side * 0.24, pal.on_surface.with_alpha(0.07));
+        if open && !is_front && here && style.is_none() {
+            ui.p.rect(tile, round, pal.on_surface.with_alpha(0.07));
         }
-        let hovered = ui.button(tile, side * 0.24, pal.on_surface, action);
-        let icon = tile.inset(side * if hovered { 0.06 } else { 0.1 });
+        let hovered = ui.button(tile, round, pal.on_surface, action);
+        let icon = tile
+            .centered(t.bar_tile, t.bar_tile)
+            .inset(t.bar_tile * if hovered { 0.06 } else { 0.1 });
         // Pinned apps that are not open are dimmed a little, and those on
         // other workspaces more.
         let opacity = match (open, here) {
@@ -237,10 +269,12 @@ pub(super) fn workspaces(
         }
         // Open, not in front: a dot where the one in front has its line.
         if open && !is_front {
-            let dot = match along {
-                Along::Vertical => Rect::new(rect.x + 1.5, tile.center().1 - 2.5, 3.0, 5.0),
-                Along::Horizontal => Rect::new(tile.center().0 - 2.5, rect.y + 1.5, 5.0, 3.0),
+            let (x, y) = tile.center();
+            let middle = match along {
+                Along::Vertical => y,
+                Along::Horizontal => x,
             };
+            let dot = super::mark(ui.config, rect, along, middle, 5.0);
             ui.p.rect(dot, 1.5, pal.on_surface_variant.with_alpha(opacity * 0.8));
         }
         // How many windows it has, unless the numbers of the keys show.
@@ -259,7 +293,11 @@ pub(super) fn workspaces(
             }
         }
     }
-    folders(ui, state, &folder_tiles, side, a, along);
+    // The folders' own drawing is as large as an app's tile.
+    for (_, tile) in &mut folder_tiles {
+        *tile = tile.centered(t.bar_tile, t.bar_tile);
+    }
+    folders(ui, state, &folder_tiles, t.bar_tile, a, along);
 }
 
 /// What the badge of an app with `windows` windows says.
@@ -279,13 +317,13 @@ pub fn windows_badge(ui: &mut Ui, tile: Rect, windows: usize) {
 
 /// Which of a tile's right corners a badge sits on.
 #[derive(Clone, Copy)]
-enum Corner {
+pub(super) enum Corner {
     Top,
     Bottom,
 }
 
 /// A small pill with a number on a corner of `tile`.
-fn corner_badge(
+pub(super) fn corner_badge(
     p: &mut crate::render::Painter,
     tile: Rect,
     corner: Corner,

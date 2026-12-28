@@ -370,6 +370,7 @@ export function App() {
     { section: "style", label: t.resetThemeColour, target: "theme-colour", keywords: "reset colour color restablecer tema" },
     { section: "bar", label: t.barPersistent, hint: t.barPersistentHint, target: "bar-position", keywords: "bar persistent siempre visible" },
     { section: "bar", label: t.barSide, target: "bar-position", keywords: "bar side position izquierda derecha arriba abajo" },
+    { section: "bar", label: t.barStyle, hint: t.barStyleHint, target: "bar-position", keywords: "bar style estilo islands islas glass cristal float flotante dock frame marco sin borde transparente" },
     { section: "bar", label: t.barSize, target: "bar-position", keywords: "bar size tamano barra" },
     { section: "bar", label: t.barCentered, target: "bar-position", keywords: "bar centered centrada" },
     { section: "bar", label: t.barIconSize, hint: t.barIconSizeHint, target: "bar-position", keywords: "bar icon size tamaño iconos barra pequeño mediano grande small large" },

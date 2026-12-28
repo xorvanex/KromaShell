@@ -33,6 +33,9 @@ pub(crate) fn sanitize(mut config: Config) -> Config {
     config.bar.workspaces.shown = config.bar.workspaces.shown.clamp(1, 20);
     config.bar.custom_icon_size = config.bar.custom_icon_size.clamp(20, 100);
     config.bar.logo_rounding = config.bar.logo_rounding.min(100);
+    if !config.bar.frameless() {
+        config.bar.style = "frame".into();
+    }
     let title = config.bar.default_title.trim().to_string();
     config.bar.default_title = if title.is_empty() {
         DEFAULT_BAR_TITLE.to_string()
@@ -63,6 +66,18 @@ pub(crate) fn sanitize(mut config: Config) -> Config {
                 },
             );
         }
+    }
+    // The bell, new: on, before the user's picture (or last).
+    if !config.bar.entries.iter().any(|e| e.id == "notifications") {
+        let entries = &mut config.bar.entries;
+        let at = entries.iter().position(|e| e.id == "power");
+        entries.insert(
+            at.unwrap_or(entries.len()),
+            Entry {
+                id: "notifications".to_string(),
+                enabled: true,
+            },
+        );
     }
     // The bar's music item, new: before the tray (or the weather, or
     // the clock), on, since it only shows while something plays.

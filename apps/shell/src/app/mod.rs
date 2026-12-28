@@ -159,6 +159,12 @@ pub(in crate::app) const TIMER_START: usize = 43;
 /// The Windows key held for a moment: the bar's apps show their numbers.
 pub(in crate::app) const TIMER_NUMBERS: usize = 44;
 
+/// A bar that hides may have to go: the pointer left it a moment ago.
+pub(in crate::app) const TIMER_BAR: usize = 70;
+
+/// How long a bar that hides waits for the pointer to come back.
+pub(in crate::app) const BAR_LEFT: Duration = Duration::from_millis(350);
+
 /// A moment after an app is installed or removed, so the shortcut or
 /// package registration has settled before enumerating `shell:AppsFolder`.
 pub(in crate::app) const TIMER_APPS: usize = 45;
@@ -503,7 +509,7 @@ mod tests {
     use crate::actions::Action;
     use crate::app::{
         handlers::{
-            audio_net::battery_click_outside,
+            audio_net::clicked_outside,
             events::is_windows_arrow,
             launcher::{can_run_as_admin, starting},
         },
@@ -621,13 +627,12 @@ mod tests {
     #[test]
     fn battery_clicks_only_close_outside_the_popout() {
         let content = kromashell_core::geom::Rect::new(100.0, 100.0, 200.0, 200.0);
-        assert!(!battery_click_outside(content, (150.0, 150.0), None));
-        assert!(battery_click_outside(content, (50.0, 50.0), None));
-        assert!(!battery_click_outside(
-            content,
-            (50.0, 50.0),
-            Some(&Action::ToggleBattery)
-        ));
+        let own = Action::ToggleBattery;
+        assert!(!clicked_outside(content, (150.0, 150.0), None, &own));
+        assert!(clicked_outside(content, (50.0, 50.0), None, &own));
+        assert!(!clicked_outside(content, (50.0, 50.0), Some(&own), &own));
+        let other = Some(&Action::ToggleInbox);
+        assert!(clicked_outside(content, (50.0, 50.0), other, &own));
     }
 
     #[test]

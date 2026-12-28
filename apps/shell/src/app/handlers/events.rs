@@ -7,6 +7,7 @@ use crate::app::LOGO_EVERY;
 use crate::app::POINTER_EVERY;
 use crate::app::START_CHECKS;
 use crate::app::TIMER_APPS;
+use crate::app::TIMER_BAR;
 use crate::app::TIMER_BLINK;
 use crate::app::TIMER_DESK_ANIM;
 use crate::app::TIMER_DWELL;
@@ -40,7 +41,7 @@ use crate::app::WM_STAR_TOGGLE;
 use crate::app::WM_SYSTEM_OSD;
 use crate::app::WM_WALLPAPER;
 use crate::app::WM_WORKER;
-use crate::app::handlers::audio_net::battery_click_outside;
+use crate::app::handlers::audio_net::clicked_outside;
 use crate::app::handlers::windowing::full_screen_app;
 use crate::app::handlers::windowing::windows_panel_in_front;
 use crate::bluetooth;
@@ -320,13 +321,24 @@ impl App {
                         _ => None,
                     });
                 let battery_outside = screen.battery.wanted
-                    && battery_click_outside(
+                    && clicked_outside(
                         screen.placements.battery.content,
                         (lx, ly),
                         released.as_ref(),
+                        &Action::ToggleBattery,
+                    );
+                let inbox_outside = screen.inbox.wanted
+                    && clicked_outside(
+                        screen.placements.inbox.content,
+                        (lx, ly),
+                        released.as_ref(),
+                        &Action::ToggleInbox,
                     );
                 if battery_outside {
                     self.close_battery();
+                }
+                if inbox_outside {
+                    self.close_inbox();
                 }
                 if pressed.is_none() && released.is_none() && self.click_through_frame(i, lx, ly) {
                     return;
@@ -369,6 +381,7 @@ impl App {
                     }
                     Some(Action::CalendarMonth(_)) => self.perform(Action::CalendarMonth(-step)),
                     Some(Action::LyricsOffset(_)) => self.perform(Action::LyricsOffset(step)),
+                    Some(Action::InboxScroll(_)) => self.perform(Action::InboxScroll(-step)),
                     Some(Action::ShelfScroll(_)) => self.perform(Action::ShelfScroll(-step)),
                     Some(Action::LauncherListScroll(_)) => {
                         self.perform(Action::LauncherListScroll(-step));
@@ -479,6 +492,13 @@ impl App {
                 }
                 self.poll_pointer();
             }
+            Event::Timer(TIMER_BAR) => {
+                // SAFETY: One-shot: stop it.
+                unsafe {
+                    let _ = KillTimer(Some(self.control), TIMER_BAR);
+                }
+                self.poll_pointer();
+            }
             Event::Timer(TIMER_POINTER) => {
                 // SAFETY: One-shot: stop it.
                 unsafe {
@@ -521,7 +541,7 @@ impl App {
                                 crate::modules::dashboard::Page::Dashboard
                             )
                     });
-                    let neon = self.config.appearance.neon();
+                    let neon = self.neon_shows();
                     let bar_music = self.bar_music();
                     // The frame and the bar follow the music at a calmer
                     // rate than the pointer poll: each redraw covers whole
@@ -679,7 +699,7 @@ impl App {
                     // SAFETY: Retimes our own window's timer.
                     unsafe { SetTimer(Some(self.control), TIMER_LOGO, next, None) };
                 }
-                let border = self.config.border.thickness;
+                let border = self.config.frame_depth();
                 for screen in &mut self.screens {
                     screen.tick |= crate::app::lifecycle::shows_logo(screen, border);
                 }

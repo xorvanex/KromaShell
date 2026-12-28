@@ -26,12 +26,15 @@ use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 use windows::Win32::UI::WindowsAndMessaging::SetTimer;
 
-pub(in crate::app) fn battery_click_outside(
+/// Whether a click is away from an open panel, and not on the button that
+/// closes it by itself (`own`).
+pub(in crate::app) fn clicked_outside(
     content: kromashell_core::geom::Rect,
     point: (f32, f32),
     action: Option<&Action>,
+    own: &Action,
 ) -> bool {
-    !content.contains(point.0, point.1) && action != Some(&Action::ToggleBattery)
+    !content.contains(point.0, point.1) && action != Some(own)
 }
 
 impl App {
@@ -46,6 +49,64 @@ impl App {
             }
         }
         self.input.keyboard = None;
+    }
+
+    pub(in crate::app) fn close_inbox(&mut self) {
+        let now = Instant::now();
+        let scale = self.config.appearance.anim();
+        for screen in &mut self.screens {
+            if screen.inbox.wanted {
+                screen.inbox.set(false, scale, now);
+                screen.set_activatable(false);
+                screen.dirty = true;
+            }
+        }
+        self.input.keyboard = None;
+    }
+
+    /// Opens the notification centre on the pointer's screen (it takes the
+    /// keyboard, for Esc), or closes it.
+    pub(in crate::app) fn toggle_inbox(&mut self) {
+        if self.screens.iter().any(|s| s.inbox.wanted) {
+            self.close_keyboard_drawers();
+            return;
+        }
+        let Some(i) = self.pointer_screen() else {
+            return;
+        };
+        // It opens where the control centre was: never both, not even while
+        // one closes.
+        let before = self.leave_control_centre(i);
+        self.state.inbox.open();
+        let (scale, now) = (self.config.appearance.anim(), Instant::now());
+        let screen = &mut self.screens[i];
+        screen.inbox.set(true, scale, now);
+        screen.inbox.open_from(before, scale, now);
+        screen.set_activatable(true);
+        screen.dirty = true;
+        let (hwnd, id) = (screen.hwnd, screen.id());
+        let front = tracker::foreground_window();
+        if !self.screens.iter().any(|s| s.id() == front) {
+            self.input.previous_front = front;
+        }
+        self.input.keyboard = Some(id);
+        take_focus(hwnd);
+    }
+
+    /// Keeps what the user was told, for the notification centre.
+    pub(in crate::app) fn remember(
+        &mut self,
+        kind: crate::data::inbox::Kind,
+        title: &str,
+        body: &str,
+    ) {
+        let now = crate::data::inbox::now();
+        self.state.inbox.push(kind, title, body, now);
+        // Already in front of the user.
+        if self.screens.iter().any(|s| s.inbox.wanted) {
+            self.state.inbox.see();
+        }
+        self.mark_all_dirty();
     }
 
     /// Opens the Wi-Fi panel on the pointer's screen (it takes the keyboard,
@@ -497,12 +558,11 @@ mod tests {
     #[test]
     fn battery_click_outside_respects_bounds_and_toggle_button() {
         let rect = kromashell_core::geom::Rect::new(10.0, 20.0, 100.0, 50.0);
-        assert!(!battery_click_outside(rect, (50.0, 40.0), None));
-        assert!(battery_click_outside(rect, (5.0, 40.0), None));
-        assert!(!battery_click_outside(
-            rect,
-            (5.0, 40.0),
-            Some(&Action::ToggleBattery)
-        ));
+        let own = Action::ToggleBattery;
+        assert!(!clicked_outside(rect, (50.0, 40.0), None, &own));
+        assert!(clicked_outside(rect, (5.0, 40.0), None, &own));
+        assert!(!clicked_outside(rect, (5.0, 40.0), Some(&own), &own));
+        let other = Some(&Action::ToggleInbox);
+        assert!(clicked_outside(rect, (5.0, 40.0), other, &own));
     }
 }

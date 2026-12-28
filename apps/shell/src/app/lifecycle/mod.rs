@@ -531,6 +531,7 @@ impl App {
             theme_other: Theme::default(),
             state: SystemState {
                 shelf: crate::shelf::Shelf::load(),
+                inbox: crate::data::inbox::Inbox::load(crate::data::inbox::path()),
                 ..Default::default()
             },
             launcher: LauncherState::default(),

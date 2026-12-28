@@ -46,7 +46,13 @@ pub fn is_known_command(command: &str) -> bool {
                 | [
                     "drawers",
                     "toggle" | "open" | "close",
-                    "launcher" | "session" | "dashboard" | "wifi" | "bluetooth" | "battery"
+                    "launcher"
+                        | "session"
+                        | "dashboard"
+                        | "wifi"
+                        | "bluetooth"
+                        | "battery"
+                        | "notifications"
                 ]
                 | [
                     "launcher" | "session" | "dashboard",
@@ -62,7 +68,7 @@ pub fn is_known_command(command: &str) -> bool {
                 | ["workspace", _]
                 | ["osd", "show" | "mixer"]
                 | [
-                    "wifi" | "bluetooth" | "battery",
+                    "wifi" | "bluetooth" | "battery" | "notifications",
                     "toggle" | "open" | "close"
                 ]
                 | ["update", "progress", _]
@@ -274,6 +280,11 @@ impl App {
                 .update_check
                 .save(&update_check_path(&self.config_path));
             if pending == current {
+                self.remember(
+                    crate::data::inbox::Kind::Update,
+                    &format!("KromaShell {pending}"),
+                    strings::word("inbox_updated"),
+                );
                 self.state.update = Some(pending);
                 self.state.update_status = crate::modules::update::UpdateStatus::Done;
                 self.workers.update_done = Some(Instant::now());
@@ -298,6 +309,13 @@ impl App {
             || !newer(&pending, env!("CARGO_PKG_VERSION"))
         {
             return;
+        }
+        if self.state.update.as_ref() != Some(&pending) {
+            self.remember(
+                crate::data::inbox::Kind::Update,
+                &format!("KromaShell {pending}"),
+                strings::word("inbox_update"),
+            );
         }
         self.state.update = Some(pending);
         self.state.update_status = crate::modules::update::UpdateStatus::Offered;
@@ -347,6 +365,7 @@ impl App {
                     "wifi" => self.screens.iter().any(|s| s.wifi.wanted),
                     "bluetooth" => self.screens.iter().any(|s| s.bluetooth.wanted),
                     "battery" => self.screens.iter().any(|s| s.battery.wanted),
+                    "notifications" => self.screens.iter().any(|s| s.inbox.wanted),
                     _ => false,
                 };
                 let want = match *verb {
@@ -362,6 +381,7 @@ impl App {
                         "wifi" => self.toggle_wifi(),
                         "bluetooth" => self.toggle_bluetooth(),
                         "battery" => self.toggle_battery(),
+                        "notifications" => self.toggle_inbox(),
                         _ => {}
                     }
                 }

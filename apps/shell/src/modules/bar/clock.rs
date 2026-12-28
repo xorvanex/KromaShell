@@ -159,3 +159,60 @@ pub(super) fn clock(ui: &mut Ui, rect: Rect, fit: Fit, along: Along) {
         }
     }
 }
+
+/// The time and the date as a bar without a frame shows them lying down, one
+/// over the other, each with its style.
+fn two_lines(ui: &Ui) -> [(String, TextStyle, Color); 2] {
+    let t = ui.t;
+    let clock = ui.state.clock;
+    let twelve = ui.config.services.use_twelve_hour_clock;
+    let mut time = format!("{}:{:02}", clock.hour_text(twelve), clock.minute);
+    if ui.config.bar.clock.show_seconds {
+        time.push_str(&format!(":{:02}", clock.second));
+    }
+    if twelve {
+        time.push_str(if clock.hour >= 12 { " PM" } else { " AM" });
+    }
+    let date = crate::state::format_date(clock.year, clock.month, clock.day, "ddd d MMM");
+    let time = (
+        time,
+        TextStyle::new(t.font.normal).weight(CLOCK_WEIGHT).center(),
+        ui.pal.on_surface,
+    );
+    let date = (
+        date.replace('.', ""),
+        TextStyle::new(t.font.small).weight(500.0).center(),
+        ui.pal.on_surface_variant,
+    );
+    if super::Pieces::of(ui.config) == Some(super::Pieces::Islands) {
+        [date, time]
+    } else {
+        [time, date]
+    }
+}
+
+pub(super) fn two_line_clock_length(ui: &mut Ui) -> f32 {
+    let mut longest: f32 = 0.0;
+    for (text, style, _) in two_lines(ui) {
+        // As wide whatever the digits, so nothing moves as time goes by.
+        let widest: String = text
+            .chars()
+            .map(|c| if c.is_ascii_digit() { '0' } else { c })
+            .collect();
+        longest = longest.max(ui.p.measure(&widest, style).0);
+    }
+    // Slack: text laid out at exactly its width gets ellipsised.
+    longest + 6.0 + ui.t.padding.small * 2.0
+}
+
+pub(super) fn two_line_clock(ui: &mut Ui, rect: Rect) {
+    let on = ui.pal.on_surface;
+    ui.button(rect, ui.t.rounding.medium, on, Action::ToggleDashboard);
+    let lines = two_lines(ui);
+    let heights = lines.each_ref().map(|(_, style, _)| style.size * 1.3);
+    let mut y = rect.center().1 - (heights[0] + heights[1]) / 2.0;
+    for ((text, style, colour), h) in lines.into_iter().zip(heights) {
+        ui.p.text(&text, Rect::new(rect.x, y, rect.w, h), style, colour);
+        y += h;
+    }
+}

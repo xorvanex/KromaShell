@@ -1,5 +1,6 @@
 use crate::actions::Action;
 use crate::app::App;
+use crate::app::BAR_LEFT;
 use crate::app::EDGE_DWELL;
 use crate::app::KEYBOARD_LEFT;
 use crate::app::LOGO_EVERY;
@@ -7,6 +8,7 @@ use crate::app::OSD_DWELL;
 use crate::app::POINTER_LINGER;
 use crate::app::PREVIEW_DWELL;
 use crate::app::REST_AFTER;
+use crate::app::TIMER_BAR;
 use crate::app::TIMER_DWELL;
 use crate::app::TIMER_LOGO;
 use crate::app::TIMER_POLL;
@@ -168,12 +170,32 @@ impl App {
         self.desk_second(minute_changed);
         let battery = system::battery();
         if battery != self.state.battery {
-            if let (Some(before), Some(after)) = (self.state.battery, battery)
-                && before.charging != after.charging
-            {
-                self.state.plug = Some((after.charging, Instant::now()));
-            }
+            let before = self.state.battery;
             self.state.battery = battery;
+            if let (Some(before), Some(after)) = (before, battery) {
+                let percent = format!("{} %", after.percent);
+                if before.charging != after.charging {
+                    self.state.plug = Some((after.charging, Instant::now()));
+                    let word = if after.charging {
+                        "battery_charging"
+                    } else {
+                        "plug_unplugged"
+                    };
+                    self.remember(
+                        crate::data::inbox::Kind::Charger,
+                        strings::word(word),
+                        &percent,
+                    );
+                }
+                if !after.charging && crate::data::inbox::went_low(before.percent, after.percent) {
+                    self.tell_as(
+                        crate::modules::notice::Kind::LowBattery,
+                        crate::data::inbox::Kind::LowBattery,
+                        &format!("{} · {percent}", strings::word("battery_low")),
+                        strings::word("battery_low_body"),
+                    );
+                }
+            }
             self.mark_all_dirty();
         }
         let resources_visible = self.screens.iter().any(|screen| {
@@ -309,6 +331,7 @@ impl App {
         let mut wanted_dwell = false;
         let mut wanted_preview_dwell = false;
         let mut wanted_keyboard = false;
+        let mut wanted_bar_left = false;
         // While something is carried over the bar only the folders open, to
         // take it.
         let carrying = self.desk.icon_drag.as_ref().is_some_and(|d| d.moved);
@@ -317,6 +340,8 @@ impl App {
             let pointer = screen.pointer;
             let bar_edge = Edge::from(config.bar.side);
             let p = screen.placements;
+            // The buttons of a bar that is away are not there to rest on.
+            let on_bar = pointer.filter(|_| config.bar.persistent || screen.bar_hovered);
             if screen.is_fullscreen {
                 // Only the sliders come out, for a moment, when the volume or
                 // the brightness changes: the pointer is the app's.
@@ -368,7 +393,7 @@ impl App {
                         Edge::Bottom => {
                             x >= open.x - rounding
                                 && x <= open.right() + rounding
-                                && y > open.bottom() - shown
+                                && y > open.bottom().min(p.size.1 - 3.0) - shown
                         }
                         Edge::Left => {
                             y >= open.y - rounding
@@ -378,7 +403,7 @@ impl App {
                         Edge::Right => {
                             y >= open.y - rounding
                                 && y <= open.bottom() + rounding
-                                && x > open.right() - shown
+                                && x > open.right().min(p.size.0 - 3.0) - shown
                         }
                     });
                 if screen.dashboard_pinned {
@@ -458,7 +483,7 @@ impl App {
             // The bar's own thing under the pointer. An open bubble reaches
             // back over the bar, for the pointer to cross to it; resting on
             // something else there means that thing's bubble instead.
-            let spot = pointer.and_then(|(x, y)| {
+            let spot = on_bar.and_then(|(x, y)| {
                 let on =
                     |r: Option<kromashell_core::geom::Rect>| r.is_some_and(|r| r.contains(x, y));
                 let bar = &screen.bar_state;
@@ -507,7 +532,7 @@ impl App {
                 let button = screen.bar_state.tray;
                 let bubble = p.tray.content;
                 let over_button =
-                    button.is_some_and(|r| pointer.is_some_and(|(x, y)| r.contains(x, y)));
+                    button.is_some_and(|r| on_bar.is_some_and(|(x, y)| r.contains(x, y)));
                 let over_bubble = screen.tray.wanted
                     && free_for(BarSpot::Tray)
                     && bubble_reached(pointer, bubble, button, bar_edge);
@@ -517,6 +542,7 @@ impl App {
                 let panel_open = screen.wifi.wanted
                     || screen.bluetooth.wanted
                     || screen.battery.wanted
+                    || screen.inbox.wanted
                     || screen.keyboard.wanted
                     || screen.launcher.wanted
                     || centre_stays;
@@ -536,7 +562,7 @@ impl App {
                 let over_button = screen
                     .bar_state
                     .power
-                    .is_some_and(|r| pointer.is_some_and(|(x, y)| r.contains(x, y)));
+                    .is_some_and(|r| on_bar.is_some_and(|(x, y)| r.contains(x, y)));
                 let over_bubble = screen.session.wanted
                     && free_for(BarSpot::Power)
                     && bubble_reached(pointer, bubble, screen.bar_state.power, bar_edge);
@@ -545,6 +571,7 @@ impl App {
                 let busy = screen.wifi.wanted
                     || screen.bluetooth.wanted
                     || screen.mixer.wanted
+                    || screen.inbox.wanted
                     || screen.keyboard.wanted
                     || screen.launcher.wanted;
                 // Held by one of its sliders, wherever the pointer goes.
@@ -565,12 +592,13 @@ impl App {
             let panel_open = screen.wifi.wanted
                 || screen.bluetooth.wanted
                 || screen.battery.wanted
+                || screen.inbox.wanted
                 || screen.keyboard.wanted
                 || centre_stays;
             // Windows panel: over an app tile (which one it lists follows
             // the pointer), or over the panel itself.
             {
-                let mut tile = pointer.and_then(|(x, y)| {
+                let mut tile = on_bar.and_then(|(x, y)| {
                     screen
                         .bar_state
                         .app_tiles
@@ -634,7 +662,7 @@ impl App {
             // App folder bubble: over a folder's tile (which one follows the
             // pointer), or over the bubble itself.
             {
-                let tile = pointer.and_then(|(x, y)| {
+                let tile = on_bar.and_then(|(x, y)| {
                     screen
                         .bar_state
                         .folder_tiles
@@ -709,9 +737,15 @@ impl App {
                 let reach = if screen.bar_hovered {
                     full_bar
                 } else {
-                    config.border.thickness.max(3.0)
+                    let shared = match config.bar.side {
+                        Side::Left => screen.left_shared,
+                        Side::Right => screen.right_shared,
+                        Side::Top => screen.top_shared,
+                        Side::Bottom => screen.bottom_shared,
+                    };
+                    hidden_bar_reach(config.frame_depth(), shared)
                 };
-                let hovered = pointer.is_some_and(|(x, y)| {
+                let over = pointer.is_some_and(|(x, y)| {
                     let (w, h) = screen.logical_size();
                     match config.bar.side {
                         Side::Left => x < reach,
@@ -720,8 +754,35 @@ impl App {
                         Side::Bottom => y > h - reach,
                     }
                 });
+                // It stays with a bubble of its own out, or something held.
+                let busy = screen.bar_hovered
+                    && (screen.tray.wanted
+                        || screen.session.wanted && screen.bar_state.power.is_some()
+                        || screen.wifi.wanted
+                        || screen.bluetooth.wanted
+                        || screen.battery.wanted
+                        || screen.inbox.wanted
+                        || screen.keyboard.wanted
+                        || screen.windows.wanted
+                        || screen.folder.wanted
+                        || screen.drag.is_some()
+                        || screen.pressed.is_some());
+                let hovered = if over || busy {
+                    screen.bar_left = None;
+                    true
+                } else if screen.bar_hovered {
+                    // Slipping off it for a moment does not send it away.
+                    let since = *screen.bar_left.get_or_insert_with(|| {
+                        wanted_bar_left = true;
+                        now
+                    });
+                    now.duration_since(since) < BAR_LEFT
+                } else {
+                    false
+                };
                 if hovered != screen.bar_hovered {
                     screen.bar_hovered = hovered;
+                    screen.bar_left = None;
                     screen.dirty = true;
                 }
             } else if screen.bar_hovered {
@@ -731,6 +792,17 @@ impl App {
         }
         if wanted_keyboard {
             self.keyboard_timer(KEYBOARD_LEFT);
+        }
+        if wanted_bar_left {
+            // SAFETY: One-shot timer on our window.
+            unsafe {
+                SetTimer(
+                    Some(self.control),
+                    TIMER_BAR,
+                    BAR_LEFT.as_millis() as u32 + 20,
+                    None,
+                );
+            }
         }
         if wanted_dwell {
             // SAFETY: One-shot timer on our window.
@@ -1007,7 +1079,7 @@ impl App {
                 .iter()
                 .any(|s| s.drag.is_some() || s.pressed.is_some())
             || self.desk.desks.iter().any(|d| d.drag.is_some());
-        let border = self.config.border.thickness;
+        let border = self.config.frame_depth();
         let logo = self
             .state
             .logo
@@ -1039,5 +1111,25 @@ impl App {
             .iter()
             .any(|s| s.dirty || s.tick || s.animating(now))
             || self.desk_wants_frame()
+    }
+}
+
+/// How near its edge the pointer brings out a bar that hides, with a frame
+/// `frame` deep. Another monitor past the edge does not stop the pointer
+/// there, so it needs more room to be seen on its way.
+fn hidden_bar_reach(frame: f32, shared: bool) -> f32 {
+    frame.max(if shared { 14.0 } else { 6.0 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hidden_bar_has_more_room_to_be_found_beside_another_monitor() {
+        assert_eq!(hidden_bar_reach(0.0, false), 6.0);
+        assert_eq!(hidden_bar_reach(0.0, true), 14.0);
+        // The whole frame brings it out.
+        assert_eq!(hidden_bar_reach(25.0, false), 25.0);
     }
 }

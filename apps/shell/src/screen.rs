@@ -97,6 +97,43 @@ fn hole(w: f32, h: f32, side: Side, bar: f32, border: f32) -> Rect {
     )
 }
 
+/// How far past the screen the hole of a frame that does not show ends.
+const FAR: f32 = 4000.0;
+
+/// Between a panel and the screen's edge where there is no frame.
+const PANEL_GAP: f32 = 8.0;
+
+/// The middle of something `size` long as near to `along` as it can be
+/// without leaving [`start`, `end`].
+fn keep_within(start: f32, end: f32, along: f32, size: f32) -> f32 {
+    let (low, high) = (start + size / 2.0, end - size / 2.0);
+    if low > high {
+        (start + end) / 2.0
+    } else {
+        along.clamp(low, high)
+    }
+}
+
+/// A panel's shape without what is under the bar, which would show between
+/// the pieces of a bar with no frame. `None` while none of it is out.
+fn clear_of_bar(mut blob: Blob, bar: Side, inner: Rect) -> Option<Blob> {
+    let r = &mut blob.rect;
+    let (right, bottom) = (r.right(), r.bottom());
+    match bar {
+        Side::Left => {
+            r.x = r.x.max(inner.x);
+            r.w = right - r.x;
+        }
+        Side::Top => {
+            r.y = r.y.max(inner.y);
+            r.h = bottom - r.y;
+        }
+        Side::Right => r.w = right.min(inner.right()) - r.x,
+        Side::Bottom => r.h = bottom.min(inner.bottom()) - r.y,
+    }
+    (r.w >= 1.0 && r.h >= 1.0).then_some(blob)
+}
+
 /// Whether Windows has `hwnd` somewhere other than `rect`: it moves and
 /// resizes windows by itself as displays come, go, sleep or change scale.
 pub(crate) fn out_of_place(hwnd: HWND, rect: RECT) -> bool {
@@ -329,6 +366,8 @@ pub struct Screen {
     pub bluetooth: Drawer,
     /// The battery panel beside the bar's battery icon.
     pub battery: Drawer,
+    /// The notification centre beside the bar's bell.
+    pub inbox: Drawer,
     /// The keyboard languages beside the bar's indicator.
     pub keyboard: Drawer,
     /// Until when that bubble stays with the pointer elsewhere.
@@ -366,9 +405,13 @@ pub struct Screen {
     /// The app the pointer rests on, and since when, before its windows' card.
     pub preview_dwell: Option<(String, Instant)>,
     pub top_shared: bool,
+    /// Whether another monitor continues below.
+    pub bottom_shared: bool,
     /// The bar's width while it slides in and out (non-persistent bar).
     bar_width: Anim,
     pub bar_hovered: bool,
+    /// When the pointer left a bar that hides, until it goes.
+    pub bar_left: Option<Instant>,
     /// Stable id of the monitor (device interface path), for `bar.monitors`.
     pub monitor_id: String,
     /// Whether Windows reports this as its main monitor.
@@ -420,6 +463,7 @@ pub struct Placements {
     pub wifi: Placement,
     pub bluetooth: Placement,
     pub battery: Placement,
+    pub inbox: Placement,
     pub keyboard: Placement,
     pub windows: Placement,
     pub folder: Placement,
@@ -432,6 +476,8 @@ pub struct Placements {
     pub lyrics_open: Rect,
     pub strip_open: Option<Rect>,
     pub bar_width: f32,
+    /// The screen without the bar and the frame: where the windows are.
+    pub inner: Rect,
     pub border: f32,
     pub size: (f32, f32),
 }
@@ -550,6 +596,7 @@ impl Screen {
             wifi: Drawer::default(),
             bluetooth: Drawer::default(),
             battery: Drawer::default(),
+            inbox: Drawer::default(),
             keyboard: Drawer::default(),
             keyboard_until: None,
             lyrics: Drawer::default(),
@@ -572,8 +619,10 @@ impl Screen {
             osd_dwell: None,
             preview_dwell: None,
             top_shared: false,
+            bottom_shared: false,
             bar_width: Anim::new(-1.0),
             bar_hovered: false,
+            bar_left: None,
             monitor_id: String::new(),
             primary: false,
             show_bar: true,
@@ -667,6 +716,7 @@ impl Screen {
             self.wifi.set(false, anim_scale, now);
             self.bluetooth.set(false, anim_scale, now);
             self.battery.set(false, anim_scale, now);
+            self.inbox.set(false, anim_scale, now);
             self.keyboard.set(false, anim_scale, now);
             self.keyboard_until = None;
             self.windows.set(false, anim_scale, now);
@@ -694,6 +744,7 @@ impl Screen {
             &self.wifi,
             &self.bluetooth,
             &self.battery,
+            &self.inbox,
             &self.keyboard,
             &self.windows,
             &self.folder,
@@ -724,6 +775,7 @@ impl Screen {
             || self.wifi.animating(now)
             || self.bluetooth.animating(now)
             || self.battery.animating(now)
+            || self.inbox.animating(now)
             || self.keyboard.animating(now)
             || self.windows.animating(now)
             || self.folder.animating(now)
@@ -808,6 +860,7 @@ impl Screen {
             &p.wifi,
             &p.bluetooth,
             &p.battery,
+            &p.inbox,
             &p.windows,
             &p.folder,
             &p.keyboard,
@@ -832,7 +885,7 @@ impl Screen {
         if self.see_live.is_none() {
             return Vec::new();
         }
-        let inner = self.scene.inner;
+        let inner = self.placements.inner;
         self.open_panels()
             .filter_map(|p| p.blob)
             .filter_map(|blob| {
@@ -850,7 +903,7 @@ impl Screen {
     /// Where a panel that is still coming out of the frame ends up, in screen
     /// pixels.
     fn settled(&self, panel: Rect) -> RECT {
-        let inner = self.scene.inner;
+        let inner = self.placements.inner;
         let (w, h) = (panel.w.min(inner.w), panel.h.min(inner.h));
         let x = panel.x.clamp(inner.x, (inner.right() - w).max(inner.x));
         let y = panel.y.clamp(inner.y, (inner.bottom() - h).max(inner.y));
@@ -897,13 +950,6 @@ fn card_layer(config: &Config, palette: &Palette, backdrop: bool, glass: bool) -
     } else {
         palette.surface_container
     }
-}
-
-/// Keeps a side bubble of height `h` centred at `along` inside the frame
-/// vertically; near the top or bottom it goes all the way, to melt into that
-/// edge.
-fn hug_edges(inner: Rect, along: f32, h: f32, radius: f32) -> f32 {
-    hug_range(inner.y, inner.bottom(), along, h, radius)
 }
 
 /// `along` kept inside [`start`, `end`] with room for `size`, melting into an

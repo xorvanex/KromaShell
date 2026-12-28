@@ -608,6 +608,25 @@ impl App {
             Action::OpenPlayer => self.open_player(),
             Action::ToggleBluetooth => self.toggle_bluetooth(),
             Action::ToggleBattery => self.toggle_battery(),
+            Action::ToggleInbox => self.toggle_inbox(),
+            Action::InboxRemove(id) => {
+                self.state.inbox.remove(id);
+                self.mark_all_dirty();
+            }
+            Action::InboxClear => {
+                self.state.inbox.clear();
+                self.mark_all_dirty();
+            }
+            Action::InboxScroll(step) => {
+                let inbox = &mut self.state.inbox;
+                let first = inbox.first.saturating_add_signed(step as isize);
+                inbox.first = crate::modules::inbox::first_row(first, inbox.entries.len());
+                self.mark_all_dirty();
+            }
+            Action::OpenWindowsNotifications => {
+                self.close_inbox();
+                open_uri("ms-actioncenter:");
+            }
             Action::ToggleKeyboard => self.toggle_keyboard(),
             Action::SetKeyboard(layout) => {
                 self.set_keyboard(layout);

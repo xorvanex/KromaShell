@@ -149,6 +149,7 @@ impl Screen {
         let mut blob_scene = blob_scene;
         if let Some(light) = crate::modules::neon::light(config, state, now)
             && self.scene.inner.w > 0.0
+            && !(config.bar.frameless() && self.scene.blobs.is_empty())
         {
             // It goes with the frame, which a full-screen app has none of.
             blob_scene.neon = light.colour.fade(1.0 - fs);
@@ -161,7 +162,7 @@ impl Screen {
         // The main monitor sits at the virtual screen's origin.
         let primary = self.rect.left == 0 && self.rect.top == 0;
         // The area inside the frame, in logical pixels.
-        let scene_inner = self.scene.inner;
+        let scene_inner = placements.inner;
         let dash_tokens = Tokens::for_dashboard(config, self.scale);
         let bar_tokens = Tokens::for_bar(config, self.scale);
         let pointer = self.pointer;
@@ -206,14 +207,14 @@ impl Screen {
                 Side::Top => Rect::new(0.0, 0.0, w, placements.bar_width),
                 Side::Bottom => Rect::new(0.0, h - placements.bar_width, w, placements.bar_width),
             };
-            if show_bar && placements.bar_width > config.border.thickness + 1.0 {
+            if show_bar && placements.bar_width > config.frame_depth() + 1.0 {
                 let full = bar::width(
                     bar_tokens.bar_inner,
-                    config.border.thickness,
+                    config.frame_depth(),
                     bar_tokens.padding.small,
                 );
-                let reveal = ((placements.bar_width - config.border.thickness)
-                    / (full - config.border.thickness).max(1.0))
+                let reveal = ((placements.bar_width - config.frame_depth())
+                    / (full - config.frame_depth()).max(1.0))
                 .clamp(0.0, 1.0);
                 ui.p.clip(bar_rect);
                 let full_rect = match config.bar.side {
@@ -239,6 +240,10 @@ impl Screen {
                 bar::draw(&mut bar_ui, full_rect, bar_state, monitor);
                 ui.p.opacity = before;
                 ui.p.unclip();
+            } else {
+                // Away: nothing of it is there to point at.
+                bar_state.app_tiles.clear();
+                bar_state.folder_tiles.clear();
             }
             // An app held over the bar: the bar lights up where it lands.
             if show_bar && drop_hint == Some(BarDrop::Pins) {
@@ -282,6 +287,7 @@ impl Screen {
             drawer(&mut ui, &placements.wifi, wifi::draw);
             drawer(&mut ui, &placements.bluetooth, bluetooth::draw);
             drawer(&mut ui, &placements.battery, battery::draw);
+            drawer(&mut ui, &placements.inbox, crate::modules::inbox::draw);
             drawer(
                 &mut ui,
                 &placements.keyboard,
@@ -392,7 +398,7 @@ impl Screen {
             || state
                 .plug
                 .is_some_and(|(_, at)| at.elapsed() < battery::PLUG_SHOWN * 2)
-            || p.bar_width <= config.border.thickness + 1.0;
+            || p.bar_width <= config.frame_depth() + 1.0;
         if busy {
             return Vec::new();
         }
@@ -401,7 +407,7 @@ impl Screen {
         let s = self.scale;
         // How far from the hole's edge the light reaches, to both sides.
         let clear = scene.liquid.as_ref().is_some_and(|l| l.clear);
-        let light = if scene.neon.a <= 0.0 {
+        let light = if scene.neon.a <= 0.0 || config.bar.frameless() {
             None
         } else if clear {
             Some(scene.neon_width / s + 2.0)
@@ -413,7 +419,7 @@ impl Screen {
                     * 5.5,
             )
         };
-        let inner = self.scene.inner;
+        let inner = self.placements.inner;
         let bar = p.bar_width.ceil();
         let side = config.bar.side;
         // Each edge's strip, the round corners included.

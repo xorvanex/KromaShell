@@ -279,6 +279,7 @@ impl App {
             screen.right_shared = rects.iter().any(|o| o.left == r.right && overlaps_v(o));
             screen.left_shared = rects.iter().any(|o| o.right == r.left && overlaps_v(o));
             screen.top_shared = rects.iter().any(|o| o.bottom == r.top && overlaps_h(o));
+            screen.bottom_shared = rects.iter().any(|o| o.top == r.bottom && overlaps_h(o));
         }
         self.state.monitors = numbered(self.screens.iter().map(|s| s.monitor));
         self.apply_bar_monitors();
@@ -379,7 +380,7 @@ impl App {
     /// releases them when `general.reserveSpace` is off.
     pub(in crate::app) fn reserve_space_with(&mut self, force: bool) {
         let enabled = self.config.general.reserve_space;
-        let border = self.config.border.thickness;
+        let border = self.config.frame_depth();
         for screen in &mut self.screens {
             let bar = if screen.show_bar && self.config.bar.persistent {
                 bar::width_for(&self.config, screen.scale)
@@ -387,6 +388,11 @@ impl App {
                 border
             };
             let s = screen.scale;
+            // A bar that hides keeps at least a line of its edge: a maximized
+            // window over all of the screen passes for a full-screen app, and
+            // the bar would never come out over it.
+            let hides = screen.show_bar && !self.config.bar.persistent;
+            let bar = if hides { bar.max(1.0 / s) } else { bar };
             let px = |v: f32| screen::edge_px(v, s);
             let reserve = enabled.then(|| Reserve {
                 left: px(match self.config.bar.side {

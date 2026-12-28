@@ -2,15 +2,46 @@ import { useEffect, useRef, useState } from "react";
 import kromaShellLogo from "../assets/kromashell-logo.png";
 import {
   BAR_ICON_STEPS, BAR_MONITOR_MODES, pickLogo,
-  type BarMonitorMode, type Config, type DesktopIconSize, type LogoFit,
+  type BarMonitorMode, type BarStyle, type Config, type DesktopIconSize, type LogoFit,
 } from "../lib/config";
 import { BarMonitorList } from "../components/BarMonitors";
-import { Card, ListEditor, Row, Segmented, Select, Slider, Stepper, SubRow, Toggle } from "../components/controls";
+import { Card, ListEditor, Row, Segmented, Select, Slider, Stepper, SubRow, Toggle, VisualChoices } from "../components/controls";
 import type { Texts } from "../lib/i18n";
 import type { ChangeConfig } from "../lib/types";
 
 /** What the bar reads on the bare desktop when `bar.defaultTitle` is blank. */
 const DEFAULT_BAR_TITLE = "KromaShell";
+
+/** A little screen with the bar at the bottom, in one of its looks. */
+function BarStylePreview({ style, centered = false }: { style: BarStyle; centered?: boolean }) {
+  // The apps start at the end of the bar unless they are centred.
+  const at = centered ? 18 : 3;
+  const pane = (x: number, w: number, y = 26, h = 7) => (
+    <rect key={x} x={x} y={y} width={w} height={h} rx={2} fill="currentColor"
+      fillOpacity={style === "glass" ? 0.2 : 0.9} stroke="currentColor"
+      strokeWidth={style === "glass" ? 0.8 : 0} />
+  );
+  const apps = [5, 10, 15].map((dx) => at + dx).map((x) => (
+    <circle key={x} cx={x} cy={style === "dock" ? 30.5 : 29.5} r={1.4} className="bar-style-app"
+      fill={style === "glass" ? "currentColor" : undefined} />
+  ));
+  return (
+    <svg viewBox="0 0 56 36" width="56" height="36">
+      <rect x="0.5" y="0.5" width="55" height="35" rx="4" fill="none" stroke="currentColor" strokeOpacity="0.35" />
+      {style === "frame" ? (
+        <path fillRule="evenodd" fill="currentColor" fillOpacity="0.9"
+          d="M4 .5h48a3.5 3.5 0 0 1 3.5 3.5v28a3.5 3.5 0 0 1-3.5 3.5H4A3.5 3.5 0 0 1 .5 32V4A3.5 3.5 0 0 1 4 .5ZM6 3a3 3 0 0 0-3 3v17a3 3 0 0 0 3 3h44a3 3 0 0 0 3-3V6a3 3 0 0 0-3-3Z" />
+      ) : null}
+      {style === "islands" ? [pane(at, 6), pane(at + 7, 6), pane(at + 14, 6), pane(42, 11)] : null}
+      {style === "glass" ? [pane(at, 20), pane(42, 11), apps] : null}
+      {style === "float" ? [pane(3, 50), apps] : null}
+      {style === "dock" ? [
+        <path key="dock" d={`M${at} 35.5V29a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v6.5Z`} fill="currentColor" fillOpacity="0.9" />,
+        pane(42, 11), apps,
+      ] : null}
+    </svg>
+  );
+}
 
 /** Text field for the bare-desktop title: keeps draft while typing and tidies on blur. */
 function TitleInput({ label, value, onChange }: { label: string; value: string; onChange: (title: string) => void }) {
@@ -65,12 +96,25 @@ export function BarSection({
           ]}
           onChange={(side) => change({ bar: { side } })} />
       </Row>
+      <div className="bar-styles">
+        <VisualChoices label={t.barStyle} value={config.bar.style ?? "frame"} columns={5}
+          options={[
+            { value: "frame", label: t.barStyleFrame, preview: <BarStylePreview style="frame" /> },
+            { value: "islands", label: t.barStyleIslands, preview: <BarStylePreview style="islands" centered={config.bar.centered} /> },
+            { value: "glass", label: t.barStyleGlass, preview: <BarStylePreview style="glass" centered={config.bar.centered} /> },
+            { value: "float", label: t.barStyleFloat, preview: <BarStylePreview style="float" centered={config.bar.centered} /> },
+            { value: "dock", label: t.barStyleDock, preview: <BarStylePreview style="dock" centered={config.bar.centered} /> },
+          ]}
+          onChange={(style) => change({ bar: { style } })} />
+        <p className="card-note">{t.barStyleHint}</p>
+      </div>
       <Row label={t.barSize}>
         <Slider label={t.barSize} unit="%" min={70} max={150}
           value={Math.round((config.bar.scale ?? 1) * 100)}
           onChange={(v) => change({ bar: { scale: v / 100 } })} />
       </Row>
-      <Row label={t.barCentered} hint={t.barCenteredHint}>
+      <Row label={t.barCentered}
+        hint={(config.bar.style ?? "frame") === "frame" ? t.barCenteredHint : t.barCenteredAppsHint}>
         <Toggle label={t.barCentered} checked={config.bar.centered ?? false}
           onChange={(centered) => change({ bar: { centered } })} />
       </Row>

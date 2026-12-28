@@ -65,6 +65,17 @@ impl Config {
             .any(|e| e.id == "kbLayout" && e.enabled)
     }
 
+    /// How deep the frame around the screen is, on the edges without the
+    /// bar: none with a bar that goes without it.
+    #[must_use]
+    pub fn frame_depth(&self) -> f32 {
+        if self.bar.frameless() {
+            0.0
+        } else {
+            self.border.thickness
+        }
+    }
+
     /// Clamps values the shell cannot draw sensibly.
     #[must_use]
     pub fn sanitized(self) -> Self {

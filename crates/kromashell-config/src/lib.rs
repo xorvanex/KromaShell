@@ -106,7 +106,7 @@ mod tests {
         assert_eq!(config.bar.scale, 1.0);
         assert_eq!(config.desktop.icon_size, "medium");
         assert_eq!(config.desktop.icon_size_px(), 46);
-        assert_eq!(config.bar.entries.len(), 12);
+        assert_eq!(config.bar.entries.len(), 13);
         Ok(())
     }
 
@@ -157,16 +157,41 @@ mod tests {
         let ids: Vec<&str> = config.bar.entries.iter().map(|e| e.id.as_str()).collect();
         assert_eq!(
             ids,
-            ["logo", "music", "weather", "claudeQuota", "clock", "power"]
+            [
+                "logo",
+                "music",
+                "weather",
+                "claudeQuota",
+                "clock",
+                "notifications",
+                "power"
+            ]
         );
         assert!(config.bar.entries[1].enabled);
         assert!(!config.bar.entries[2].enabled);
         // Once there, it stays where the user put it.
         config.bar.entries.swap(2, 0);
         let config = config.sanitized();
-        assert_eq!(config.bar.entries.len(), 6);
+        assert_eq!(config.bar.entries.len(), 7);
         assert_eq!(config.bar.entries[0].id, "weather");
         Ok(())
+    }
+
+    #[test]
+    fn the_frame_goes_with_the_looks_that_have_none() {
+        let depth = |style: &str| {
+            let mut config = Config::default();
+            config.bar.style = style.into();
+            let config = config.sanitized();
+            // What the user set stays for when the frame is back.
+            assert_eq!(config.border.thickness, 10.0);
+            (config.bar.style.clone(), config.frame_depth())
+        };
+        assert_eq!(depth("frame"), ("frame".into(), 10.0));
+        assert_eq!(depth("?"), ("frame".into(), 10.0));
+        for style in Bar::FRAMELESS {
+            assert_eq!(depth(style), (style.into(), 0.0));
+        }
     }
 
     #[test]

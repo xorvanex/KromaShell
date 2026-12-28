@@ -794,7 +794,7 @@ impl App {
                     crate::modules::dashboard::Page::Dashboard
                 )
         });
-        let shown = self.config.appearance.neon()
+        let shown = self.neon_shows()
             || (self.bar_music() && self.config.appearance.glass())
             || dashboard_music
             || self.screens.iter().any(|s| s.session.wanted)

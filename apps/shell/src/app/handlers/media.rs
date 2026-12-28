@@ -513,4 +513,12 @@ impl App {
                 .iter()
                 .any(|e| e.enabled && e.id == "music")
     }
+
+    /// Whether the neon light is on and has an edge to be on: without a
+    /// frame only the panels that are out have one.
+    pub(in crate::app) fn neon_shows(&self) -> bool {
+        self.config.appearance.neon()
+            && (!self.config.bar.frameless()
+                || self.screens.iter().any(|s| !s.scene.blobs.is_empty()))
+    }
 }

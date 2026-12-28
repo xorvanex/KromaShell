@@ -512,7 +512,7 @@ impl App {
         let holes: Vec<(isize, [i32; 4])> = self
             .screens
             .iter()
-            .filter(|s| s.filled && s.scene.inner.w > 0.0)
+            .filter(|s| s.filled && s.scene.inner.w > 0.0 && !self.config.bar.frameless())
             .map(|s| {
                 let hole = s.scene.inner.scale(s.scale);
                 let (x, y) = (s.rect.left as f32, s.rect.top as f32);

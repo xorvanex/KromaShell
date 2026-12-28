@@ -137,8 +137,13 @@ section!(
     Bar {
         /// The edge it sits on: left (the default), right, top or bottom.
         side: Side = Side::Left,
+        /// How it looks: `frame` (the default) is one with the frame around
+        /// the screen; `islands`, `glass`, `float` and `dock` have no frame
+        /// at all, only pieces of their own over the desktop.
+        style: String = "frame".into(),
         /// Its items gathered in the middle on a soft glass island (as a
-        /// dock) instead of spread along the edge.
+        /// dock) instead of spread along the edge. Without a frame, the
+        /// logo and the apps in the middle instead of at the bar's start.
         centered: bool = false,
         /// Always shown and reserved; otherwise it slides out on hover.
         persistent: bool = true,
@@ -180,6 +185,8 @@ section!(
             ("claudeQuota", false),
             ("clock", true),
             ("statusIcons", true),
+            // The bell: KromaShell's own notices, to read later.
+            ("notifications", true),
             // The user's picture: the control centre comes out of it.
             ("power", true),
         ]),
@@ -219,6 +226,15 @@ pub struct BarFolder {
 }
 
 impl Bar {
+    /// The looks with no frame around the screen.
+    pub const FRAMELESS: [&str; 4] = ["islands", "glass", "float", "dock"];
+
+    /// Whether the bar's look goes without the frame around the screen.
+    #[must_use]
+    pub fn frameless(&self) -> bool {
+        Self::FRAMELESS.contains(&self.style.as_str())
+    }
+
     /// Whether the logo's image fills its square (else it shows whole).
     #[must_use]
     pub fn logo_covers(&self) -> bool {

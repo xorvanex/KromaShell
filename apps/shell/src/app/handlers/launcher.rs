@@ -88,6 +88,7 @@ impl App {
                 screen.launcher.set(false, scale, now);
                 screen.session.set(false, scale, now);
                 screen.battery.set(false, scale, now);
+                screen.inbox.set(false, scale, now);
                 screen
                     .dash_state
                     .select(crate::modules::dashboard::Page::Dashboard, now);
@@ -98,6 +99,7 @@ impl App {
         if launcher {
             screen.session.set(false, scale, now);
             screen.battery.set(false, scale, now);
+            screen.inbox.set(false, scale, now);
             screen
                 .dash_state
                 .select(crate::modules::dashboard::Page::Dashboard, now);
@@ -123,6 +125,7 @@ impl App {
             screen.wifi.set(false, scale, now);
             screen.bluetooth.set(false, scale, now);
             screen.battery.set(false, scale, now);
+            screen.inbox.set(false, scale, now);
             screen.mixer.set(false, scale, now);
             screen.session.set(true, scale, now);
             screen.session_pinned = true;
@@ -157,6 +160,7 @@ impl App {
             screen.wifi.set(false, scale, now);
             screen.bluetooth.set(false, scale, now);
             screen.battery.set(false, scale, now);
+            screen.inbox.set(false, scale, now);
             screen
                 .dash_state
                 .select(crate::modules::dashboard::Page::Dashboard, now);
@@ -241,6 +245,7 @@ impl App {
             let busy = screen.wifi.wanted
                 || screen.bluetooth.wanted
                 || screen.battery.wanted
+                || screen.inbox.wanted
                 || screen.session_pinned;
             let show = n == i && !screen.is_fullscreen && !busy;
             screen.keyboard.set(show, scale, now);
@@ -427,8 +432,14 @@ impl App {
         if let Some(timer) = self.state.timer {
             if now >= timer.ends {
                 self.state.timer = None;
-                self.state.timer_done = Some((now, timer.total.as_secs().div_ceil(60)));
+                let minutes = timer.total.as_secs().div_ceil(60);
+                self.state.timer_done = Some((now, minutes));
                 kromashell_shell::sound::alarm();
+                self.remember(
+                    crate::data::inbox::Kind::Timer,
+                    strings::word("timer_done"),
+                    &format!("{minutes} min"),
+                );
                 self.mark_all_dirty();
             }
             for screen in &mut self.screens {

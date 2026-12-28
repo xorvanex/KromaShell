@@ -2,6 +2,7 @@
 
 pub mod battery;
 pub mod bluetooth;
+pub mod inbox;
 pub mod keyboard;
 pub mod mixer;
 pub mod notice;

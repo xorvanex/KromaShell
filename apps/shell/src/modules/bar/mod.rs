@@ -7,6 +7,9 @@
 //! digits; and a battery drawn as a capsule of liquid. Everything takes its
 //! colours from the Material You scheme.
 
+//! With `bar.style` it goes without the frame instead: [`draw_pieces`] lays
+//! the same items out in panes of their own over the bare desktop.
+
 pub mod tray;
 pub mod window_list;
 
@@ -15,18 +18,19 @@ mod quota;
 mod status;
 mod workspaces;
 
-use self::clock::{clock, clock_height, clock_length};
+use self::clock::{clock, clock_height, clock_length, two_line_clock, two_line_clock_length};
 use self::quota::{claude_quota, quota_label, quota_length, quota_style};
 pub use self::status::{avatar, network_icon, power_button, volume_icon};
 use self::status::{keyboard_width, status_height, status_icons};
-#[cfg(test)]
 use self::workspaces::count_label;
 pub use self::workspaces::windows_badge;
-use self::workspaces::{active_label, active_window, workspaces, workspaces_height};
+use self::workspaces::{
+    Corner, active_label, active_window, corner_badge, workspaces, workspaces_height,
+};
 
 use std::time::Instant;
 
-use kromashell_config::Config;
+use kromashell_config::{Config, Side};
 use kromashell_core::{
     anim::{Anim, logo_key},
     geom::Rect,
@@ -60,6 +64,8 @@ pub struct BarState {
     pub keyboard: Option<Rect>,
     /// The battery icon last frame, for the battery panel.
     pub battery: Option<Rect>,
+    /// The bell last frame, for the notification centre.
+    pub inbox: Option<Rect>,
     /// The power button (the user's picture) last frame, for the session
     /// bubble.
     pub power: Option<Rect>,
@@ -94,6 +100,7 @@ impl Default for BarState {
             bluetooth: None,
             keyboard: None,
             battery: None,
+            inbox: None,
             power: None,
             logo: None,
             folder_tiles: Vec::new(),
@@ -118,6 +125,7 @@ impl BarState {
         self.bluetooth = None;
         self.keyboard = None;
         self.battery = None;
+        self.inbox = None;
         self.power = None;
         self.folder_tiles.clear();
         self.add_folder = None;
@@ -135,9 +143,10 @@ pub fn width(ui_inner: f32, border: f32, padding_small: f32) -> f32 {
 /// the user's size for it.
 pub fn width_for(config: &Config, screen_scale: f32) -> f32 {
     let t = crate::tokens::Tokens::for_bar(config, screen_scale);
-    width(t.bar_inner, config.border.thickness, t.padding.small)
+    width(t.bar_inner, config.frame_depth(), t.padding.small)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Entry {
     Logo,
     Workspaces,
@@ -148,6 +157,7 @@ enum Entry {
     ClaudeQuota,
     Clock,
     StatusIcons,
+    Inbox,
     Power,
     Music,
 }
@@ -163,6 +173,7 @@ fn entry(id: &str) -> Option<Entry> {
         "claudeQuota" => Entry::ClaudeQuota,
         "clock" => Entry::Clock,
         "statusIcons" => Entry::StatusIcons,
+        "notifications" => Entry::Inbox,
         "power" => Entry::Power,
         "music" => Entry::Music,
         _ => return None,
@@ -229,7 +240,181 @@ pub(super) fn accents(ui: &Ui) -> (Color, Color) {
 /// the top and bottom ones.
 pub(super) use layout::Axis as Along;
 
+/// How long each item is, but for what depends on the [`Fit`].
+struct Sizes<'a> {
+    weather: f32,
+    quota: Vec<(&'a str, String, f32)>,
+    quota_widths: Vec<f32>,
+    clock: f32,
+    keyboard: f32,
+    music: f32,
+    apps: Vec<Vec<DesktopApp>>,
+}
+
+impl<'a> Sizes<'a> {
+    fn of(ui: &mut Ui<'a, '_>, entries: &[Entry], along: Along, monitor: isize) -> Self {
+        let t = *ui.t;
+        let vertical = matches!(along, Along::Vertical);
+        let has = |entry| entries.contains(&entry);
+        let weather = if has(Entry::Weather) {
+            crate::modules::weather::chip_length(ui, vertical)
+        } else {
+            0.0
+        };
+        let system = ui.state;
+        let quota = match &system.claude_quota {
+            Some(quota) if has(Entry::ClaudeQuota) => quota.bar_rows(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |since| since.as_secs() as i64),
+            ),
+            _ => Vec::new(),
+        };
+        let quota_widths = quota
+            .iter()
+            .map(|(name, percent, _)| {
+                if vertical {
+                    0.0
+                } else {
+                    ui.p.measure(&quota_label(name, percent), quota_style(&t)).0
+                }
+            })
+            .collect();
+        let clock = if vertical || !has(Entry::Clock) {
+            0.0
+        } else if ui.config.bar.frameless() {
+            two_line_clock_length(ui)
+        } else {
+            clock_length(ui)
+        };
+        Self {
+            weather,
+            quota,
+            quota_widths,
+            clock,
+            keyboard: if vertical { 0.0 } else { keyboard_width(ui) },
+            music: if has(Entry::Music) {
+                music_length(ui, vertical)
+            } else {
+                0.0
+            },
+            apps: ui.state.bar_apps(ui.config, monitor),
+        }
+    }
+
+    /// The length of `entry`; `None` for those that take what is left.
+    fn length(&self, ui: &Ui, entry: Entry, fit: Fit, along: Along) -> Option<f32> {
+        let inner = ui.t.bar_inner;
+        let vertical = matches!(along, Along::Vertical);
+        Some(match entry {
+            Entry::Spacer | Entry::ActiveWindow => return None,
+            Entry::Music => self.music,
+            Entry::Logo | Entry::Power => inner,
+            Entry::Workspaces => workspaces_height(ui, &self.apps, fit),
+            Entry::Tray if fit.no_tray => 0.0,
+            Entry::Tray => inner * 0.6,
+            Entry::Inbox => inner * 0.72,
+            Entry::Weather => self.weather,
+            Entry::ClaudeQuota => quota_length(ui.t, vertical, &self.quota_widths),
+            Entry::Clock if vertical => clock_height(ui, fit),
+            Entry::Clock => self.clock,
+            Entry::StatusIcons => status_height(ui, along, self.keyboard),
+        })
+    }
+}
+
+struct BarItemCtx<'a, 'b> {
+    sizes: &'a Sizes<'b>,
+    fit: Fit,
+    along: Along,
+    monitor: isize,
+}
+
+/// Draws one item in its place.
+fn item(ui: &mut Ui, entry: Entry, rect: Rect, state: &mut BarState, ctx: &BarItemCtx<'_, '_>) {
+    match entry {
+        Entry::Logo => {
+            state.logo = Some(rect);
+            logo(ui, rect);
+        }
+        Entry::Workspaces => {
+            workspaces(
+                ui,
+                rect,
+                state,
+                &ctx.sizes.apps,
+                ctx.fit,
+                ctx.along,
+                ctx.monitor,
+            );
+        }
+        Entry::Spacer => {}
+        Entry::ActiveWindow => active_window(ui, rect, ctx.along),
+        Entry::Tray => {
+            state.tray = Some(rect);
+            tray(ui, rect);
+        }
+        Entry::Weather => {
+            crate::modules::weather::chip(ui, rect, matches!(ctx.along, Along::Vertical));
+        }
+        Entry::ClaudeQuota => {
+            claude_quota(
+                ui,
+                rect,
+                &ctx.sizes.quota,
+                &ctx.sizes.quota_widths,
+                ctx.along,
+            );
+        }
+        Entry::Clock if ctx.along == Along::Horizontal && ui.config.bar.frameless() => {
+            two_line_clock(ui, rect);
+        }
+        Entry::Clock => clock(ui, rect, ctx.fit, ctx.along),
+        Entry::StatusIcons => status_icons(ui, rect, state, ctx.along, ctx.sizes.keyboard),
+        Entry::Inbox => {
+            state.inbox = Some(rect);
+            bell(ui, rect);
+        }
+        Entry::Power => {
+            state.power = Some(rect);
+            power_button(ui, rect);
+        }
+        Entry::Music => music(ui, rect, ctx.along),
+    }
+}
+
+/// The two halves of the bar: scrolling over the first one changes the
+/// volume, over the second the brightness.
+fn halves(bar: Rect, along: Along) -> (Rect, Rect) {
+    match along {
+        Along::Vertical => (
+            Rect::new(bar.x, bar.y, bar.w, bar.h / 2.0),
+            Rect::new(bar.x, bar.y + bar.h / 2.0, bar.w, bar.h / 2.0),
+        ),
+        Along::Horizontal => (
+            Rect::new(bar.x, bar.y, bar.w / 2.0, bar.h),
+            Rect::new(bar.x + bar.w / 2.0, bar.y, bar.w / 2.0, bar.h),
+        ),
+    }
+}
+
 pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
+    state.app_tiles.clear();
+    state.folder_tiles.clear();
+    state.hidden.clear();
+    state.add_folder = None;
+    state.tray = None;
+    state.network = None;
+    state.bluetooth = None;
+    state.keyboard = None;
+    state.battery = None;
+    state.inbox = None;
+    state.power = None;
+    state.logo = None;
+    if let Some(style) = Pieces::of(ui.config) {
+        draw_pieces(ui, bar, state, monitor, style);
+        return;
+    }
     let t = *ui.t;
     let inner = t.bar_inner;
     let along = Along::of(bar);
@@ -254,66 +439,17 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
         w + 6.0
     };
     let has_active = entries.iter().any(|e| matches!(e, Entry::ActiveWindow));
-    let vertical = matches!(along, Along::Vertical);
-    let weather_len = if entries.iter().any(|e| matches!(e, Entry::Weather)) {
-        crate::modules::weather::chip_length(ui, vertical)
-    } else {
-        0.0
-    };
-    let quota = match &ui.state.claude_quota {
-        Some(quota) if entries.iter().any(|e| matches!(e, Entry::ClaudeQuota)) => quota.bar_rows(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |since| since.as_secs() as i64),
-        ),
-        _ => Vec::new(),
-    };
-    let quota_widths: Vec<f32> = quota
-        .iter()
-        .map(|(name, percent, _)| {
-            if vertical {
-                0.0
-            } else {
-                ui.p.measure(&quota_label(name, percent), quota_style(&t)).0
-            }
-        })
-        .collect();
-    let quota_len = quota_length(&t, vertical, &quota_widths);
-    let clock_len = if !vertical && entries.iter().any(|e| matches!(e, Entry::Clock)) {
-        clock_length(ui)
-    } else {
-        0.0
-    };
-    let keyboard_w = if vertical { 0.0 } else { keyboard_width(ui) };
     let spacing = t.spacing.medium;
     let centered = ui.config.bar.centered;
     let v_padding = t.padding.large;
-    let apps = ui.state.bar_apps(ui.config, monitor);
-    let music_len = if entries.iter().any(|e| matches!(e, Entry::Music)) {
-        music_length(ui, vertical)
-    } else {
-        0.0
-    };
+    let sizes = Sizes::of(ui, &entries, along, monitor);
     let heights_for = |fit: Fit| -> Vec<Option<f32>> {
         entries
             .iter()
             .map(|e| match e {
                 // Gathered in the middle: no room between the items.
                 Entry::Spacer if centered => Some(0.0),
-                Entry::Spacer | Entry::ActiveWindow => None,
-                Entry::Music => Some(music_len),
-                Entry::Logo => Some(inner),
-                Entry::Workspaces => Some(workspaces_height(ui, &apps, fit)),
-                Entry::Tray => Some(if fit.no_tray { 0.0 } else { inner * 0.6 }),
-                Entry::Weather => Some(weather_len),
-                Entry::ClaudeQuota => Some(quota_len),
-                Entry::Clock => Some(if vertical {
-                    clock_height(ui, fit)
-                } else {
-                    clock_len
-                }),
-                Entry::StatusIcons => Some(status_height(ui, along, keyboard_w)),
-                Entry::Power => Some(inner),
+                e => sizes.length(ui, *e, fit, along),
             })
             .collect()
     };
@@ -388,16 +524,7 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
 
     // Scrolling: workspaces over the workspace island, volume over the
     // first half, brightness over the second.
-    let (first_half, second_half) = match along {
-        Along::Vertical => (
-            Rect::new(bar.x, bar.y, bar.w, bar.h / 2.0),
-            Rect::new(bar.x, bar.y + bar.h / 2.0, bar.w, bar.h / 2.0),
-        ),
-        Along::Horizontal => (
-            Rect::new(bar.x, bar.y, bar.w / 2.0, bar.h),
-            Rect::new(bar.x + bar.w / 2.0, bar.y, bar.w / 2.0, bar.h),
-        ),
-    };
+    let (first_half, second_half) = halves(bar, along);
     if ui.config.bar.scroll_actions.volume {
         ui.scroll(first_half, Action::VolumeStep(0));
     }
@@ -405,47 +532,299 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
         ui.scroll(second_half, Action::BrightnessStep(monitor, 0));
     }
 
-    state.app_tiles.clear();
-    state.folder_tiles.clear();
-    state.hidden.clear();
-    state.add_folder = None;
-    state.tray = None;
-    state.network = None;
-    state.bluetooth = None;
-    state.keyboard = None;
-    state.battery = None;
-    state.power = None;
-    state.logo = None;
     // The items sit in the frame itself, whole or gathered in the middle:
     // the bar is one with it, with no pane, edge or island of its own.
+    let item_ctx = BarItemCtx {
+        sizes: &sizes,
+        fit,
+        along,
+        monitor,
+    };
     for (entry, slot) in entries.iter().zip(&slots) {
         let Some(slot) = *slot else { continue };
         let rect = along.rect(slot, (cross, inner));
-        match entry {
-            Entry::Logo => {
-                state.logo = Some(rect);
-                logo(ui, rect);
-            }
-            Entry::Workspaces => {
-                workspaces(ui, rect, state, &apps, fit, along, monitor);
-            }
-            Entry::Spacer => {}
-            Entry::ActiveWindow => active_window(ui, rect, along),
-            Entry::Tray => {
-                state.tray = Some(rect);
-                tray(ui, rect);
-            }
-            Entry::Weather => crate::modules::weather::chip(ui, rect, vertical),
-            Entry::ClaudeQuota => claude_quota(ui, rect, &quota, &quota_widths, along),
-            Entry::Clock => clock(ui, rect, fit, along),
-            Entry::StatusIcons => status_icons(ui, rect, state, along, keyboard_w),
-            Entry::Power => {
-                state.power = Some(rect);
-                power_button(ui, rect);
-            }
-            Entry::Music => music(ui, rect, along),
+        item(ui, *entry, rect, state, &item_ctx);
+    }
+}
+
+/// The looks without a frame (`bar.style`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Pieces {
+    /// Every app, and every item at the start, on a square of its own; the
+    /// rest together at the end.
+    Islands,
+    /// See-through panes with a thin line of light around.
+    Glass,
+    /// One pane along the whole edge, away from it.
+    Float,
+    /// The apps on a dock that stands on the edge; the rest beside it.
+    Dock,
+}
+
+/// What an item goes with in the looks without a frame.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Zone {
+    /// The logo and the apps: at the bar's start, or in its middle when the
+    /// user has it centred.
+    Apps,
+    /// What tells something (the weather, the music): at the start with the
+    /// apps centred, else after them.
+    Info,
+    /// The rest, at the bar's end.
+    End,
+}
+
+impl Pieces {
+    pub(super) fn of(config: &Config) -> Option<Self> {
+        Some(match config.bar.style.as_str() {
+            "islands" => Self::Islands,
+            "glass" => Self::Glass,
+            "float" => Self::Float,
+            "dock" => Self::Dock,
+            _ => return None,
+        })
+    }
+
+    /// The items keep the user's order inside their zone. The name of the
+    /// app in front and the spacers have no place in these.
+    fn zone(self, entry: Entry) -> Option<Zone> {
+        Some(match (entry, self) {
+            (Entry::Spacer | Entry::ActiveWindow, _) => return None,
+            (Entry::Logo | Entry::Workspaces, _) => Zone::Apps,
+            (Entry::Weather | Entry::Music | Entry::ClaudeQuota, Self::Float) => Zone::End,
+            (Entry::Weather | Entry::Music | Entry::ClaudeQuota, _) => Zone::Info,
+            _ => Zone::End,
+        })
+    }
+
+    /// Whether the items of `zone` are each on a pane of their own.
+    fn apart(self, zone: Zone) -> bool {
+        match zone {
+            Zone::Info => self != Self::Float,
+            Zone::Apps => self == Self::Islands,
+            Zone::End => false,
         }
     }
+}
+
+/// How the apps are set out: the side of each one's cell, the gap between
+/// them and the room at both ends.
+#[derive(Clone, Copy)]
+pub(super) struct Cells {
+    pub(super) side: f32,
+    pub(super) gap: f32,
+    pub(super) pad: f32,
+}
+
+pub(super) fn cells(ui: &Ui) -> Cells {
+    let t = ui.t;
+    match Pieces::of(ui.config) {
+        None => Cells {
+            side: t.bar_tile,
+            gap: 2.0,
+            pad: t.padding.small,
+        },
+        Some(Pieces::Islands) => Cells {
+            side: t.bar_inner,
+            gap: t.spacing.small * 0.75,
+            pad: 0.0,
+        },
+        Some(_) => Cells {
+            side: t.bar_tile,
+            gap: t.spacing.small * 0.75,
+            pad: t.padding.extra_small,
+        },
+    }
+}
+
+/// Where the three zones, `lengths` long, start in `length` from `start`:
+/// the second one right after the first or, `centred`, in the very middle,
+/// moved only as far as the others need.
+fn zone_starts(start: f32, length: f32, lengths: [f32; 3], gap: f32, centred: bool) -> [f32; 3] {
+    let [first, middle, last] = lengths;
+    let last_at = start + length - last;
+    let after = |len: f32| if len > 0.0 { len + gap } else { 0.0 };
+    let low = start + after(first);
+    if !centred {
+        return [start, low, last_at];
+    }
+    let high = start + length - after(last) - middle;
+    let middle_at = (start + (length - middle) / 2.0).min(high).max(low);
+    [start, middle_at, last_at]
+}
+
+/// One of the panes the items stand on.
+pub(super) fn pane(ui: &mut Ui, r: Rect, radius: f32, style: Pieces) {
+    let pal = *ui.pal;
+    let radius = radius.min(r.w.min(r.h) / 2.0);
+    if style == Pieces::Glass {
+        if !ui.p.lens(r, radius) {
+            // Dark words need more behind them than light ones.
+            let s = pal.surface;
+            let dark = 0.2126 * s.r + 0.7152 * s.g + 0.0722 * s.b < 0.5;
+            ui.p.rect(r, radius, s.with_alpha(if dark { 0.42 } else { 0.62 }));
+        }
+        ui.p.outline(r.inset(0.5), radius, 1.0, pal.on_surface.with_alpha(0.26));
+    } else {
+        ui.p.rect(r, radius, pal.surface.with_alpha(0.92));
+        ui.p.outline(r.inset(0.5), radius, 1.0, pal.outline_variant.fade(0.5));
+    }
+}
+
+/// The line or dot, `long` along the bar around `middle`, that tells an app
+/// is open. In the frame it is where it has always been; on a bar without
+/// one, on the side of the screen's edge.
+pub(super) fn mark(config: &Config, rect: Rect, along: Along, middle: f32, long: f32) -> Rect {
+    const THICK: f32 = 3.0;
+    let (from, depth) = along.cross(rect);
+    let far = config.bar.frameless() && matches!(config.bar.side, Side::Right | Side::Bottom);
+    let cross = if far {
+        from + depth - 1.5 - THICK
+    } else {
+        from + 1.5
+    };
+    along.rect((middle - long / 2.0, long), (cross, THICK))
+}
+
+/// The bar without a frame: its items on panes over the bare desktop, on any
+/// edge of the screen. Only the panes take the mouse; between them it is the
+/// desktop's.
+fn draw_pieces(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize, style: Pieces) {
+    let t = *ui.t;
+    let inner = t.bar_inner;
+    let along = Along::of(bar);
+    let (cross_start, cross_len) = along.cross(bar);
+    let margin = (cross_len - inner) / 2.0;
+    let cross = cross_start + margin;
+    // The panes are the items' background: no other inside them.
+    ui.layer = ui.layer.with_alpha(0.0);
+    let entries: Vec<Entry> = ui
+        .config
+        .bar
+        .entries
+        .iter()
+        .filter(|e| e.enabled)
+        .filter_map(|e| entry(&e.id))
+        .collect();
+    let sizes = Sizes::of(ui, &entries, along, monitor);
+    let gap = t.spacing.small;
+    let cells = cells(ui);
+    let pad = t.padding.extra_small;
+    let centred = ui.config.bar.centered;
+    let zones = if centred {
+        [Zone::Info, Zone::Apps, Zone::End]
+    } else {
+        [Zone::Apps, Zone::Info, Zone::End]
+    };
+    let spacing = |zone| {
+        if style == Pieces::Islands && zone == Zone::Apps {
+            cells.gap
+        } else {
+            gap
+        }
+    };
+    // Each zone's items with their lengths, and the length of it all.
+    let measured = |fit: Fit| {
+        zones.map(|zone| {
+            let items: Vec<(Entry, f32)> = entries
+                .iter()
+                .filter(|e| style.zone(**e) == Some(zone))
+                .filter_map(|e| Some((*e, sizes.length(ui, *e, fit, along)?)))
+                .filter(|(_, len)| *len > 0.0)
+                .collect();
+            let ends = if style.apart(zone) || items.is_empty() {
+                0.0
+            } else {
+                pad * 2.0
+            };
+            let between = spacing(zone) * items.len().saturating_sub(1) as f32;
+            let length = items.iter().map(|(_, len)| len).sum::<f32>() + between + ends;
+            (items, length)
+        })
+    };
+    let (start, length) = along.span(bar);
+    let (start, available) = (start + margin, length - margin * 2.0);
+    let needs = |zones: &[(Vec<(Entry, f32)>, f32); 3]| {
+        let shown = zones.iter().filter(|(_, len)| *len > 0.0).count();
+        zones.iter().map(|(_, len)| len).sum::<f32>() + gap * shown.saturating_sub(1) as f32
+    };
+    let levels = Fit::levels(ui.config.bar.workspaces.max_window_icons as usize);
+    let (fit, groups) = levels
+        .iter()
+        .map(|&fit| (fit, measured(fit)))
+        .find(|(_, zones)| needs(zones) <= available)
+        .unwrap_or_else(|| {
+            let fit = levels[levels.len() - 1];
+            (fit, measured(fit))
+        });
+    let lengths = [groups[0].1, groups[1].1, groups[2].1];
+    let starts = zone_starts(start, available, lengths, gap, centred);
+
+    let (first_half, second_half) = halves(bar, along);
+    let on_pane = |ui: &mut Ui, r: Rect, radius: f32| {
+        pane(ui, r, radius, style);
+        let scroll = &ui.config.bar.scroll_actions;
+        let (volume, brightness) = (scroll.volume, scroll.brightness);
+        if let Some(r) = shared(r, first_half).filter(|_| volume) {
+            ui.scroll(r, Action::VolumeStep(0));
+        }
+        if let Some(r) = shared(r, second_half).filter(|_| brightness) {
+            ui.scroll(r, Action::BrightnessStep(monitor, 0));
+        }
+    };
+    let radius = t.rounding.large;
+    if style == Pieces::Float {
+        on_pane(ui, along.rect((start, available), (cross, inner)), radius);
+    }
+    let item_ctx = BarItemCtx {
+        sizes: &sizes,
+        fit,
+        along,
+        monitor,
+    };
+    for ((zone, (items, length)), at) in zones.into_iter().zip(groups).zip(starts) {
+        if items.is_empty() {
+            continue;
+        }
+        let mut cross = cross;
+        let mut pos = at;
+        if !style.apart(zone) {
+            pos += pad;
+            if style == Pieces::Dock && zone == Zone::Apps {
+                // It goes on past the screen's edge, so only the corners on
+                // the inside are round; its items stand nearer to the edge.
+                let beyond = margin + t.rounding.extra_large;
+                let near = matches!(ui.config.bar.side, Side::Left | Side::Top);
+                let from = if near { cross - beyond } else { cross };
+                cross += margin / 2.0 * if near { -1.0 } else { 1.0 };
+                let dock = along.rect((at, length), (from, inner + beyond));
+                on_pane(ui, dock, t.rounding.large_increased);
+            } else if style != Pieces::Float {
+                on_pane(ui, along.rect((at, length), (cross, inner)), radius);
+            }
+        }
+        for (entry, len) in items {
+            let rect = along.rect((pos, len), (cross, inner));
+            pos += len + spacing(zone);
+            // The apps on islands have each a square of its own.
+            if style.apart(zone) && entry != Entry::Workspaces {
+                let radius = if entry == Entry::Logo {
+                    t.rounding.medium
+                } else {
+                    radius
+                };
+                on_pane(ui, rect, radius);
+            }
+            item(ui, entry, rect, state, &item_ctx);
+        }
+    }
+}
+
+/// What two rectangles have in common, if anything.
+fn shared(a: Rect, b: Rect) -> Option<Rect> {
+    let (x, y) = (a.x.max(b.x), a.y.max(b.y));
+    let (w, h) = (a.right().min(b.right()) - x, a.bottom().min(b.bottom()) - y);
+    (w > 0.0 && h > 0.0).then(|| Rect::new(x, y, w, h))
 }
 
 /// The corners of the apps' group: squarer than a pill, so the tiles inside
@@ -530,8 +909,14 @@ fn music(ui: &mut Ui, rect: Rect, along: Along) {
         return;
     }
     // A soft glass pill under it all; it lights up under the pointer.
-    let lit = if hovered { 0.12 } else { 0.06 };
-    ui.p.rect(rect, rect.h / 2.0, pal.on_surface.with_alpha(lit));
+    // On a bar without a frame its pane is there already.
+    let (lit, round) = match (ui.config.bar.frameless(), hovered) {
+        (false, true) => (0.12, rect.h / 2.0),
+        (false, false) => (0.06, rect.h / 2.0),
+        (true, true) => (0.08, t.rounding.large.min(rect.h / 2.0)),
+        (true, false) => (0.0, 0.0),
+    };
+    ui.p.rect(rect, round, pal.on_surface.with_alpha(lit));
     let art = cover.inset(side * 0.12);
     draw_cover(ui, art);
     // The equalizer beside the cover: the sound when it is analysed,
@@ -706,9 +1091,107 @@ fn tray(ui: &mut Ui, rect: Rect) {
     );
 }
 
+/// The bell of the notification centre, with how many notices are unread.
+fn bell(ui: &mut Ui, rect: Rect) {
+    let pal = *ui.pal;
+    let side = ui.t.bar_inner * 0.72;
+    let unread = ui.state.inbox.unread();
+    let (colour, fill) = if unread > 0 {
+        (accents(ui).0, 1.0)
+    } else {
+        (pal.on_surface_variant, 0.0)
+    };
+    let at = rect.centered(side, side);
+    ui.icon_button(
+        at,
+        icons::NOTIFICATIONS,
+        ui.t.icon.medium,
+        fill,
+        None,
+        colour,
+        Action::ToggleInbox,
+    );
+    if unread > 0 {
+        let ink = (pal.error, pal.on_error);
+        let tile = at.centered(side * 0.95, side * 0.95);
+        corner_badge(ui.p, tile, Corner::Top, &count_label(unread), ink);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_middle_zone_stays_in_the_middle_while_it_fits() {
+        // Room on both sides: the very middle.
+        assert_eq!(
+            zone_starts(10.0, 1000.0, [100.0, 200.0, 300.0], 8.0, true),
+            [10.0, 410.0, 710.0]
+        );
+        // The end is long: moved just clear of it, and the other way round.
+        assert_eq!(
+            zone_starts(0.0, 1000.0, [100.0, 400.0, 400.0], 8.0, true)[1],
+            192.0
+        );
+        assert_eq!(
+            zone_starts(0.0, 1000.0, [400.0, 400.0, 100.0], 8.0, true)[1],
+            408.0
+        );
+        // Nothing at the sides takes no room.
+        assert_eq!(
+            zone_starts(0.0, 500.0, [0.0, 500.0, 0.0], 8.0, true),
+            [0.0, 0.0, 500.0]
+        );
+    }
+
+    #[test]
+    fn nothing_is_left_empty_at_the_start_unless_centred() {
+        assert_eq!(
+            zone_starts(10.0, 1000.0, [200.0, 100.0, 300.0], 8.0, false),
+            [10.0, 218.0, 710.0]
+        );
+        // With no apps shown the next ones are first.
+        assert_eq!(
+            zone_starts(10.0, 1000.0, [0.0, 100.0, 300.0], 8.0, false)[1],
+            10.0
+        );
+    }
+
+    #[test]
+    fn every_item_has_its_zone_in_the_looks_without_a_frame() {
+        use Zone::{Apps, End, Info};
+        for style in [Pieces::Islands, Pieces::Glass, Pieces::Dock] {
+            assert_eq!(style.zone(Entry::Logo), Some(Apps));
+            assert_eq!(style.zone(Entry::Workspaces), Some(Apps));
+            assert_eq!(style.zone(Entry::Weather), Some(Info));
+            assert_eq!(style.zone(Entry::Clock), Some(End));
+            assert_eq!(style.zone(Entry::Spacer), None);
+        }
+        assert_eq!(Pieces::Float.zone(Entry::Workspaces), Some(Apps));
+        assert_eq!(Pieces::Float.zone(Entry::Music), Some(End));
+        // Every one the settings know has its drawing.
+        for name in kromashell_config::Bar::FRAMELESS {
+            let mut config = Config::default();
+            config.bar.style = name.into();
+            assert!(Pieces::of(&config).is_some(), "{name}");
+        }
+        assert!(Pieces::of(&Config::default()).is_none());
+    }
+
+    #[test]
+    fn the_marks_are_on_the_side_of_the_edge_without_a_frame() {
+        let rect = Rect::new(100.0, 1028.0, 300.0, 44.0);
+        let mut config = Config::default();
+        config.bar.side = Side::Bottom;
+        let y = |config: &Config| mark(config, rect, Along::Horizontal, 200.0, 5.0).y;
+        // In the frame, as always.
+        assert_eq!(y(&config), 1029.5);
+        config.bar.style = "dock".into();
+        assert_eq!(y(&config), 1067.5);
+        config.bar.side = Side::Top;
+        assert_eq!(y(&config), 1029.5);
+    }
 
     #[test]
     fn many_windows_fit_the_badge() {
